@@ -1367,3 +1367,13 @@ def _proxy_bypass_variables_restored_per_test(monkeypatch):
         monkeypatch.setenv(name, os.environ.get(name, ""))
         if not os.environ[name]:
             monkeypatch.delenv(name)
+
+
+@pytest.fixture(autouse=True)
+def _load_tools_ranks_by_bm25(monkeypatch):
+    """`load_tools` ranks with tool_selector, which loads the MiniLM encoder when it can.
+    A test must not depend on whether the developer's machine has that model, so every
+    test sees the selector decline and BM25 rank; tests of the selector wiring
+    (test_load_tools_ranks_with_the_selector.py) put the real call back."""
+    from agent_friday.services import tool_catalogue as _tc
+    monkeypatch.setattr(_tc, "_selector_order", lambda *_a, **_k: None)

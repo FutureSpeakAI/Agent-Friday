@@ -10,6 +10,11 @@ value received so the model can fix the call on its next turn.
 
 Two steps:
 
+* ``parse`` reads the arguments as JSON, and when that fails, reads what the
+  model plainly meant: a code fence around the object is removed, a trailing
+  comma is dropped, and single quotes or True/False/None are read the way
+  Python writes them. A value cut off before its close is never completed:
+  that text is not the model's, so it stays a failure.
 * ``repair`` fixes the slips a small local model makes without changing the
   meaning: a JSON object sent as a string, a bare scalar sent for a one-field
   schema, a single item sent where a list was expected, a number spelled as a
@@ -25,7 +30,9 @@ Copyright (c) 2025 Mario Zechner); see THIRD_PARTY_LICENSES.md.
 """
 from __future__ import annotations
 
+import ast
 import json
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 _TYPES = {
@@ -37,6 +44,31 @@ _TYPES = {
     "object": (dict,),
     "null": (type(None),),
 }
+
+
+_FENCE = re.compile(r"^\s*```[a-zA-Z]*\s*\n?(.*?)\n?\s*```\s*$", re.S)
+_TRAILING_COMMA = re.compile(r",(\s*[}\]])")
+
+
+def _lenient_object(text: str) -> Optional[Dict[str, Any]]:
+    """`text` as the object the model plainly meant, or None.
+
+    Only spelling is forgiven (a fence, a trailing comma, Python's quotes and
+    constants); nothing is added, so a truncated value still fails.
+    """
+    m = _FENCE.match(text)
+    if m:
+        text = m.group(1).strip()
+    if not text.startswith("{"):
+        return None
+    for candidate in (text, _TRAILING_COMMA.sub(r"\1", text)):
+        for read in (json.loads, ast.literal_eval):
+            try:
+                val = read(candidate)
+            except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+                continue
+            return val if isinstance(val, dict) else None
+    return None
 
 
 class ParseFailure:
@@ -77,6 +109,9 @@ def parse(raw: Any):
         try:
             val = json.loads(raw)
         except Exception as e:
+            meant = _lenient_object(raw.strip())
+            if meant is not None:
+                return meant
             return ParseFailure(raw, f"{type(e).__name__}: {e}")
         if isinstance(val, str):
             try:
