@@ -1,0 +1,145 @@
+"""The files a self-change may never touch, and the one check that says so (item 29, P1).
+
+Spec: ftv/program/specs/SELF_MODIFICATION_PIPELINE_STORM_2026-11-22.md, sections 3 and 4. Friday may later propose
+changes to her own code; Stephen approves each one. Some paths are out of reach whatever is approved: the approval tray
+and ledger, the action gate and the rest of governance, the egress gate, the keystore and secrets, the global Stop, the
+ledger writers, this list and its checker, the boot-critical files, and the supply chain (packaging, CI, dependencies,
+the check scripts, and the tests that guard all of these).
+
+Rules (spec s3):
+  * The list is data in this source file. It is not a setting, not a file under the data root, and nothing at run time
+    may change it. Editing it is outside the pipeline: a human PR through the normal path. This file is itself on the
+    list (``governance/**``), and a test pins the list so a shrink is a visible diff in review.
+  * One function, ``check``, answers every place the rule is asked (proposal intake, the post-edit diff, merge time and
+    the write gate; spec s4). Later phases call it; they do not keep a list of their own.
+  * Deny by default: a path that cannot be resolved to a plain file inside the repository is refused, and so is an
+    empty proposal. Any refused path refuses the whole proposal; nothing is partly accepted.
+
+Normalisation, before matching (spec s3): the path is made absolute against the repository root, ``..``, symlinks and
+junctions are resolved, Windows trailing dots and spaces are trimmed from each part, and the result is case-folded. A
+path outside the repository, a control character anywhere, a part holding a colon (an NTFS stream), or a part that still looks like an 8.3 short name
+(``~`` then a digit) after resolving is refused as unresolvable.
+
+Not covered here yet (later phases, recorded in the spec's build plan): rules inside a file rather than whole files
+(the ``GLOBAL_STOP`` lines in route files other than ``routes/control.py``); the static files that draw the tray card;
+the owner-device-only approval kind; the intake tool. Whether this list is complete is Stephen's open question 2.
+
+Tests: tests/unit/test_self_change_exclusions.py
+"""
+from __future__ import annotations
+
+import fnmatch
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+# (pattern, why). Patterns are repository-relative, forward slashes, lower case; "*" also crosses "/".
+EXCLUDED: tuple = (
+    # governance / Laya: the action gate, send grants, Proof of Integrity, cLaws and its pin, and this module
+    ("src/agent_friday/governance/*", "governance (action gate, grants, integrity, this list)"),
+    ("src/agent_friday/trust/*", "trust helpers the gate depends on"),
+    ("src/agent_friday/resources/instructions/policy/claws.md", "cLaws text"),
+    ("src/agent_friday/routes/owner_security.py", "cLaws pin route"),
+    # the approval tray and the approvals ledger
+    ("src/agent_friday/services/approval*.py", "approvals"),
+    ("src/agent_friday/routes/goals.py", "approval routes"),
+    ("src/agent_friday/tv_gateway/approval_verify.py", "approvals from a device"),
+    ("src/agent_friday/tv_gateway/pc_approve*.py", "approvals from a device"),
+    # the egress gate
+    ("src/agent_friday/services/egress_gate.py", "egress gate"),
+    ("src/agent_friday/services/sensitivity_classifier.py", "egress gate"),
+    # the keystore and secrets
+    ("src/agent_friday/services/credential_store.py", "keystore and secrets"),
+    ("src/agent_friday/services/connector_secrets.py", "keystore and secrets"),
+    ("src/agent_friday/services/vault_passphrase.py", "keystore and secrets"),
+    ("src/agent_friday/services/keystore*.py", "keystore and secrets"),
+    ("src/agent_friday/privacy/*", "privacy"),
+    # global Stop
+    ("src/agent_friday/services/global_stop.py", "global Stop"),
+    ("src/agent_friday/routes/control.py", "global Stop routes"),
+    # the ledger writers
+    ("src/agent_friday/routes/ledger.py", "ledger"),
+    ("src/agent_friday/services/*ledger*.py", "ledger"),
+    ("src/agent_friday/services/*journal*.py", "ledger"),
+    ("src/agent_friday/services/*audit*.py", "ledger"),
+    # the self-change machinery itself (runner, applier, policy), wherever it lands
+    ("src/agent_friday/*self_change*", "self-change machinery"),
+    # boot-critical files: the same five as services/boot_guard.BOOT_CRITICAL (a test keeps the two in step)
+    ("src/agent_friday/server.py", "boot-critical"),
+    ("src/agent_friday/core/__init__.py", "boot-critical"),
+    ("src/agent_friday/services/agent.py", "boot-critical"),
+    ("src/agent_friday/services/model_router.py", "boot-critical"),
+    ("src/agent_friday/services/boot_guard.py", "boot-critical"),
+    # supply chain and release
+    ("packaging/*", "supply chain"),
+    (".github/*", "supply chain"),
+    (".git/*", "supply chain"),
+    ("pyproject.toml", "supply chain"),
+    ("requirements*.txt", "supply chain"),
+    ("constraints*.txt", "supply chain"),
+    ("scripts/check_*", "release checks"),
+    ("tests/*", "tests that guard the rest"),
+)
+
+# The one carve-out (spec s3): a change may add its own tests here, and nowhere else under tests/.
+OWN_TESTS = "tests/selfedit/*"
+
+_SHORT_NAME = re.compile(r"~\d")
+
+
+@dataclass(frozen=True)
+class Verdict:
+    allowed: bool
+    hits: tuple  # ((path as given, why), ...) for every refused path
+
+    def reason(self) -> str:
+        return "; ".join("%s: %s" % hit for hit in self.hits)
+
+
+def _relative(raw, root: Path):
+    """The repository-relative, case-folded path, or None when it cannot be resolved inside the repository."""
+    text = str(raw).strip() if raw is not None else ""
+    if not text or any(ord(c) < 32 or ord(c) == 127 for c in text):
+        return None
+    path = Path(text.replace("\\", "/"))  # a backslash is a separator here on every platform, never part of a name
+    if not path.is_absolute():
+        path = root / path
+    try:
+        real = os.path.normcase(os.path.realpath(path))
+        base = os.path.normcase(os.path.realpath(root))
+    except (OSError, ValueError):
+        return None
+    if real != base and not real.startswith(base.rstrip(os.sep) + os.sep):
+        return None
+    parts = [p.rstrip(". ") for p in Path(real[len(base):]).parts if p not in (os.sep, "/", "\\")]
+    if not parts or any(not p or ":" in p or _SHORT_NAME.search(p) for p in parts):
+        return None
+    return "/".join(parts).casefold()
+
+
+def _why(rel: str):
+    for pattern, why in EXCLUDED:
+        if fnmatch.fnmatchcase(rel, pattern):
+            if pattern == "tests/*" and fnmatch.fnmatchcase(rel, OWN_TESTS):
+                continue
+            return why
+    return None
+
+
+def check(paths, root=None) -> Verdict:
+    """Whether a change touching ``paths`` may go ahead. Pure: reads the file system only to resolve names, writes
+    nothing, starts nothing. For a rename pass both the old and the new path."""
+    root = Path(root) if root is not None else REPO_ROOT
+    named = [paths] if isinstance(paths, (str, os.PathLike)) else list(paths or ())
+    if not named:
+        return Verdict(False, (("(nothing)", "a change must name the files it touches"),))
+    hits = []
+    for raw in named:
+        rel = _relative(raw, root)
+        why = "cannot be resolved to a file inside the repository" if rel is None else _why(rel)
+        if why:
+            hits.append((str(raw), why))
+    return Verdict(not hits, tuple(hits))
