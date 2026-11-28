@@ -3673,6 +3673,18 @@ def _open_app(name):
             return f"Done — I launched **{name.strip()}** for you."
         except Exception as e:
             return ExceptionText(f"I tried to launch {name.strip()} but hit an error: {e}")
+    # Any other installed app, by its exact name (services/app_index.py). A name
+    # that only resembles one is asked about in _perform_open, after the files.
+    from agent_friday.services import app_index as _apps
+    found = _apps.resolve(name)
+    if found.kind == "refuse":
+        return _apps.AppIndex.answer(found)
+    if found.kind == "launch":
+        try:
+            subprocess.Popen(found.app.command())
+            return f"Done — I launched **{found.app.name}** for you."
+        except Exception as e:
+            return ExceptionText(f"I tried to launch {found.app.name} but hit an error: {e}")
     return None
 
 
@@ -3813,6 +3825,12 @@ def _perform_open(target, in_browser=False):
         return app
     resolved = _resolve_open_target(target)
     if not resolved:
+        # No app by that exact name and no file or folder: name the apps it resembles.
+        if sys.platform == 'win32':
+            from agent_friday.services import app_index as _apps
+            found = _apps.resolve(target)
+            if found.kind == "ask":
+                return _apps.AppIndex.answer(found)
         return None
     # The target may have been a bare name or alias that only now resolved to a
     # path; key material is refused whatever name found it (services/credential_paths).
