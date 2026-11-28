@@ -376,23 +376,17 @@ def test_a_field_named_like_a_tool_is_not_a_handler():
     names = _handler_names()
     assert "meeting" in names
     field = (
-        "def save(self, r):
-"
-        "    m = r.meeting
-"
-        "    self._save(m)
-")
+        "def save(self, r):\n"
+        "    m = r.meeting\n"
+        "    self._save(m)\n")
     assert scan(field, "services/planted.py", names) == []
     handler = (
-        "from agent_friday.services import agent
-"
-        "def start(pool, inp):
-"
-        "    m = agent.meeting
-"
-        "    pool.submit(m, inp)
-")
-    assert [h[2] for h in scan(handler, "services/planted.py", names)] ==         ["hands tool handler 'm' to a call in start()"]
+        "from agent_friday.services import agent\n"
+        "def start(pool, inp):\n"
+        "    m = agent.meeting\n"
+        "    pool.submit(m, inp)\n")
+    assert [h[2] for h in scan(handler, "services/planted.py", names)] == \
+        ["hands tool handler 'm' to a call in start()"]
 
 
 def test_every_indirect_exemption_says_why():
