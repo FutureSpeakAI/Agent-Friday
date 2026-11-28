@@ -1,10 +1,9 @@
-"""Wiki search that starts from the knowledge graph's index (KG latency fix 1, 2026-11-26).
+"""Wiki search that starts from the knowledge graph's index.
 
-What was slow: `search_wiki` read and decrypted every wiki file in turn (6,377 files, 37 MB on the
-reference machine) until it had five hits, matching the query as ONE exact phrase. A question
-worded the way people speak ("the core philosophy of the FutureSpeak aesthetic") matches no
-file word for word, so it read the whole wiki on every call, with no time limit on a cloud turn.
-On the phone at 14:59 on 11-26 two wiki calls took about 41 s of a 54 s answer.
+A plain `search_wiki` walk reads and decrypts every wiki file in turn until it has five hits,
+matching the query as ONE exact phrase, so a question worded the way people speak ("the core
+philosophy of the FutureSpeak aesthetic") reads the whole wiki. Held by
+tests/unit/test_search_wiki_index.py.
 
 What this module gives the tool instead:
 

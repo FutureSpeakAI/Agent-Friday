@@ -1,8 +1,7 @@
-"""One log line per model round: how long the model took and how long each tool took (KG fix 5).
+"""One log line per model round: how long the model took and how long each tool took.
 
-Why: on 2026-11-26 a phone answer took 54 s and the friday.log said nothing about where. The
-numbers existed only as separate activity-ledger rows (search_wiki 41,131 ms). This writes them
-together, to the ``friday.turn_timing`` logger, so the next slow turn is pinned from one line:
+The numbers go together to the ``friday.turn_timing`` logger, so a slow turn is pinned from one
+line (held by tests/unit/test_cloud_loop_kg_latency.py):
 
     round=1 model=claude-opus-5-5 model_ms=2564 tools=read_wiki=201ms,search_wiki=41131ms
     round=2 model=claude-opus-5-5 model_ms=7990 final

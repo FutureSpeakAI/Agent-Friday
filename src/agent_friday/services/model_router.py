@@ -1302,7 +1302,7 @@ def announce_tool(name, args=None):
 
 
 #: Where a model round starts and where it turns out to call a tool, same mechanism as
-#: DELTA_SINK (KG latency fix 3, 2026-11-26). The cloud tool loop says {"kind": "start"} as each
+#: DELTA_SINK. The cloud tool loop says {"kind": "start"} as each
 #: round opens and {"kind": "tool_use"} the moment the stream begins a tool call, so a reader of
 #: the deltas (the phone relay, tv_gateway/owner_turn) can tell a round's answer from the
 #: narration before a tool call without waiting for the whole turn.

@@ -192,17 +192,25 @@ REVIEWED_HANDOFF: dict = {
 HANDLER_TABLES = {"CLAUDE_TOOL_HANDLERS", "handlers", "_handlers"}
 
 
-def _handler_ref(node, handler_names) -> bool:
-    """Does this expression evaluate to a tool handler?"""
+def _handler_ref(node, handler_names, modules=frozenset()) -> bool:
+    """Does this expression evaluate to a tool handler?
+
+    An attribute is a handler when it is a `_tool_` name on anything, or a
+    handler's name read from a module the file imports (`agent.meeting`). A
+    handler's plain name on a local object (`r.meeting`) is that object's field.
+    """
     if isinstance(node, ast.Name):
         return node.id in handler_names
     if isinstance(node, ast.Attribute):
-        return node.attr in handler_names
+        return node.attr in handler_names and (
+            node.attr.startswith("_tool_")
+            or (isinstance(node.value, ast.Name) and node.value.id in modules))
     if isinstance(node, ast.Subscript):
         v = node.value
         return (v.id if isinstance(v, ast.Name) else getattr(v, "attr", "")) in HANDLER_TABLES
     if isinstance(node, ast.IfExp):
-        return _handler_ref(node.body, handler_names) or _handler_ref(node.orelse, handler_names)
+        return (_handler_ref(node.body, handler_names, modules)
+                or _handler_ref(node.orelse, handler_names, modules))
     if isinstance(node, ast.Call):
         f = node.func
         if isinstance(f, ast.Attribute) and f.attr == "get":
@@ -226,6 +234,8 @@ def scan(source: str, rel: str, handler_names: set) -> list:
     # assignments for the function that makes them.
     file_aliases = {a.asname for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
                     for a in n.names if a.asname and a.name in handler_names}
+    modules = frozenset((a.asname or a.name).split(".")[0] for n in ast.walk(tree)
+                        if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names)
     local_aliases: dict = {}
 
     def enclosing(stack):
@@ -241,7 +251,7 @@ def scan(source: str, rel: str, handler_names: set) -> list:
 
     def visit(node, stack):
         if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None \
-                and _handler_ref(node.value, handler_names):
+                and _handler_ref(node.value, handler_names, modules):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             for t in targets:
                 if isinstance(t, ast.Name):
@@ -263,7 +273,7 @@ def scan(source: str, rel: str, handler_names: set) -> list:
             # getattr(module, "_tool_…")(…) called on the spot
             if isinstance(fn, ast.Call) and where != "_execute_tool" and \
                     isinstance(fn.func, ast.Name) and fn.func.id == "getattr" and \
-                    _handler_ref(fn, handler_names) and (rel, where) not in REVIEWED_INDIRECT:
+                    _handler_ref(fn, handler_names, modules) and (rel, where) not in REVIEWED_INDIRECT:
                 out.append((rel, node.lineno, f"calls a tool handler found by getattr in {where}()"))
             # 1. calling a registered tool handler by name
             # No exemption for calls from inside another handler: a governed
@@ -357,6 +367,32 @@ def test_the_scanner_catches_a_handler_table_run_early():
     hits = scan(planted, "services/planted.py", _handler_names())
     assert [h[2] for h in hits] == ["hands tool handler 'early' to a call in start()",
                                     "calls a tool handler through 'real' in run()"], hits
+
+
+def test_a_field_named_like_a_tool_is_not_a_handler():
+    """`meeting` is a tool; `r.meeting` on a local record is that record's field, and
+    handing it on is not running the tool. The same name read off an imported
+    module is the handler, and handing that on is caught."""
+    names = _handler_names()
+    assert "meeting" in names
+    field = (
+        "def save(self, r):
+"
+        "    m = r.meeting
+"
+        "    self._save(m)
+")
+    assert scan(field, "services/planted.py", names) == []
+    handler = (
+        "from agent_friday.services import agent
+"
+        "def start(pool, inp):
+"
+        "    m = agent.meeting
+"
+        "    pool.submit(m, inp)
+")
+    assert [h[2] for h in scan(handler, "services/planted.py", names)] ==         ["hands tool handler 'm' to a call in start()"]
 
 
 def test_every_indirect_exemption_says_why():

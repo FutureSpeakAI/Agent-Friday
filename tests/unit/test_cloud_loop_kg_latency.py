@@ -410,3 +410,31 @@ def test_a_stream_that_breaks_mid_answer_still_ends_its_round(monkeypatch):
 def test_a_turn_with_outside_text_never_picks_pages_to_read():
     from agent_friday.services import kg_fastpath as kf
     assert not kf.eligible("What is the Northwind aesthetic?", dict(CHAT, untrusted_turn=True))
+
+
+# ── the fast path's limits ──────────────────────────────────────────────────
+
+def _many_pages(monkeypatch):
+    from agent_friday.services import kg_fastpath as kf
+    from agent_friday.services import wiki_index_search as wis
+    monkeypatch.setattr(wis, "strong_pages", lambda text, k: ["p%d.md" % i for i in range(10)][:k])
+    return kf
+
+
+def test_the_fast_path_reads_at_most_max_pages(monkeypatch):
+    kf = _many_pages(monkeypatch)
+    read = []
+    got = kf.prefetch("what is p?", lambda rel: read.append(rel) or "page " + rel)
+    assert len(got) == kf.MAX_PAGES and len(read) == kf.MAX_PAGES
+
+
+def test_the_fast_path_stops_reading_at_its_budget(monkeypatch):
+    """A read that uses the whole budget is the last one: the next page is not read."""
+    kf = _many_pages(monkeypatch)
+    clock = [100.0]
+    monkeypatch.setattr(kf.time, "monotonic", lambda: clock[0])
+
+    def slow_read(rel):
+        clock[0] += kf.BUDGET_S
+        return "page " + rel
+    assert [rel for rel, _ in kf.prefetch("what is p?", slow_read)] == ["p0.md"]

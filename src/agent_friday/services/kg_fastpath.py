@@ -1,7 +1,7 @@
-"""A knowledge question answered in one model round (KG latency fix 2, 2026-11-26).
+"""A knowledge question answered in one model round.
 
-Measured: every knowledge-graph question took two or three cloud rounds (look up, read, answer),
-each re-sending the whole prompt and waiting on its tools. When the owner's question names a page's
+A knowledge-graph question otherwise takes two or three cloud rounds (look up, read, answer), each
+re-sending the whole prompt and waiting on its tools. When the owner's question names a page's
 title outright ("what is the core philosophy of the FutureSpeak aesthetic?" names the page titled
 "FutureSpeak Aesthetic"), the page is read BEFORE the first round and handed to the model with the
 question, so it can answer at once and calls a tool only for what the page does not cover.
@@ -14,6 +14,9 @@ What it may do, and nothing else:
     _execute_tool's chain) and returns None for anything refused or not found;
   * add the pages to the question as data (the caller's untrusted-input envelope), never as
     instructions. Nothing is read that the model could not have read with one read_wiki call.
+
+Held by tests/unit/test_cloud_loop_kg_latency.py (the turn, the limits, the vault refusal, the
+envelope) and tests/unit/test_quarantine_gate.py (outside text never picks pages).
 """
 from __future__ import annotations
 

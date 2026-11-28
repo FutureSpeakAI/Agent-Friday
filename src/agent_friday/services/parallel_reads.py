@@ -1,7 +1,6 @@
-"""Read-only lookups of one model round run at the same time (KG latency fix 4, 2026-11-26).
+"""Read-only lookups of one model round run at the same time.
 
-A model round that asks for read_wiki AND search_wiki used to run them one after the other. Here
-the reads start together, before the loop walks the round's calls in order; when the loop reaches
+When a model round asks for read_wiki AND search_wiki, the reads start together, before the loop walks the round's calls in order; when the loop reaches
 a call, its gates run exactly as before (`_execute_tool`, the vault check, the search card, the
 crew boundary), and only the handler step takes the result that is already there.
 
