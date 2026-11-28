@@ -95,3 +95,11 @@ def test_an_injected_map_and_an_unreadable_store_keep_the_boot_map(store, monkey
         raise OSError("locked")
     monkeypatch.setattr(model_store, "get", locked)
     assert b._seat_files(MID)["gguf"] == str(old)
+
+
+def test_a_model_the_store_does_not_know_keeps_its_boot_entry(store, monkeypatch):
+    """A seat known only from the legacy map (not in the store) still spawns from that map."""
+    monkeypatch.setattr(rc, "seat_files", lambda: {"legacy:7b": {"gguf": "/x/legacy.gguf"}})
+    a = _booted_arbiter()
+    assert model_store.get("legacy:7b") is None
+    assert a._seat_files("legacy:7b")["gguf"] == "/x/legacy.gguf"

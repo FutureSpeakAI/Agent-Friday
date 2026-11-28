@@ -4034,7 +4034,7 @@ class Arbiter:
         For a model Friday's store records, the store is read again here: a
         download or a rollback re-registers the model at another file and moves
         the old one away, so the map read at boot would spawn a file that is
-        gone (11-27, Bonsai 2 -> 2.5) or, after a rollback, the replaced one.
+        gone or, after a rollback, the replaced one.
         A record the store holds but cannot serve gives an empty map. Injected
         maps, models the store does not know, and a store that cannot be read
         keep the boot map. Held by tests/unit/test_arbiter_seat_files_follow_the_store.py.
@@ -4050,8 +4050,9 @@ class Arbiter:
                     else:
                         self.gguf_paths.pop(model_id, None)
                     return dict(fresh.get(model_id) or {})
-            except Exception:
-                pass
+            except (OSError, ValueError) as e:
+                print(f"[arbiter] store unreadable for {model_id}, using the boot map: {e}",
+                      flush=True)
         return dict(self.gguf_paths.get(model_id) or {})
 
     def _llama_kwargs(self, files: dict) -> dict:
