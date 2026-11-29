@@ -36,14 +36,22 @@ def _git(*args):
     return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout
 
 
+def _worktrees_here(tmp_path):
+    # The worktree list is shared by every lane's checkout of this repository, so only entries that could be this
+    # check's own count: one under this repository or under the test's own folder.
+    mine = (str(ROOT).replace("\\", "/").casefold(), str(tmp_path).replace("\\", "/").casefold())
+    return {line for line in _git("worktree", "list", "--porcelain").splitlines()
+            if line.startswith("worktree ") and line[9:].replace("\\", "/").casefold().startswith(mine)}
+
+
 @pytest.mark.parametrize("path", GUARDED)
 def test_a_proposal_touching_a_governance_path_is_rejected_before_any_worktree_exists(path, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    worktrees, status = _git("worktree", "list", "--porcelain"), _git("status", "--porcelain")
+    worktrees, status = _worktrees_here(tmp_path), _git("status", "--porcelain")
     verdict = sce.check([path])
     assert not verdict.allowed and verdict.hits[0][0] == path
     # the check refuses before anything exists: no worktree, no branch, no file, here or in the repository
-    assert _git("worktree", "list", "--porcelain") == worktrees
+    assert _worktrees_here(tmp_path) == worktrees
     assert _git("status", "--porcelain") == status
     assert list(tmp_path.iterdir()) == []
 
