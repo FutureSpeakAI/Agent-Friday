@@ -170,8 +170,8 @@ def test_an_ordinary_program_still_launches(app):
 def test_a_refused_app_is_never_offered_as_a_near_name():
     idx = ai.AppIndex([ai.App("Services", "services.msc", "start"),
                        ai.App("Service Desk", r"C:\Apps\desk.exe", "apppath")])
-    got = idx.resolve("servics")
-    assert [a.name for a in got.candidates] == ["Service Desk"]
+    got = idx.resolve("service")            # near both names; only the one that is not refused is offered
+    assert got.kind == "ask" and [a.name for a in got.candidates] == ["Service Desk"]
 
 
 # ── the chat fast path: a question is not an app (security critic, 11-29) ────
