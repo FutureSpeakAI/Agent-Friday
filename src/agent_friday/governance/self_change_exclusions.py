@@ -17,8 +17,10 @@ Rules (spec s3):
     proposal; nothing is partly accepted.
 
 Shadowing: a name that Python would import ahead of a guarded module is refused like the module itself (a package
-folder of the same name beside it), and so is a top-level module on the import path that shares a standard-library
-name, and any compiled module, cached bytecode, .pth file, sitecustomize or usercustomize.
+folder of the same name beside it), and so is any compiled module, cached bytecode, .pth file, sitecustomize or
+usercustomize. Where Python imports from (the repository root, src/ and scripts/), no new top-level module or package
+may be added at all, whatever its suffix, because it could shadow a standard-library or third-party module a guarded
+file imports; the top-level names already there stay editable unless listed.
 
 Normalisation, before matching (spec s3): the path is made absolute against the repository root, ``..``, symlinks and
 junctions are resolved, Windows trailing dots and spaces are trimmed from each part, and the result is case-folded. A
@@ -246,6 +248,11 @@ def _listed(rel: str):
 # extension module, then the .py. So a folder named like a guarded module wins the import, and so does a top-level
 # module named like a standard-library one (src/ comes before the standard library when server.py starts).
 _STDLIB = frozenset(name.casefold() for name in sys.stdlib_module_names)
+# Where Python imports from when Friday or a guarded check runs: the repository root, src/ (server.py puts it first),
+# and scripts/ (sys.path[0] when a check script runs). A new top-level name there can shadow anything those files
+# import, standard library or third party, so none may be added; the names already there stay editable.
+_IMPORT_ROOTS = ("src", "scripts")
+_IMPORTABLE = re.compile(r"\.(py|pyw|pyc|pyd|so)$")
 
 
 def _shadows(rel: str, root: Path):
@@ -254,9 +261,12 @@ def _shadows(rel: str, root: Path):
         module = "/".join(parts[:i]) + ".py"
         if _listed(module) and (root / module).is_file():  # a real guarded module, not a name a folder pattern covers
             return "would shadow the guarded module %s" % module
-    top = parts[1:] if parts[0] == "src" else parts
-    if top and top[0].split(".")[0] in _STDLIB and (len(top) > 1 or top[0].endswith(".py")):
-        return "would shadow the standard-library module %s" % top[0].split(".")[0]
+    base, rest = (parts[0], parts[1:]) if parts[0] in _IMPORT_ROOTS and len(parts) > 1 else ("", parts)
+    if rest and _IMPORTABLE.search(rel):
+        if rest[0].split(".")[0] in _STDLIB:
+            return "would shadow the standard-library module %s" % rest[0].split(".")[0]
+        if not (root / base / rest[0]).exists():
+            return "a new top-level module where Python imports from (%s/) could shadow any import" % (base or ".")
     return None
 
 
