@@ -12,6 +12,8 @@ import datetime as dt
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("check_placeholders", ROOT / "scripts" / "check_placeholders.py")
 cp = importlib.util.module_from_spec(_spec)
@@ -98,3 +100,62 @@ def test_the_diff_is_read_into_added_line_numbers():
             "@@ -1,0 +1 @@\n"
             "+TODO\n")
     assert cp.added_lines(diff) == {"src/a.py": {2, 3, 11}}
+
+
+# ── critic, 11-29: warn-only never fails the step; the exit contract is held ──
+
+def test_a_bad_expiry_date_is_a_finding_not_a_crash():
+    got = _found("src/a.py", "y = 2  # TODO until 2026-13-45: x\n")
+    assert got and "bad expiry date 2026-13-45" in got[0]
+
+
+def test_a_note_in_any_case_is_a_note():
+    assert _found("src/a.py", "y = 2  # todo tidy this\n")
+
+
+def test_a_docstring_with_no_body_is_a_stub():
+    assert any("no body (docstring only)" in w for w in _found("src/a.py", 'def f():\n    """Later."""\n'))
+
+
+def test_members_of_a_generic_protocol_and_abstract_properties_are_not_stubs():
+    src = ("from typing import Protocol, TypeVar\nimport abc\nT = TypeVar('T')\n"
+           "class Box(Protocol[T]):\n    def get(self) -> T: ...\n"
+           "class Base(abc.ABC):\n    @abc.abstractproperty\n    def size(self): ...\n")
+    assert _found("src/a.py", src) == []
+
+
+@pytest.fixture
+def repo(monkeypatch, tmp_path):
+    """main() on a fake diff of a scratch repo: one finding in src/a.py."""
+    import subprocess
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("y = 2  # TODO\n", encoding="utf-8")
+    monkeypatch.setattr(cp, "REPO", tmp_path)
+
+    class _Got:
+        def __init__(self, code=0, out="", err=""):
+            self.returncode, self.stdout, self.stderr = code, out, err
+    box = {"got": _Got(0, "+++ b/src/a.py\n@@ -0,0 +1,1 @@\n+y = 2  # TODO\n")}
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: box["got"])
+    box["fail"] = lambda: box.update(got=_Got(128, "", "fatal: bad revision 'nosuchref'"))
+    box["clean"] = lambda: box.update(got=_Got(0, ""))
+    return box
+
+
+def test_findings_exit_zero_when_warning_and_one_when_enforcing(repo, capsys):
+    assert cp.main([]) == 0
+    assert "to-do note with no expiry" in capsys.readouterr().out
+    assert cp.main(["--enforce"]) == 1
+
+
+def test_a_clean_change_exits_zero_either_way(repo):
+    repo["clean"]()
+    assert cp.main([]) == 0 and cp.main(["--enforce"]) == 0
+
+
+def test_a_diff_that_cannot_be_read_is_never_reported_clean(repo, capsys):
+    repo["fail"]()
+    assert cp.main(["--base", "nosuchref"]) == 0
+    out = capsys.readouterr().out
+    assert "could not diff" in out and "no stubs" not in out
+    assert cp.main(["--base", "nosuchref", "--enforce"]) == 2
