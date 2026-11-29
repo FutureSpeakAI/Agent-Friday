@@ -223,3 +223,10 @@ def test_the_manifest_roles_match_the_mapping():
             assert bool(roles.get("when")) == bool(mapping.when), (ws, "when")
             assert bool(roles.get("state")) == bool(mapping.state), (ws, "state")
             assert block["sensitivity"] != "private", ws
+
+
+def test_a_mapping_with_problems_is_not_served(monkeypatch):
+    bad = ws_declared.Mapping("/api/contacts", "person", key=("name",), title=("evidence",))
+    monkeypatch.setitem(ws_declared.DECLARED, "contacts", {"people": bad})
+    assert "contacts" not in ws_declared._adapters()
+    assert set(ws_declared._adapters()) == set(SERVED) - {"contacts"}, "only the bad one is held back"
