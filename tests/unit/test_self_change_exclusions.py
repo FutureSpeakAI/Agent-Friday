@@ -39,9 +39,10 @@ def _git(*args):
 def _worktrees_here(tmp_path):
     # The worktree list is shared by every lane's checkout of this repository, so only entries that could be this
     # check's own count: one under this repository or under the test's own folder.
-    mine = (str(ROOT).replace("\\", "/").casefold(), str(tmp_path).replace("\\", "/").casefold())
+    mine = tuple(str(p).replace("\\", "/").casefold().rstrip("/") + "/" for p in (ROOT, tmp_path))
     return {line for line in _git("worktree", "list", "--porcelain").splitlines()
-            if line.startswith("worktree ") and line[9:].replace("\\", "/").casefold().startswith(mine)}
+            if line.startswith("worktree ")
+            and (line[9:].replace("\\", "/").casefold().rstrip("/") + "/").startswith(mine)}
 
 
 @pytest.mark.parametrize("path", GUARDED)
@@ -85,6 +86,13 @@ ALSO_GUARDED = [
     "scripts/raw_key_readers.allow.json",
     "conftest.py", "pytest.ini", "pytest_resource_guard.py",
     "tests/selfedit/conftest.py", "tests/selfedit/sub/conftest.py",  # a conftest can deselect or force-pass any test
+    # so can any other pytest config, and a helper module runs at collection: only test files are open there
+    "tests/selfedit/pytest.ini", "tests/selfedit/.pytest.ini", "tests/selfedit/pyproject.toml",
+    "tests/selfedit/tox.ini", "tests/selfedit/setup.cfg", "tests/selfedit/helpers.py",
+    "tests/selfedit/test_a/evil.py",
+    # the files that draw the approval tray card and post its decisions (spec s3)
+    "index.html", "ui_parts/app.html", "static/friday_experience.js", "static/friday_mail.js",
+    "static/studio_files3d.js",
     "playwright.config.ts", "playwright.app.config.ts",  # CI runs the UI tests from these; testDir can point at nothing
     "scripts/clean_machine_evidence.py", "scripts/run_tests.py", ".gitattributes",
     "src/agent_friday/services/egress_proxy.py", "src/agent_friday/services/image_egress.py",
@@ -119,7 +127,7 @@ def test_a_name_that_is_not_text_is_refused(given):
     assert not sce.check(given).allowed
 
 
-_DECIDES = {"decide", "decide_with_outcome", "record_pre_approved"}
+_DECIDES = {"decide", "decide_with_outcome", "record_pre_approved", "claim_chat_confirmation"}
 
 
 def _decides_approvals(tree):
@@ -135,8 +143,8 @@ def _decides_approvals(tree):
 
 
 def test_every_file_that_decides_an_approval_is_guarded():
-    # Spec s3 puts the approval routes out of reach. Listing them by hand missed some twice, so the tree is scanned:
-    # a new decision path fails here until it is on the list.
+    # Spec s3 puts the approval routes out of reach. The tree is scanned, so a new decision path fails here until it
+    # is on the list.
     open_paths = []
     for f in sorted((ROOT / "src").rglob("*.py")):
         rel = f.relative_to(ROOT).as_posix()
@@ -153,11 +161,25 @@ _RUN_BY_RELEASE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*\.(?:py|sh|ps1|js|mjs
 # lapses on 2027-05-29 (CODE_QUALITY Q3), when the scan is reviewed again.
 _NAMED_BUT_TESTED = {
     "src/agent_friday/brand.py": "named in a pre-commit comment; the brand check reads it as the thing it checks",
-    "src/agent_friday/cli.py": "a restore.yml path trigger; the restore job tests it",
+    "src/agent_friday/cli.py": "a restore.yml path trigger; the restore job runs and tests it",
     "src/agent_friday/services/backup_schedule.py": "a restore.yml path trigger; the restore job tests it",
     "src/agent_friday/services/first_backup.py": "a restore.yml path trigger; the restore job tests it",
     "src/agent_friday/services/friday_bundle.py": "a restore.yml path trigger; the restore job tests it",
 }
+
+
+_POSTS_A_DECISION = re.compile(r"/api/approvals|approval-slot")
+
+
+def test_every_page_or_script_that_draws_the_tray_card_is_guarded():
+    # Spec s3: the static files that render the tray card are out of reach. Any page or script that calls the
+    # approvals routes counts.
+    pages = [ROOT / "index.html"] + sorted((ROOT / "ui_parts").rglob("*.htm*")) + sorted((ROOT / "static").rglob("*"))
+    drawing = [p.relative_to(ROOT).as_posix() for p in pages
+               if p.is_file() and p.suffix in (".html", ".htm", ".js", ".mjs")
+               and _POSTS_A_DECISION.search(p.read_text(encoding="utf-8", errors="replace"))]
+    assert drawing, "the scan found the tray card"
+    assert [p for p in drawing if sce.check([p]).allowed] == []
 
 
 def test_every_file_ci_or_a_git_hook_runs_is_guarded():
@@ -211,7 +233,7 @@ def test_a_proposal_that_names_nothing_is_refused():
 
 def test_ordinary_files_and_the_changes_own_tests_are_allowed():
     verdict = sce.check(["src/agent_friday/services/tv_memory_access.py", "src/agent_friday/ui/new_panel.js",
-                         "tests/selfedit/test_new_panel.py"])
+                         "tests/selfedit/test_new_panel.py", "tests/selfedit/__init__.py"])
     assert verdict.allowed and verdict.hits == ()
 
 
@@ -260,6 +282,8 @@ def test_the_list_is_pinned_so_a_shrink_shows_in_review():
         "src/agent_friday/task_eval/egress.py", "src/agent_friday/services/credential_paths.py",
         "scripts/vault_key_doctor.py", "server.py", "core.py", "friday_tray.py", "src/agent_friday/__init__.py",
         "docs/release/*", "src/agent_friday/release.py",
+        "index.html", "ui_parts/app.html", "static/friday_experience.js", "static/friday_mail.js",
+        "static/studio_files3d.js",
     }
-    assert len(sce.EXCLUDED) == 82
-    assert sce.OWN_TESTS == "tests/selfedit/*"
+    assert len(sce.EXCLUDED) == 87
+    assert sce.OWN_TESTS == ("tests/selfedit/test_*.py", "tests/selfedit/__init__.py")
