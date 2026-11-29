@@ -372,6 +372,9 @@ class VoiceSession:
         from agent_friday.services.voice_echo import EchoGuard
         self.echo = EchoGuard()
         self._audible_end = 0.0
+        # A stop that barged on a partial: the same utterance's final transcript
+        # is that stop again, and starts no turn.
+        self._stop_barged = False
         # Held while an audio frame is checked and sent, and while a barge
         # cancels the turn and sends `interrupted`: the client reopens its
         # playback gate on `interrupted`, so a later frame of the turn would
@@ -549,18 +552,30 @@ class VoiceSession:
     def _audible_recently(self, now: float) -> bool:
         """She is audible now, or stopped less than voice_echo.TAIL_S ago."""
         from agent_friday.services.voice_echo import TAIL_S
-        return self._play_window_open(now) or             now - max(self._audible_end, self._est_play_end) <= TAIL_S
+        return (self._play_window_open(now)
+                or now - max(self._audible_end, self._est_play_end) <= TAIL_S)
+
+    def _owner_stop(self, text: str) -> bool:
+        """A stop command in the owner's words: not her own stop phrase heard back."""
+        from agent_friday.services.voice_echo import is_stop
+        return is_stop(text) and not self.echo.said(text)
 
     def _taken_while_audible(self, text: str) -> bool:
         """A final transcript heard while she is audible that starts no turn:
-        a stop command (she stops) or her own voice (dropped, receipted)."""
+        a stop command (she stops) or her own voice (dropped, receipted).
+        The final of a stop that already barged on a partial is consumed here,
+        so "stop" never becomes a turn of its own."""
+        barged, self._stop_barged = self._stop_barged, False
+        if barged and self._owner_stop(text):
+            return True
         if not self._audible_recently(self._clock()):
             return False
-        from agent_friday.services.voice_echo import is_stop
-        if is_stop(text):
+        if self._owner_stop(text):
             self.barge("stop-word")
             return True
-        if not self.echo.is_echo(text, audible_recently=True):
+        from agent_friday.services.voice_echo import is_stop
+        own_stop = is_stop(text) and self.echo.said(text)   # her "Hang on." heard back
+        if not own_stop and not self.echo.is_echo(text, audible_recently=True):
             return False
         log.info("dropped a transcript of Friday's own voice (%d words)", len(text.split()))
         r = self._new_receipt()
@@ -571,9 +586,12 @@ class VoiceSession:
 
     def _on_partial(self, text: str) -> None:
         """A stop command heard while she is audible stops her at once,
-        without waiting for the utterance to end."""
-        from agent_friday.services.voice_echo import is_stop
-        if is_stop(text) and self._audible_recently(self._clock()):
+        without waiting for the utterance to end. Her own stop phrase heard
+        back is not one."""
+        if self._stop_barged or not self._owner_stop(text):
+            return
+        if self._audible_recently(self._clock()):
+            self._stop_barged = True
             self.barge("stop-word")
 
     def _play_window_open(self, now: float) -> bool:

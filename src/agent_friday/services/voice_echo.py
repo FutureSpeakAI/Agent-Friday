@@ -77,3 +77,12 @@ class EchoGuard:
         hp = list(zip(h, h[1:]))
         in_pairs = sum(p in pairs for p in hp) / len(hp)
         return in_words >= ECHO_WORDS and in_pairs >= ECHO_PAIRS
+
+    def said(self, heard: str) -> bool:
+        """True when `heard` is a run of words she just said, in her order: her own
+        short phrase ("Hang on.", "Never mind.") heard back is not the owner's stop."""
+        h = words(heard)
+        if not h:
+            return False
+        n = len(h)
+        return any(line[i:i + n] == h for line in self._lines for i in range(len(line) - n + 1))

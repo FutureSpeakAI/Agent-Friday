@@ -139,3 +139,82 @@ def test_a_stop_in_a_partial_barges_before_the_endpoint(session):
     s._audible_end = -1e9
     s._on_partial("wait")
     assert barges == ["stop-word"], "when she is silent, 'wait' is just a word"
+
+
+# ── critic, 11-29 ────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def real_barge(monkeypatch):
+    """The session with its REAL barge(): what a stop does to the rest of the utterance."""
+    from agent_friday.services import voice_session as vs
+    sent = _Sent()
+    s = vs.VoiceSession(sent, ear=_Ear(""), mouth=None, vad=_VAD(), generate=lambda *a, **k: "")
+    turns = []
+    monkeypatch.setattr(s, "spawn_turn", lambda text, **k: turns.append(text))
+    yield s, sent, turns
+    s.done.set()
+
+
+def test_a_stop_that_barged_on_a_partial_is_not_a_turn_when_its_final_arrives(real_barge):
+    s, sent, turns = real_barge
+    s._client_speaking(True)
+    s._on_partial("stop")
+    _hear(s, "stop")
+    assert turns == [], "Friday stopped; 'stop' must not then be answered"
+    assert any(m.get("type") == "interrupted" for m in sent if isinstance(m, dict))
+    _hear(s, "what is next on my list")
+    assert turns == ["what is next on my list"]
+
+
+def test_after_a_stop_the_owner_s_next_words_still_start_a_turn(real_barge):
+    s, sent, turns = real_barge
+    s._client_speaking(True)
+    s._on_partial("stop")
+    _hear(s, "stop and tell me the weather instead")
+    assert turns == ["stop and tell me the weather instead"]
+
+
+@pytest.mark.parametrize("line, heard", [("Hang on.", "hang on"), ("Okay, wait.", "okay wait"),
+                                         ("Never mind.", "never mind")])
+def test_her_own_stop_phrase_heard_back_does_not_stop_her(session, line, heard):
+    s, sent, turns, barges = session
+    s.echo.spoke(line)
+    s._client_speaking(True)
+    s._on_partial(heard)
+    _hear(s, heard)
+    assert barges == [] and turns == []
+
+
+def test_the_owner_s_stop_still_stops_her_after_she_said_a_stop_phrase(session):
+    s, sent, turns, barges = session
+    s.echo.spoke("Hang on.")
+    s._client_speaking(True)
+    s._on_partial("stop")
+    assert barges == ["stop-word"]
+
+
+def test_a_stop_through_the_streaming_ear_barges_at_its_first_partial(session):
+    s, sent, turns, barges = session
+
+    class _StreamEar:
+        def feed(self, pcm):
+            return ("stop", False)
+    s.stream_ear = _StreamEar()
+    s._client_speaking(True)
+    s._stream_feed(b"\x00\x00" * 160)
+    assert barges == ["stop-word"]
+
+
+def test_her_words_in_another_order_are_not_her_echo():
+    g = ve.EchoGuard()
+    g.spoke("turn left at the second light then the cafe is on your right")
+    assert g.is_echo("turn left at the second light", audible_recently=True)
+    assert not g.is_echo("light second the at left turn", audible_recently=True)
+    assert not g.is_echo("right your on is cafe the then", audible_recently=True)
+
+
+def test_said_matches_only_a_run_of_her_words_in_her_order():
+    g = ve.EchoGuard()
+    g.spoke("Hang on, I'll check.")
+    assert g.said("hang on") and g.said("I'll check")
+    assert not g.said("on hang") and not g.said("stop") and not g.said("")
