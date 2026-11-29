@@ -18366,7 +18366,7 @@ def _kg_fastpath_prefill(convo, session_ctx, model, pii_lookup, tool_trace, orb_
         if pages:
             _log.info("kg fast path: %d page(s) read before round 1", len(pages))
         return _kf.with_pages(convo, pages)
-    except Exception as e:  # noqa: BLE001  the turn runs exactly as before
+    except Exception as e:  # noqa: BLE001  fail open: the fast path is optional, so any error leaves the turn exactly as before (until 2027-02-28; approval asked of the release lead 2026-11-29)
         _log.debug("kg fast path skipped: %s", e)
         return convo
 

@@ -9,7 +9,7 @@ final reply always closes the stream. Synthetic fixtures only.
 import pytest
 
 from agent_friday.tv_gateway import owner_turn
-from tests.unit.test_owner_turn_stream import _clean, ask, client, events, phone, spoken, wire  # noqa: F401
+from tests.unit.test_owner_turn_stream import _clean, ask, client, events, phone, spoken, wire  # noqa: F401  pytest fixtures used by name, not referenced (until 2027-02-28; approval asked of the release lead 2026-11-29)
 
 ANSWER = ("The core philosophy of the Northwind look is signal over noise: every screen should read like a "
           "field report, with one clear claim, the evidence under it, and nothing decorative that does not "

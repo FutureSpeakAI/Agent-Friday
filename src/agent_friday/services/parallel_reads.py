@@ -103,6 +103,6 @@ def start(tool_uses, handlers: Dict[str, Callable], prepare: Callable[[str, dict
                 pre._started[tu.id] = (tu.name, inp, fut, is_split)
         finally:
             pool.shutdown(wait=False)
-    except Exception as e:  # noqa: BLE001  the loop runs its calls as before
+    except Exception as e:  # noqa: BLE001  fail open: early reads are optional, so any error leaves the loop's calls exactly as before (until 2027-02-28; approval asked of the release lead 2026-11-29)
         _log.debug("parallel reads not started: %s", e)
     return pre
