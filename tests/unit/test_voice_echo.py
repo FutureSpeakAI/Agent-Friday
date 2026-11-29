@@ -10,6 +10,8 @@ is audible, stops her at the first partial that carries it, before the endpoint.
 """
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from agent_friday.services import voice_echo as ve
@@ -141,7 +143,6 @@ def test_a_stop_in_a_partial_barges_before_the_endpoint(session):
     assert barges == ["stop-word"], "when she is silent, 'wait' is just a word"
 
 
-# ── critic, 11-29 ────────────────────────────────────────────────────────────
 
 @pytest.fixture
 def real_barge(monkeypatch):
@@ -218,3 +219,62 @@ def test_said_matches_only_a_run_of_her_words_in_her_order():
     g.spoke("Hang on, I'll check.")
     assert g.said("hang on") and g.said("I'll check")
     assert not g.said("on hang") and not g.said("stop") and not g.said("")
+
+
+# ── a stop is hers only when it is one of her whole clauses ─────────────────
+
+@pytest.mark.parametrize("line, heard", [("Tell me when to stop.", "stop"),
+                                         ("Let me know if you want me to wait.", "wait"),
+                                         ("Say cancel and I'll drop it.", "cancel")])
+def test_the_owner_s_stop_counts_even_when_her_line_used_that_word(session, line, heard):
+    s, sent, turns, barges = session
+    s.echo.spoke(line)
+    s._client_speaking(True)
+    s._on_partial(heard)
+    assert barges == ["stop-word"]
+
+
+def test_an_empty_final_after_a_stop_leaves_no_stop_pending(real_barge):
+    s, sent, turns = real_barge
+    s._client_speaking(True)
+    s._on_partial("stop")
+    _hear(s, "")                      # the stop's own utterance comes back with no words
+    s._client_speaking(False)
+    s._audible_end = -1e9
+    _hear(s, "stop")                  # a new utterance: the owner's real "stop" is a turn again
+    assert turns == ["stop"]
+
+
+def _clauses(line):
+    return [ve.words(p) for p in re.split(r"[.,!?;:]+", line) if ve.words(p)]
+
+
+def test_every_small_case_of_her_lines_what_is_heard_and_audibility(monkeypatch):
+    """A partial barges exactly when she is audible, it is a stop, and it is not one of
+    her own whole clauses, over every combination of these lines, phrases and states."""
+    from agent_friday.services import voice_session as vs
+    lines = ["Hang on.", "Okay, wait.", "Never mind.", "Tell me when to stop.",
+             "Let me know if you want me to wait.", "Hang on, I'll check.", "Here is the plan."]
+    heard = ["stop", "wait", "hang on", "never mind", "okay wait", "cancel",
+             "tell me when to stop", "here is the plan", "hello there"]
+    checked = 0
+    for said in [[]] + [[l] for l in lines] + [[a, b] for a in lines for b in lines if a != b]:
+        for h in heard:
+            for audible in (False, True):
+                s = vs.VoiceSession(_Sent(), ear=_Ear(""), mouth=None, vad=_VAD(), generate=lambda *a, **k: "")
+                barges = []
+                monkeypatch.setattr(s, "barge", lambda source="escape": barges.append(source))
+                for l in said:
+                    s.echo.spoke(l)
+                s._client_speaking(audible)
+                if not audible:
+                    s._audible_end = -1e9
+                s._on_partial(h)
+                hw = ve.words(h)
+                hers = any(sum(cl[i:j], []) == hw for l in said for cl in [_clauses(l)]
+                           for i in range(len(cl)) for j in range(i + 1, len(cl) + 1))
+                want = audible and ve.is_stop(h) and not hers
+                assert (barges == ["stop-word"]) == want, (said, h, audible)
+                s.done.set()
+                checked += 1
+    assert checked > 700

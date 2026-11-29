@@ -663,6 +663,10 @@ class VoiceSession:
         if utterance:
             text, ms = self._final_transcript(utterance)
             self._hearing = False
+            if not text:
+                # The utterance ended with nothing heard: a stop that barged on its partial
+                # has no final to consume, so the next utterance starts with no stop pending.
+                self._stop_barged = False
             if text:
                 if not self._taken_while_audible(text):
                     self.spawn_turn(text, audio_ms=ms, confidence=self.last_heard_confidence)

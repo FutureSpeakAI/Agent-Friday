@@ -32,6 +32,7 @@ STOPS = frozenset({
 })
 _LEAD = frozenset({"hey", "friday", "okay", "ok", "oh", "no", "please", "um", "uh", "just"})
 _TAIL = frozenset({"please", "friday", "now", "that", "it", "there"})
+_CLAUSE = re.compile(r"[.,!?;:\u2014\u2013]+|\s-\s")
 _WORD = re.compile(r"[a-z0-9']+")
 
 
@@ -59,11 +60,14 @@ class EchoGuard:
 
     def __init__(self, keep: int = KEEP_LINES):
         self._lines = collections.deque(maxlen=max(1, int(keep)))
+        # Each kept line's clauses (split at . , ! ? ; : and dashes), as words.
+        self._clauses = collections.deque(maxlen=max(1, int(keep)))
 
     def spoke(self, line: str) -> None:
         ws = words(line)
         if ws:
             self._lines.append(ws)
+            self._clauses.append([c for c in (words(part) for part in _CLAUSE.split(str(line))) if c])
 
     def is_echo(self, heard: str, *, audible_recently: bool) -> bool:
         if not audible_recently:
@@ -79,10 +83,20 @@ class EchoGuard:
         return in_words >= ECHO_WORDS and in_pairs >= ECHO_PAIRS
 
     def said(self, heard: str) -> bool:
-        """True when `heard` is a run of words she just said, in her order: her own
-        short phrase ("Hang on.", "Never mind.") heard back is not the owner's stop."""
+        """True when `heard` is whole clauses of a line she just said, one or several in a
+        row ("Hang on." in "Hang on, I'll check."; "okay wait" from "Okay, wait."): her own
+        short phrase heard back is not the owner's stop. A word inside a longer clause
+        ("stop" in "Tell me when to stop.") is not hers: the owner saying it is a stop."""
         h = words(heard)
         if not h:
             return False
-        n = len(h)
-        return any(line[i:i + n] == h for line in self._lines for i in range(len(line) - n + 1))
+        for cl in self._clauses:
+            for i in range(len(cl)):
+                run = []
+                for c in cl[i:]:
+                    run = run + c
+                    if run == h:
+                        return True
+                    if len(run) >= len(h):
+                        break
+        return False
