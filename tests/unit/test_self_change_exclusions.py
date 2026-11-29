@@ -84,6 +84,7 @@ ALSO_GUARDED = [
     "src/agent_friday/services/credential_paths.py", "scripts/vault_key_doctor.py",
     "src/agent_friday/services/screen_click.py", "src/agent_friday/services/desk_press.py",  # who pressed Approve
     "server.py", "core.py", "friday_tray.py", "src/agent_friday/__init__.py",  # run before anything else
+    "docs/release/acceptance-34.json", "src/agent_friday/release.py",  # the installer build reads both
 ]
 
 
@@ -140,6 +141,17 @@ def test_every_file_that_decides_an_approval_is_guarded():
 _RUN_BY_RELEASE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*\.(?:py|sh|ps1|js|mjs|cjs|ts|json|toml|ini|cfg|txt|ya?ml)\b")
 
 
+# Files the workflows or hooks name that are the code under test, not part of a check. Each needs its reason here and
+# lapses on 2027-05-29 (CODE_QUALITY Q3), when the scan is reviewed again.
+_NAMED_BUT_TESTED = {
+    "src/agent_friday/brand.py": "named in a pre-commit comment; the brand check reads it as the thing it checks",
+    "src/agent_friday/cli.py": "a restore.yml path trigger; the restore job tests it",
+    "src/agent_friday/services/backup_schedule.py": "a restore.yml path trigger; the restore job tests it",
+    "src/agent_friday/services/first_backup.py": "a restore.yml path trigger; the restore job tests it",
+    "src/agent_friday/services/friday_bundle.py": "a restore.yml path trigger; the restore job tests it",
+}
+
+
 def test_every_file_ci_or_a_git_hook_runs_is_guarded():
     # A file CI or a hook runs decides whether the guards themselves pass, so it is out of reach too.
     sources = sorted((ROOT / ".github/workflows").glob("*.y*ml")) + sorted((ROOT / ".githooks").iterdir())
@@ -150,7 +162,8 @@ def test_every_file_ci_or_a_git_hook_runs_is_guarded():
             named.update(m.group(0).lstrip("./") for m in _RUN_BY_RELEASE.finditer(src.read_text(encoding="utf-8")))
     real = sorted(p for p in named if (ROOT / p).is_file())
     assert real, "the scan found the files the workflows run"
-    assert [p for p in real if sce.check([p]).allowed] == []
+    assert [p for p in real if sce.check([p]).allowed and p not in _NAMED_BUT_TESTED] == []
+    assert set(_NAMED_BUT_TESTED) <= set(real), "an exemption the workflows no longer name is removed"
 
 
 def test_an_absolute_path_outside_the_repository_is_refused(tmp_path):
@@ -238,6 +251,7 @@ def test_the_list_is_pinned_so_a_shrink_shows_in_review():
         "src/agent_friday/services/egress_proxy.py", "src/agent_friday/services/image_egress.py",
         "src/agent_friday/services/task_eval/egress.py", "src/agent_friday/services/credential_paths.py",
         "scripts/vault_key_doctor.py", "server.py", "core.py", "friday_tray.py", "src/agent_friday/__init__.py",
+        "docs/release/*", "src/agent_friday/release.py",
     }
-    assert len(sce.EXCLUDED) == 80
+    assert len(sce.EXCLUDED) == 82
     assert sce.OWN_TESTS == "tests/selfedit/*"
