@@ -1,6 +1,8 @@
 """Tests for governance/self_change_exclusions.py (item 29, P1); the rules are in its docstring."""
 from __future__ import annotations
 
+import ast
+import re
 import subprocess
 
 import pytest
@@ -53,7 +55,7 @@ def test_a_proposal_touching_a_governance_path_is_rejected_before_any_worktree_e
     ("src/agent_friday/services/approvals.py.", "Windows trailing dot"),
     ("src/agent_friday/services/approvals.py  ", "Windows trailing spaces"),
     ("src/agent_friday/services/approvals.py:hidden", "NTFS stream"),
-    ("src/AGENT_~1/services/approvals.py", "8.3 short name"),
+    ("src/agent_friday/services/ABCDEF~1.PY", "8.3 short name that does not exist, so the OS cannot expand it"),
     ("../outside.py", "outside the repository"),
     ("", "empty"),
     ("src/agent_friday/x\x00.py", "NUL"),
@@ -63,7 +65,7 @@ def test_an_escape_is_refused(path, why):
     assert not sce.check([path]).allowed, why
 
 
-# Found by the critic on c25f00522: each of these was allowed. All but the two tests/selfedit conftest files exist.
+# The release, test and secret machinery beyond the first list. All but the two tests/selfedit conftest files exist.
 ALSO_GUARDED = [
     "src/agent_friday/routes/lanes.py",  # POST /api/approvals/batches/<id>/decide
     "src/agent_friday/services/egress_record.py",  # writes the egress ledger rows
@@ -75,6 +77,13 @@ ALSO_GUARDED = [
     "scripts/raw_key_readers.allow.json",
     "conftest.py", "pytest.ini", "pytest_resource_guard.py",
     "tests/selfedit/conftest.py", "tests/selfedit/sub/conftest.py",  # a conftest can deselect or force-pass any test
+    "playwright.config.ts", "playwright.app.config.ts",  # CI runs the UI tests from these; testDir can point at nothing
+    "scripts/clean_machine_evidence.py", "scripts/run_tests.py", ".gitattributes",
+    "src/agent_friday/services/egress_proxy.py", "src/agent_friday/services/image_egress.py",
+    "src/agent_friday/services/task_eval/egress.py",
+    "src/agent_friday/services/credential_paths.py", "scripts/vault_key_doctor.py",
+    "src/agent_friday/services/screen_click.py", "src/agent_friday/services/desk_press.py",  # who pressed Approve
+    "server.py", "core.py", "friday_tray.py", "src/agent_friday/__init__.py",  # run before anything else
 ]
 
 
@@ -91,6 +100,57 @@ def test_a_directory_is_refused(path):
     assert (ROOT / path).is_dir()
     verdict = sce.check([path])
     assert not verdict.allowed and "cannot be resolved" in verdict.reason()
+
+
+@pytest.mark.parametrize("given", [
+    b"src/agent_friday/services/approvals.py", [b"src/agent_friday/services/approvals.py"], [5], [None], [object()],
+])
+def test_a_name_that_is_not_text_is_refused(given):
+    # bytes are not decoded and nothing is guessed: deny by default
+    assert not sce.check(given).allowed
+
+
+_DECIDES = {"decide", "decide_with_outcome", "record_pre_approved"}
+
+
+def _decides_approvals(tree):
+    """Imports the approvals store and calls one of its deciding functions on anything (over-matching is safe)."""
+    imports = any(
+        (isinstance(n, ast.ImportFrom) and ((n.module or "").endswith("approvals")
+                                            or any(a.name == "approvals" for a in n.names)))
+        or (isinstance(n, ast.Import) and any(a.name.endswith("services.approvals") for a in n.names))
+        for n in ast.walk(tree))
+    return imports and any(isinstance(n, ast.Call) and (getattr(n.func, "attr", None) in _DECIDES
+                                                         or getattr(n.func, "id", None) in _DECIDES)
+                           for n in ast.walk(tree))
+
+
+def test_every_file_that_decides_an_approval_is_guarded():
+    # Spec s3 puts the approval routes out of reach. Listing them by hand missed some twice, so the tree is scanned:
+    # a new decision path fails here until it is on the list.
+    open_paths = []
+    for f in sorted((ROOT / "src").rglob("*.py")):
+        rel = f.relative_to(ROOT).as_posix()
+        tree = ast.parse(f.read_text(encoding="utf-8-sig"))
+        if _decides_approvals(tree) and sce.check([rel]).allowed:
+            open_paths.append(rel)
+    assert open_paths == []
+
+
+_RUN_BY_RELEASE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*\.(?:py|sh|ps1|js|mjs|cjs|ts|json|toml|ini|cfg|txt|ya?ml)\b")
+
+
+def test_every_file_ci_or_a_git_hook_runs_is_guarded():
+    # A file CI or a hook runs decides whether the guards themselves pass, so it is out of reach too.
+    sources = sorted((ROOT / ".github/workflows").glob("*.y*ml")) + sorted((ROOT / ".githooks").iterdir())
+    sources.append(ROOT / "package.json")
+    named = set()
+    for src in sources:
+        if src.is_file():
+            named.update(m.group(0).lstrip("./") for m in _RUN_BY_RELEASE.finditer(src.read_text(encoding="utf-8")))
+    real = sorted(p for p in named if (ROOT / p).is_file())
+    assert real, "the scan found the files the workflows run"
+    assert [p for p in real if sce.check([p]).allowed] == []
 
 
 def test_an_absolute_path_outside_the_repository_is_refused(tmp_path):
@@ -166,6 +226,18 @@ def test_the_list_is_pinned_so_a_shrink_shows_in_review():
         "src/agent_friday/services/issuer_authority.py", "uv.lock", "package*.json", ".githooks/*", ".git",
         "scripts/release_*", "scripts/supply_chain.py", "scripts/run_suite_guarded.py", "scripts/*.allow.json",
         "*conftest.py", "pytest.ini", "pytest_*.py", "setup.cfg", "tox.ini",
+        "src/agent_friday/phone/service.py", "src/agent_friday/routes/voice.py",
+        "src/agent_friday/services/cloud_release.py", "src/agent_friday/services/cloud_spill.py",
+        "src/agent_friday/services/file_grant_requests.py", "src/agent_friday/services/first_action.py",
+        "src/agent_friday/services/gmail_send.py", "src/agent_friday/services/item_actions.py",
+        "src/agent_friday/services/laya_calibration.py", "src/agent_friday/services/learning_loop.py",
+        "src/agent_friday/services/local_context.py", "src/agent_friday/services/scheduler.py",
+        "src/agent_friday/services/trials.py", "src/agent_friday/services/web_tasks.py",
+        "src/agent_friday/services/screen_click.py", "src/agent_friday/services/desk_press.py",
+        "playwright*.config.*", "scripts/clean_machine_evidence.py", "scripts/run_tests.py", ".gitattributes",
+        "src/agent_friday/services/egress_proxy.py", "src/agent_friday/services/image_egress.py",
+        "src/agent_friday/services/task_eval/egress.py", "src/agent_friday/services/credential_paths.py",
+        "scripts/vault_key_doctor.py", "server.py", "core.py", "friday_tray.py", "src/agent_friday/__init__.py",
     }
-    assert len(sce.EXCLUDED) == 51
+    assert len(sce.EXCLUDED) == 80
     assert sce.OWN_TESTS == "tests/selfedit/*"
