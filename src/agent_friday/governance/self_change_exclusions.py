@@ -20,7 +20,8 @@ Shadowing: a name that Python would import ahead of a guarded module is refused 
 folder of the same name beside it), and so is any compiled module, cached bytecode, .pth file, sitecustomize or
 usercustomize. Where Python imports from (the repository root, src/ and scripts/), no new top-level module or package
 may be added at all, whatever its suffix, because it could shadow a standard-library or third-party module a guarded
-file imports; the top-level names already there stay editable unless listed.
+file imports. The names that stay editable are pinned in IMPORT_ROOT_NAMES, not read from the tree, so a name put on
+disk by an earlier step (a README first, or the change itself at the post-edit check) is still new.
 
 Normalisation, before matching (spec s3): the path is made absolute against the repository root, ``..``, symlinks and
 junctions are resolved, Windows trailing dots and spaces are trimmed from each part, and the result is case-folded. A
@@ -252,6 +253,19 @@ _STDLIB = frozenset(name.casefold() for name in sys.stdlib_module_names)
 # and scripts/ (sys.path[0] when a check script runs). A new top-level name there can shadow anything those files
 # import, standard library or third party, so none may be added; the names already there stay editable.
 _IMPORT_ROOTS = ("src", "scripts")
+# The top-level names at each import root that may hold code a change edits, pinned here rather than read from the tree
+# (a name already on disk because an earlier step wrote it is still new). A name not pinned is treated as new and
+# refused; names already on the list above need no pin. Adding one is a human PR to this file, like EXCLUDED.
+IMPORT_ROOT_NAMES: dict = {
+    "": frozenset({"assets", "docs", "ops", "optional-skills", "scripts", "src", "static", "tools", "ui_parts"}),
+    "src": frozenset({"agent_friday"}),
+    "scripts": frozenset({
+        "brand", "bench_voice_routed.py", "bench_voice_turn.py", "dev_preview.py", "ecosystem_facts.py",
+        "friday_google_connect.py", "gen_installer_ladder.py", "gen_settings_schema.py",
+        "list_suspected_test_records.py", "prefetch_laya.py", "smoke_podcasts.py",
+        "smoke_voice_private_handoff.py", "ui_stage.py",
+    }),
+}
 _IMPORTABLE = re.compile(r"\.(py|pyw|pyc|pyd|so)$")
 
 
@@ -265,7 +279,7 @@ def _shadows(rel: str, root: Path):
     if rest and _IMPORTABLE.search(rel):
         if rest[0].split(".")[0] in _STDLIB:
             return "would shadow the standard-library module %s" % rest[0].split(".")[0]
-        if not (root / base / rest[0]).exists():
+        if rest[0] not in IMPORT_ROOT_NAMES[base]:
             return "a new top-level module where Python imports from (%s/) could shadow any import" % (base or ".")
     return None
 
