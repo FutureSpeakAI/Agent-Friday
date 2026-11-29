@@ -120,13 +120,23 @@ def test_a_step_still_waiting_for_a_seat_never_starts(world):
         assert "before it started" in agent.TASKS[tid]["result"]
 
 
-def test_the_route_is_the_owners_click_and_answers_honestly(world):
+def test_the_shared_app_has_already_served_a_request():
+    # The gate runs this file after others that have sent the shared app a request; the route test below
+    # must pass then too (b129 bounced on it), so this file makes that true for itself.
     import agent_friday.core as core
+    core.app.test_client().get("/__no_such_route__")
+
+
+def test_the_route_is_the_owners_click_and_answers_honestly(world):
+    # The route on an app of its own: registering a blueprint on the shared core.app mid-run fails once
+    # another test has sent that app a request (Flask refuses late setup), so the result hung on file order.
+    from flask import Flask
     from agent_friday.routes import workflows as rw
-    if rw.workflows_bp.name not in core.app.blueprints:
-        core.app.register_blueprint(rw.workflows_bp)
-    core.app.config["TESTING"] = True
-    client = core.app.test_client()
+    app = Flask(__name__)
+    app.secret_key = "workflow-cancel-test"     # login_required marks the loopback caller in the session
+    app.config["TESTING"] = True
+    app.register_blueprint(rw.workflows_bp)
+    client = app.test_client()
     r = client.post("/api/workflows/chains/morning-brief/stop")
     assert r.status_code == 409 and r.get_json()["status"] == "not_running"
     agent.run_workflow_chain("Morning brief")
