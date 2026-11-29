@@ -179,11 +179,6 @@ def reads(doc) -> frozenset:
     return frozenset(READS[query](params) for _path, query, params in check_bindings(doc))
 
 
-def sections_read(doc) -> frozenset:
-    """The device-block sections a document's declared bindings read, whatever workspace. Raises BrokerRefused."""
-    return frozenset(section for _ws, section in reads(doc))
-
-
 def check_bindings(doc) -> list:
     """The declared bindings, each checked against the vocabulary: [(path, query, params)]. Raises BrokerRefused."""
     meta = {}
