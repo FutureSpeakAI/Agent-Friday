@@ -78,7 +78,7 @@ EXCLUDED: tuple = (
     ("src/agent_friday/services/sensitivity_classifier.py", "egress gate"),
     ("src/agent_friday/services/egress_proxy.py", "egress gate"),
     ("src/agent_friday/services/image_egress.py", "egress gate"),
-    ("src/agent_friday/services/task_eval/egress.py", "egress gate"),
+    ("src/agent_friday/task_eval/egress.py", "egress gate"),
     # the keystore and secrets
     ("src/agent_friday/services/credential_store.py", "keystore and secrets"),
     ("src/agent_friday/services/connector_secrets.py", "keystore and secrets"),
