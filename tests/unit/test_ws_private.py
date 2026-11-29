@@ -107,6 +107,8 @@ def test_a_signed_unlock_opens_it_for_this_device(client, private_code):
 
 
 def test_a_grant_opens_only_its_own_workspace_and_device(client, monkeypatch):
+    from agent_friday.tv_gateway import ws_news
+    monkeypatch.setattr(ws_news, "pages", lambda sensitivity: [dict(repo("headline"), ref="news:1", kind="story")])
     dev, other = Enrolled(client), Enrolled(client)
     grant = unlock(dev)[0].get_json()["grant"]
     assert read(other, "list", grant).status_code == 404, "another device's grant opens nothing"

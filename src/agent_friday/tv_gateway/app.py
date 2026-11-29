@@ -429,6 +429,8 @@ def create_app(tailnet: bool = False) -> Flask:
     ws_content.register(app)                 # list, search, item and changes of a workspace, from its device block
     from agent_friday.tv_gateway import ws_view
     ws_view.register(app)                    # a workspace as an A2UI document, and the one-tap signed edit
+    from agent_friday.tv_gateway import ws_private
+    ws_private.register(app)                 # a private workspace opens only after a signed device unlock
     from agent_friday.tv_gateway import ws_graph
     ws_graph.register(app)                   # the knowledge graph by level of detail
     from agent_friday.tv_gateway import pc_orbs
