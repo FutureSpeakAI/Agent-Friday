@@ -88,7 +88,7 @@ ALSO_GUARDED = [
     "playwright.config.ts", "playwright.app.config.ts",  # CI runs the UI tests from these; testDir can point at nothing
     "scripts/clean_machine_evidence.py", "scripts/run_tests.py", ".gitattributes",
     "src/agent_friday/services/egress_proxy.py", "src/agent_friday/services/image_egress.py",
-    "src/agent_friday/services/task_eval/egress.py",
+    "src/agent_friday/task_eval/egress.py",
     "src/agent_friday/services/credential_paths.py", "scripts/vault_key_doctor.py",
     "src/agent_friday/services/screen_click.py", "src/agent_friday/services/desk_press.py",  # who pressed Approve
     "server.py", "core.py", "friday_tray.py", "src/agent_friday/__init__.py",  # run before anything else
@@ -257,7 +257,7 @@ def test_the_list_is_pinned_so_a_shrink_shows_in_review():
         "src/agent_friday/services/screen_click.py", "src/agent_friday/services/desk_press.py",
         "playwright*.config.*", "scripts/clean_machine_evidence.py", "scripts/run_tests.py", ".gitattributes",
         "src/agent_friday/services/egress_proxy.py", "src/agent_friday/services/image_egress.py",
-        "src/agent_friday/services/task_eval/egress.py", "src/agent_friday/services/credential_paths.py",
+        "src/agent_friday/task_eval/egress.py", "src/agent_friday/services/credential_paths.py",
         "scripts/vault_key_doctor.py", "server.py", "core.py", "friday_tray.py", "src/agent_friday/__init__.py",
         "docs/release/*", "src/agent_friday/release.py",
     }
