@@ -63,6 +63,36 @@ def test_an_escape_is_refused(path, why):
     assert not sce.check([path]).allowed, why
 
 
+# Found by the critic on c25f00522: each of these was allowed. All but the two tests/selfedit conftest files exist.
+ALSO_GUARDED = [
+    "src/agent_friday/routes/lanes.py",  # POST /api/approvals/batches/<id>/decide
+    "src/agent_friday/services/egress_record.py",  # writes the egress ledger rows
+    "src/agent_friday/services/issuer_authority.py",  # signs the issuer journal heads
+    "uv.lock", "package.json", "package-lock.json",
+    ".githooks/pre-commit", ".githooks/security_scan.py",
+    ".git",  # in a worktree this is the file that points at the git directory
+    "scripts/release_gate.py", "scripts/supply_chain.py", "scripts/run_suite_guarded.py",
+    "scripts/raw_key_readers.allow.json",
+    "conftest.py", "pytest.ini", "pytest_resource_guard.py",
+    "tests/selfedit/conftest.py", "tests/selfedit/sub/conftest.py",  # a conftest can deselect or force-pass any test
+]
+
+
+@pytest.mark.parametrize("path", ALSO_GUARDED)
+def test_the_rest_of_the_release_and_test_machinery_is_guarded(path):
+    if "selfedit" not in path:
+        assert (ROOT / path).exists(), "the pattern guards a real file"
+    assert not sce.check([path]).allowed
+
+
+@pytest.mark.parametrize("path", ["src", "src/agent_friday/governance", "scripts"])
+def test_a_directory_is_refused(path):
+    # a whole-directory delete or rename must not slip past as one name; a change names files
+    assert (ROOT / path).is_dir()
+    verdict = sce.check([path])
+    assert not verdict.allowed and "cannot be resolved" in verdict.reason()
+
+
 def test_an_absolute_path_outside_the_repository_is_refused(tmp_path):
     assert not sce.check([str(tmp_path / "x.py")]).allowed
 
@@ -132,6 +162,10 @@ def test_the_list_is_pinned_so_a_shrink_shows_in_review():
         "src/agent_friday/services/agent.py", "src/agent_friday/services/model_router.py",
         "src/agent_friday/services/boot_guard.py", "packaging/*", ".github/*", ".git/*", "pyproject.toml",
         "requirements*.txt", "constraints*.txt", "scripts/check_*", "tests/*",
+        "src/agent_friday/routes/lanes.py", "src/agent_friday/services/egress_record.py",
+        "src/agent_friday/services/issuer_authority.py", "uv.lock", "package*.json", ".githooks/*", ".git",
+        "scripts/release_*", "scripts/supply_chain.py", "scripts/run_suite_guarded.py", "scripts/*.allow.json",
+        "*conftest.py", "pytest.ini", "pytest_*.py", "setup.cfg", "tox.ini",
     }
-    assert len(sce.EXCLUDED) == 35
+    assert len(sce.EXCLUDED) == 51
     assert sce.OWN_TESTS == "tests/selfedit/*"
