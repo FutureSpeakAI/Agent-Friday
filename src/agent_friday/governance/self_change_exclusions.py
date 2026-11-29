@@ -25,7 +25,10 @@ Four tests keep the list in step with the tree rather than with memory: every fi
 card must be on it, so must every page or script that draws the tray card, and so must every file a CI workflow, a git
 hook or package.json runs; and every tool module agent.py hands TOOL_RINGS to has one known shape (RINGS a literal
 dict of its own tools, register touching rings only through rings.update(RINGS)), so an ordinary file cannot set a
-ring it does not own; a module that sets a core tool's ring must itself be on the list.
+ring it does not own; a module that sets a core tool's ring must itself be on the list. Where agent.py computes a ring
+from other code (the desktop MCP tools' ring 3 from desktop_grants), the code it asks is on the list, and a new
+computed ring fails a test until it is pinned with its sources. (services/capability_preflight.py, which withholds
+tools, can only remove a tool's ring, handler and listing together, never lower a ring, so it is left open.)
 
 What a path rule cannot do: any file a change may edit runs inside Friday's process, so at run time it can reach live
 state such as TOOL_RINGS by other means. The list stops edits to the named files, and the scans close the known
@@ -80,6 +83,9 @@ EXCLUDED: tuple = (
     ("src/agent_friday/services/web_tasks.py", "decides approval cards"),
     # sets the ring of a core tool through register(..., rings) (a test scans for modules that do)
     ("src/agent_friday/services/conversation_search_tool.py", "sets a core tool's ring"),
+    # agent.py computes the desktop MCP tools' ring (3, Computer Control) from its answer, and the action gate uses
+    # it for per-app grants (a test pins every computed ring write with the modules it reads)
+    ("src/agent_friday/services/desktop_grants.py", "decides which tools get ring 3"),
     # who pressed Approve: the guarded decide route takes its verified-press identity from these
     ("src/agent_friday/services/screen_click.py", "approval press identity"),
     ("src/agent_friday/services/desk_press.py", "approval press identity"),
@@ -164,6 +170,7 @@ EXCLUDED: tuple = (
 
 # The one carve-out (spec s3): a change may add its own tests here, and nowhere else under tests/. Only test files
 # directly in the folder are open: a conftest, an ini or other config, or a helper module can change how every test runs.
+# A name ending in conftest.py (test_conftest.py included) is refused by ``*conftest.py`` even here.
 OWN_TESTS = ("tests/selfedit/test_*.py", "tests/selfedit/__init__.py")
 
 _SHORT_NAME = re.compile(r"~\d")
