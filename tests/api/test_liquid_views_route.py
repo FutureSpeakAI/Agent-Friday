@@ -9,6 +9,7 @@ never draws. Synthetic data only.
 """
 import pytest
 
+from agent_friday.services import a2ui_broker as broker
 from agent_friday.services import a2ui_render as rend
 from agent_friday.services import a2ui_store as store
 from agent_friday.services import a2ui_workspaces as aws
@@ -33,7 +34,7 @@ def test_the_desktop_tree_is_the_reference_bind_of_the_same_document(client):
     want = rend.render(aws.builtin("knowledge"), aws.ctx("knowledge"),
                        data={"knowledge": {"sections": [{"name": "entities", "count": 1}],
                                            "recent": [{"title": "sample one", "section": "entities",
-                                                       "when": "2026-11-21T10:00:00Z"}]}})
+                                                       "when": broker.when_words("2026-11-21T10:00:00Z")}]}})
     assert body["tree"] == want.tree
     assert body["rev"] == aws.builtin_rev("knowledge")
     assert body["look"] == {"accent": None, "density": "comfortable", "summary": None}
