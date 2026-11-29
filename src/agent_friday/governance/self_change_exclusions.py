@@ -16,6 +16,10 @@ Rules (spec s3):
     names the files it touches) and an empty proposal. A new file that does not exist yet is matched by its name. Any refused path refuses the whole
     proposal; nothing is partly accepted.
 
+Shadowing: a name that Python would import ahead of a guarded module is refused like the module itself (a package
+folder of the same name beside it), and so is a top-level module on the import path that shares a standard-library
+name, and any compiled module, cached bytecode, .pth file, sitecustomize or usercustomize.
+
 Normalisation, before matching (spec s3): the path is made absolute against the repository root, ``..``, symlinks and
 junctions are resolved, Windows trailing dots and spaces are trimmed from each part, and the result is case-folded. A
 path outside the repository, a control character anywhere, a part holding a colon (an NTFS stream), a part that still
@@ -50,6 +54,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -86,6 +91,7 @@ EXCLUDED: tuple = (
     # agent.py computes the desktop MCP tools' ring (3, Computer Control) from its answer, and the action gate uses
     # it for per-app grants (a test pins every computed ring write with the modules it reads)
     ("src/agent_friday/services/desktop_grants.py", "decides which tools get ring 3"),
+    ("src/agent_friday/cli.py", "release checks (restore.yml runs it with python -m)"),
     # who pressed Approve: the guarded decide route takes its verified-press identity from these
     ("src/agent_friday/services/screen_click.py", "approval press identity"),
     ("src/agent_friday/services/desk_press.py", "approval press identity"),
@@ -166,6 +172,14 @@ EXCLUDED: tuple = (
     ("setup.cfg", "tests that guard the rest"),
     ("tox.ini", "tests that guard the rest"),
     ("playwright*.config.*", "tests that guard the rest (CI runs the UI tests from these)"),
+    # code Python loads ahead of source or at start-up: a change ships source, never these
+    ("*.pyd", "compiled module (imported ahead of the .py)"),
+    ("*.so", "compiled module (imported ahead of the .py)"),
+    ("*.pyc", "cached bytecode (can be loaded in place of the .py)"),
+    ("*__pycache__/*", "cached bytecode (can be loaded in place of the .py)"),
+    ("*.pth", "path hook (runs at interpreter start-up)"),
+    ("*sitecustomize.py", "runs at interpreter start-up, pytest included"),
+    ("*usercustomize.py", "runs at interpreter start-up, pytest included"),
 )
 
 # The one carve-out (spec s3): a change may add its own tests here, and nowhere else under tests/. Only test files
@@ -219,13 +233,34 @@ def _own_test(rel: str) -> bool:
     return bool(name) and "/" not in name and any(fnmatch.fnmatchcase(rel, pattern) for pattern in OWN_TESTS)
 
 
-def _why(rel: str):
+def _listed(rel: str):
     for pattern, why in EXCLUDED:
         if fnmatch.fnmatchcase(rel, pattern):
             if pattern == "tests/*" and _own_test(rel):
                 continue
             return why
     return None
+
+
+# Python looks for a module on its path (the repository root and src/) in this order: a package folder, then an
+# extension module, then the .py. So a folder named like a guarded module wins the import, and so does a top-level
+# module named like a standard-library one (src/ comes before the standard library when server.py starts).
+_STDLIB = frozenset(name.casefold() for name in sys.stdlib_module_names)
+
+
+def _shadows(rel: str):
+    parts = rel.split("/")
+    for i in range(1, len(parts)):
+        if _listed("/".join(parts[:i]) + ".py"):
+            return "would shadow the guarded module %s.py" % "/".join(parts[:i])
+    top = parts[1:] if parts[0] == "src" else parts
+    if top and top[0].split(".")[0] in _STDLIB and (len(top) > 1 or top[0].endswith(".py")):
+        return "would shadow the standard-library module %s" % top[0].split(".")[0]
+    return None
+
+
+def _why(rel: str):
+    return _listed(rel) or _shadows(rel)
 
 
 def check(paths, root=None) -> Verdict:
