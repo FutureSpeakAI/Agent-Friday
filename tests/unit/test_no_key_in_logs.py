@@ -17,6 +17,9 @@ import re
 import pytest
 
 import agent_friday.core as core
+# voice registers its websocket routes on the shared app when imported: import it at collection, before any test
+# in this process sends that app a request, or Flask refuses the routes
+from agent_friday.routes import voice as V
 from agent_friday.routing.provider_descriptors import key_presence, mask_key
 
 FAKE_KEY = "AQ.FAKEfakeKEYforLOGtests1234567890abcdef"  # pragma: allowlist secret
@@ -65,12 +68,10 @@ def test_the_voice_module_loads_after_the_app_has_served_a_request():
     # the gate pairs this file with tests that have already sent the shared app a request; the voice test below must
     # still load its module then (b124: Flask refused voice.py's late route registration)
     core.app.test_client().get("/__no_such_route__")
-    from agent_friday.routes import voice as V
     assert hasattr(V, "_compose_final_voice_error")
 
 
 def test_the_final_voice_error_names_the_source_not_the_key(monkeypatch, caplog, capsys):
-    from agent_friday.routes import voice as V
     monkeypatch.setattr(core, "GEMINI_API_KEY", FAKE_KEY)
     for valid in (True, False):
         monkeypatch.setattr(V, "validate_gemini_key",
