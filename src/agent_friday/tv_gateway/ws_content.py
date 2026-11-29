@@ -22,8 +22,8 @@ from datetime import datetime, timezone
 
 from flask import Flask, Response, jsonify, request
 
-from agent_friday.tv_gateway import (pc_read, ws_adapter, ws_calendar, ws_code, ws_crew, ws_device, ws_futurespeak,
-                                     ws_knowledge, ws_news, ws_news_later, ws_people)
+from agent_friday.tv_gateway import (pc_read, ws_adapter, ws_calendar, ws_code, ws_crew, ws_declared, ws_device,
+                                     ws_futurespeak, ws_knowledge, ws_news, ws_news_later, ws_people)
 
 _log = logging.getLogger(__name__)
 
@@ -36,7 +36,9 @@ HELD_SENSITIVITY = "private"
 
 ADAPTERS = {"knowledge": {"pages": ws_knowledge, "people": ws_people}, "calendar": {"agenda": ws_calendar},
             "code": {"repos": ws_code}, "crew": {"roster": ws_crew}, "futurespeak": {"projects": ws_futurespeak},
-            "news": {"latest": ws_news, "later": ws_news_later}}
+            "news": {"latest": ws_news, "later": ws_news_later},
+            # sections mapped from an allow-listed desktop route (tv_gateway/ws_declared.py)
+            **ws_declared.ADAPTERS}
 
 
 def _now() -> str:

@@ -98,7 +98,7 @@ def test_the_new_lines_reach_the_list_through_the_same_gate(client):
 def test_workspaces_with_no_section_for_the_phone_still_say_nothing(client):
     from agent_friday.tv_gateway import ws_content
     live = _live(Enrolled(client))
-    for ws in ("messages", "family", "health", "finance", "career", "sites"):
+    for ws in ("messages", "family", "health", "finance", "sites"):
         assert ws_content.serving(ws) is None, "%s serves the phone no section, so there is nothing to make a line from" % ws
         assert ws not in ws_summary.SAYS and live.get(ws) is None, ws
 
