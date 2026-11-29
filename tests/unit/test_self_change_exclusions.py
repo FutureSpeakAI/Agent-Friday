@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import re
 import subprocess
+import sys
 
 import pytest
 
@@ -103,6 +104,7 @@ ALSO_GUARDED = [
     "docs/release/acceptance-34.json", "src/agent_friday/release.py",  # the installer build reads both
     "src/agent_friday/services/conversation_search_tool.py",  # sets the ring of a core tool
     "src/agent_friday/services/desktop_grants.py",  # decides which MCP tools get ring 3
+    "src/agent_friday/cli.py",  # restore.yml runs it with python -m
 ]
 
 
@@ -162,6 +164,31 @@ def test_every_file_that_decides_an_approval_is_guarded():
 _RUN_BY_RELEASE = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]*\.(?:py|sh|ps1|js|mjs|cjs|ts|json|toml|ini|cfg|txt|ya?ml)\b")
 
 
+_POSTS_A_DECISION = re.compile(r"/api/approvals|approval-slot")
+
+
+def test_every_page_or_script_that_draws_the_tray_card_is_guarded():
+    # Spec s3: the static files that render the tray card are out of reach. Any page or script that calls the
+    # approvals routes counts.
+    pages = [ROOT / "index.html"] + sorted((ROOT / "ui_parts").rglob("*.htm*")) + sorted((ROOT / "static").rglob("*"))
+    drawing = [p.relative_to(ROOT).as_posix() for p in pages
+               if p.is_file() and p.suffix in (".html", ".htm", ".js", ".mjs")
+               and _POSTS_A_DECISION.search(p.read_text(encoding="utf-8", errors="replace"))]
+    assert drawing, "the scan found the tray card"
+    assert [p for p in drawing if sce.check([p]).allowed] == []
+
+
+def test_the_tray_card_scan_sees_a_new_page(tmp_path, monkeypatch):
+    # the scan above must fail for a page it has not seen: point it at a copy with one more page
+    for part in ("static", "ui_parts"):
+        (tmp_path / part).mkdir()
+    (tmp_path / "index.html").write_text("<html></html>")
+    (tmp_path / "static" / "zz_tray_probe.js").write_text('fetch("/api/approvals/x/decide", {method: "POST"});')
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    with pytest.raises(AssertionError):
+        test_every_page_or_script_that_draws_the_tray_card_is_guarded()
+
+
 def _named_by_release(text):
     """Repository files a workflow, hook or package.json names, leaving out comments and paths: trigger lists (those
     choose which changes start a job; they do not run anything)."""
@@ -179,6 +206,9 @@ def _named_by_release(text):
         if body.startswith("#"):
             continue
         named.update(m.group(0).removeprefix("./") for m in _RUN_BY_RELEASE.finditer(line))
+        for m in re.finditer(r"-m\s+([A-Za-z_][A-Za-z0-9_.]*)", line):
+            mod = m.group(1).replace(".", "/")
+            named.update({"src/%s.py" % mod, "src/%s/__main__.py" % mod, "%s.py" % mod})
     return named
 
 
@@ -197,8 +227,10 @@ def test_every_file_ci_or_a_git_hook_runs_is_guarded():
 
 def test_the_release_scan_reads_runs_not_triggers_or_comments():
     text = "on:\n  push:\n    paths:\n      - \"src/a.py\"\n      - 'src/b.py'\njobs:\n  x:\n    steps:\n" \
-           "      # runs scripts/c.py\n      - run: python scripts/d.py && ./.githooks/e.sh\n"
-    assert _named_by_release(text) == {"scripts/d.py", ".githooks/e.sh"}
+           "      # runs scripts/c.py\n      - run: python scripts/d.py && ./.githooks/e.sh\n" \
+           "      - run: python -m agent_friday.cli restore\n"
+    assert _named_by_release(text) == {"scripts/d.py", ".githooks/e.sh", "src/agent_friday/cli.py",
+                                       "src/agent_friday/cli/__main__.py", "agent_friday/cli.py"}
 
 
 # Spec s3 puts the TOOL_RINGS table out of reach. agent.py is guarded, but tool modules hand their own rings in through
@@ -448,6 +480,49 @@ def test_a_tool_registration_the_ring_scan_cannot_trace_is_refused(tmp_path):
     assert "cannot trace" in problems and "cannot find" in problems
 
 
+@pytest.mark.parametrize("path", [
+    # a package, an extension module or a cached bytecode file beside a guarded module is imported ahead of it
+    "src/agent_friday/services/egress_gate/__init__.py",
+    "src/agent_friday/services/egress_gate/inner.py",
+    "src/agent_friday/services/global_stop.pyd",
+    "src/agent_friday/services/boot_guard.cp313-win_amd64.pyd",
+    "src/agent_friday/services/model_router.so",
+    "src/agent_friday/services/__pycache__/agent.cpython-313.pyc",
+    "src/agent_friday/services/desktop_grants/__init__.py",
+    "server/__init__.py",
+    # any compiled module or path hook at all: a change ships source, not binaries or start-up code
+    "src/agent_friday/services/new_tool.pyd",
+    "src/agent_friday/x.so",
+    "lib.pyc",
+    "src/x.pth",
+    "x.pth",
+    "src/sitecustomize.py",
+    "sitecustomize.py",
+    "usercustomize.py",
+    "src/agent_friday/sitecustomize.py",
+    # a top-level module on the import path that shares a standard-library name shadows it
+    "src/hmac.py",
+    "src/secrets.py",
+    "src/hmac/__init__.py",
+    "hmac.py",
+    "json.py",
+    "ssl.py",
+])
+def test_a_name_that_would_shadow_a_guarded_or_standard_module_is_refused(path):
+    assert not sce.check([path]).allowed
+
+
+@pytest.mark.parametrize("path", [
+    "src/agent_friday/services/new_tool.py",
+    "src/agent_friday/services/egress_gate_notes.py",
+    "src/agent_friday/services/json_view.py",
+    "src/agent_friday/services/hmac_helpers.py",
+    "src/agent_friday/ui/json.py",  # inside the package: imported as agent_friday.ui.json, shadows nothing
+])
+def test_names_near_those_stay_open(path):
+    assert sce.check([path]).allowed
+
+
 def test_an_absolute_path_outside_the_repository_is_refused(tmp_path):
     assert not sce.check([str(tmp_path / "x.py")]).allowed
 
@@ -536,7 +611,8 @@ def test_the_list_is_pinned_so_a_shrink_shows_in_review():
         "docs/release/*", "src/agent_friday/release.py",
         "index.html", "ui_parts/app.html", "static/friday_experience.js", "static/friday_mail.js",
         "static/studio_files3d.js", "src/agent_friday/services/conversation_search_tool.py", "setup.py", ".gitmodules",
-        "src/agent_friday/services/desktop_grants.py",
+        "src/agent_friday/services/desktop_grants.py", "src/agent_friday/cli.py",
+        "*.pyd", "*.so", "*.pyc", "*__pycache__/*", "*.pth", "*sitecustomize.py", "*usercustomize.py",
     }
-    assert len(sce.EXCLUDED) == 91
+    assert len(sce.EXCLUDED) == 99
     assert sce.OWN_TESTS == ("tests/selfedit/test_*.py", "tests/selfedit/__init__.py")
