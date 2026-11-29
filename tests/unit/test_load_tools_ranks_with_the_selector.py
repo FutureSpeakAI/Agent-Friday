@@ -150,3 +150,36 @@ def test_a_misspelt_object_is_read_as_meant(raw, want):
 ])
 def test_what_would_have_to_be_invented_or_run_still_fails(raw):
     assert isinstance(ta.parse(raw), ta.ParseFailure)
+
+
+# ── the lenient read changes no string and lets out only JSON (critic, 11-29) ─
+
+@pytest.mark.parametrize("raw, want", [
+    ('{"path": "x.py", "content": "x = [1, ]", "overwrite": true,}',
+     {"path": "x.py", "content": "x = [1, ]", "overwrite": True}),
+    ('{"a": "x, }", "b": true,}', {"a": "x, }", "b": True}),
+    ('{"a": "x,]", "b": [1, 2,],}', {"a": "x,]", "b": [1, 2]}),
+    (r'{"p": "a\/b", "o": true,}', {"p": "a/b", "o": True}),       # JSON's escaped slash
+    ('{"note": "it\'s fine, }", "n": 1,}', {"note": "it's fine, }", "n": 1}),
+    ("{'q': 'true or false, ]', 'k': true,}", {"q": "true or false, ]", "k": True}),
+])
+def test_a_repair_never_changes_a_character_inside_a_string(raw, want):
+    assert ta.parse(raw) == want
+
+
+@pytest.mark.parametrize("raw", [
+    "{1: 'x'}",                 # an int key
+    "{'p': b'x'}",              # bytes
+    "{'p': {1, 2}}",            # a set
+    "{'p': (1, 2)}",            # a tuple
+    "{'p': 1j}",                # a complex number
+    "{1, 2}",                   # a set, not an object
+    r"{'p': 'a\nb', 'x': 1,}",  # a Python escape, which JSON would read differently
+])
+def test_the_python_reading_lets_out_only_what_json_could_carry(raw):
+    assert isinstance(ta.parse(raw), ta.ParseFailure)
+
+
+def test_the_shared_repair_is_the_one_tool_args_uses():
+    assert ta.lenient_object('{"a": 1,}') == {"a": 1}
+    assert ta.lenient_object('{"a": "1,}') is None
