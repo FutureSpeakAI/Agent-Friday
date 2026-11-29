@@ -66,7 +66,7 @@ ROUTES: dict = {
     "/api/contacts": Route({}, "contacts", {"name": TEXT, "company": TEXT, "last_interaction": ISO}),
     "/api/career-ops/tracker": Route({}, "entries", {"num": KEY, "company": TEXT, "role": TEXT, "score": TEXT,
                                                      "date": ISO, "status": TEXT}),
-    "/api/workflows/overview": Route({}, "workflows", {"slug": KEY, "name": TEXT, "when_text": TEXT,
+    "/api/workflows/overview": Route({}, "workflows", {"id": KEY, "name": TEXT, "when_text": TEXT,
                                                        "last_run.at": EPOCH, "last_run.status": TEXT}),
     # documents on the open shelf only, whether or not the vault is unlocked (D5a: the vault never); the tree's deepest
     # read is 4 levels, so a document filed deeper than that is not listed
@@ -80,7 +80,7 @@ DECLARED: dict = {
     "career": {"entries": Mapping("/api/career-ops/tracker", "job", key=("num", "company", "role"),
                                   title=("company", "role"), detail=("score",), when="date", state="status",
                                   newest_first=True)},
-    "workflows": {"workflows": Mapping("/api/workflows/overview", "workflow", key=("slug",), title=("name",),
+    "workflows": {"workflows": Mapping("/api/workflows/overview", "workflow", key=("id",), title=("name",),
                                        detail=("when_text",), when="last_run.at", state="last_run.status")},
     "library": {"documents": Mapping("/api/library/tree", "document", key=("id",), title=("title",),
                                      when="indexed_at", state="ext", where=(("kind", "document"),))},
@@ -153,7 +153,10 @@ class Declared:
         title = " · ".join(t for t in (_text(v, TITLE_MAX) for v in said) if t)
         if not title:
             return None
-        key = "|".join(str(_get(raw, f)) for f in m.key)
+        keys = [_get(raw, f) for f in m.key]
+        if any(k is None or k == "" for k in keys):       # a row with no key is left out, never merged into another's ref
+            return None
+        key = "|".join(str(k) for k in keys)
         return {"ref": self.PREFIX + hashlib.sha256(key.encode("utf-8")).hexdigest()[:_REF_HEX], "kind": m.kind,
                 "title": title[:TITLE_MAX],
                 "line": " · ".join(t for t in (_text(_get(raw, f), LINE_MAX) for f in m.detail) if t)[:LINE_MAX],
