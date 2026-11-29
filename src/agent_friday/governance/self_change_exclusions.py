@@ -12,13 +12,14 @@ Rules (spec s3):
     list (``governance/**``), and a test pins the list so a shrink is a visible diff in review.
   * One function, ``check``, answers every place the rule is asked (proposal intake, the post-edit diff, merge time and
     the write gate; spec s4). Later phases call it; they do not keep a list of their own.
-  * Deny by default: a path that cannot be resolved to a plain file inside the repository is refused, and so is an
-    empty proposal. Any refused path refuses the whole proposal; nothing is partly accepted.
+  * Deny by default: a path that cannot be resolved to a plain file inside the repository is refused (a directory
+    included: a change names the files it touches), and so is an empty proposal. Any refused path refuses the whole
+    proposal; nothing is partly accepted.
 
 Normalisation, before matching (spec s3): the path is made absolute against the repository root, ``..``, symlinks and
 junctions are resolved, Windows trailing dots and spaces are trimmed from each part, and the result is case-folded. A
-path outside the repository, a control character anywhere, a part holding a colon (an NTFS stream), or a part that still looks like an 8.3 short name
-(``~`` then a digit) after resolving is refused as unresolvable.
+path outside the repository, a control character anywhere, a part holding a colon (an NTFS stream), a part that still
+looks like an 8.3 short name (``~`` then a digit) after resolving, or an existing directory is refused as unresolvable.
 
 Not covered here yet (later phases, recorded in the spec's build plan): rules inside a file rather than whole files
 (the ``GLOBAL_STOP`` lines in route files other than ``routes/control.py``); the static files that draw the tray card;
@@ -46,6 +47,7 @@ EXCLUDED: tuple = (
     # the approval tray and the approvals ledger
     ("src/agent_friday/services/approval*.py", "approvals"),
     ("src/agent_friday/routes/goals.py", "approval routes"),
+    ("src/agent_friday/routes/lanes.py", "approval routes (batch cards and their decide route)"),
     ("src/agent_friday/tv_gateway/approval_verify.py", "approvals from a device"),
     ("src/agent_friday/tv_gateway/pc_approve*.py", "approvals from a device"),
     # the egress gate
@@ -65,6 +67,8 @@ EXCLUDED: tuple = (
     ("src/agent_friday/services/*ledger*.py", "ledger"),
     ("src/agent_friday/services/*journal*.py", "ledger"),
     ("src/agent_friday/services/*audit*.py", "ledger"),
+    ("src/agent_friday/services/egress_record.py", "ledger (egress rows)"),
+    ("src/agent_friday/services/issuer_authority.py", "ledger (signs the issuer journal heads)"),
     # the self-change machinery itself (runner, applier, policy), wherever it lands
     ("src/agent_friday/*self_change*", "self-change machinery"),
     # boot-critical files: the same five as services/boot_guard.BOOT_CRITICAL (a test keeps the two in step)
@@ -77,14 +81,30 @@ EXCLUDED: tuple = (
     ("packaging/*", "supply chain"),
     (".github/*", "supply chain"),
     (".git/*", "supply chain"),
+    (".git", "supply chain"),  # in a worktree .git is a file that points at the git directory
+    (".githooks/*", "supply chain"),
     ("pyproject.toml", "supply chain"),
     ("requirements*.txt", "supply chain"),
     ("constraints*.txt", "supply chain"),
+    ("uv.lock", "supply chain"),
+    ("package*.json", "supply chain"),
     ("scripts/check_*", "release checks"),
+    ("scripts/release_*", "release checks"),
+    ("scripts/supply_chain.py", "release checks"),
+    ("scripts/run_suite_guarded.py", "release checks"),
+    ("scripts/*.allow.json", "release checks (the allow-lists the checks read)"),
     ("tests/*", "tests that guard the rest"),
+    # pytest's own configuration: a conftest or an ini can deselect or force-pass any test, so none is open,
+    # not even under tests/selfedit
+    ("*conftest.py", "tests that guard the rest"),
+    ("pytest.ini", "tests that guard the rest"),
+    ("pytest_*.py", "tests that guard the rest"),
+    ("setup.cfg", "tests that guard the rest"),
+    ("tox.ini", "tests that guard the rest"),
 )
 
-# The one carve-out (spec s3): a change may add its own tests here, and nowhere else under tests/.
+# The one carve-out (spec s3): a change may add its own tests here, and nowhere else under tests/. A conftest here is
+# still refused (``*conftest.py`` above).
 OWN_TESTS = "tests/selfedit/*"
 
 _SHORT_NAME = re.compile(r"~\d")
@@ -113,6 +133,8 @@ def _relative(raw, root: Path):
     except (OSError, ValueError):
         return None
     if real != base and not real.startswith(base.rstrip(os.sep) + os.sep):
+        return None
+    if os.path.isdir(real):  # a change names files; a directory would let a whole-tree delete or rename pass as one name
         return None
     parts = [p.rstrip(". ") for p in Path(real[len(base):]).parts if p not in (os.sep, "/", "\\")]
     if not parts or any(not p or ":" in p or _SHORT_NAME.search(p) for p in parts):
