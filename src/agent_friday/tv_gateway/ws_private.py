@@ -70,11 +70,13 @@ def is_private(ws: str) -> bool:
 
 
 def unlocked(ws: str) -> bool:
-    """True when the current request carries a live grant for ws from the device making it."""
+    """True when the current request carries a live grant for ws from the device making it, and that device may still
+    approve: withdrawing the right closes every grant it holds at the next read (g.device is re-read from the store on
+    every request, device_pairing.check_session)."""
     if not has_request_context():
         return False
     token, dev = request.headers.get(HEADER) or "", getattr(g, "device", None)
-    if not _GRANT.fullmatch(token) or not isinstance(dev, dict):
+    if not _GRANT.fullmatch(token) or not pc_read.allowed(dev) or not device_pairing.can_approve(dev):
         return False
     with _LOCK:
         held = _GRANTS.get(token)
@@ -100,16 +102,14 @@ def _grant(device_id: str, ws: str) -> str:
 
 
 def _approver() -> dict:
-    """The current record of an owner device that may approve (the read door, the approving right, an active key)."""
+    """The requesting owner device, when it may approve (the read door, the approving right, an active key). g.device is
+    already the stored record, re-read on every request (device_pairing.check_session)."""
     dev = getattr(g, "device", None)
     if not pc_read.allowed(dev):
         raise Rejected(Refusal.NOT_FOR_DEVICE)
-    current = device_pairing.get_device(dev["id"]) or {}
-    if not pc_read.allowed(current):
-        raise Rejected(Refusal.NOT_FOR_DEVICE)
-    if not device_pairing.can_approve(current):
+    if not device_pairing.can_approve(dev):
         raise Rejected(Refusal.NEEDS_RIGHT)
-    return current
+    return dev
 
 
 def _refusal(rejected: Rejected) -> Response:
