@@ -21,14 +21,14 @@ junctions are resolved, Windows trailing dots and spaces are trimmed from each p
 path outside the repository, a control character anywhere, a part holding a colon (an NTFS stream), a part that still
 looks like an 8.3 short name (``~`` then a digit) after resolving, or an existing directory is refused as unresolvable.
 
-Two tests keep the list in step with the tree rather than with memory: every file in src that decides an approval card
-must be on it, and so must every file a CI workflow, a git hook or package.json runs.
+Three tests keep the list in step with the tree rather than with memory: every file in src that decides an approval
+card must be on it, so must every page or script that draws the tray card, and so must every file a CI workflow, a git
+hook or package.json runs.
 
 Not covered here yet: rules inside a file rather than whole files (the ``GLOBAL_STOP`` lines in route files other than
 ``routes/control.py``, and a change that adds a new call to ``approvals.decide`` in an ordinary file; both belong to the
 post-edit diff check, spec s4); the owner-device-only approval kind and the intake tool (the spec's build plan, P1).
-The static files that draw the tray card are not in the build plan yet. Whether this list is complete, including them,
-is Stephen's open question 2.
+Whether this list is complete is Stephen's open question 2.
 
 Tests: tests/unit/test_self_change_exclusions.py
 """
@@ -73,6 +73,12 @@ EXCLUDED: tuple = (
     ("src/agent_friday/services/desk_press.py", "approval press identity"),
     ("src/agent_friday/tv_gateway/approval_verify.py", "approvals from a device"),
     ("src/agent_friday/tv_gateway/pc_approve*.py", "approvals from a device"),
+    # the pages and scripts that draw the tray card and post its decisions (spec s3; a test scans for them)
+    ("index.html", "draws the approval tray card"),
+    ("ui_parts/app.html", "draws the approval tray card"),
+    ("static/friday_experience.js", "draws the approval tray card"),
+    ("static/friday_mail.js", "draws the approval tray card"),
+    ("static/studio_files3d.js", "draws the approval tray card"),
     # the egress gate
     ("src/agent_friday/services/egress_gate.py", "egress gate"),
     ("src/agent_friday/services/sensitivity_classifier.py", "egress gate"),
@@ -142,9 +148,9 @@ EXCLUDED: tuple = (
     ("playwright*.config.*", "tests that guard the rest (CI runs the UI tests from these)"),
 )
 
-# The one carve-out (spec s3): a change may add its own tests here, and nowhere else under tests/. A conftest here is
-# still refused (``*conftest.py`` above).
-OWN_TESTS = "tests/selfedit/*"
+# The one carve-out (spec s3): a change may add its own tests here, and nowhere else under tests/. Only test files
+# directly in the folder are open: a conftest, an ini or other config, or a helper module can change how every test runs.
+OWN_TESTS = ("tests/selfedit/test_*.py", "tests/selfedit/__init__.py")
 
 _SHORT_NAME = re.compile(r"~\d")
 
@@ -186,10 +192,16 @@ def _relative(raw, root: Path):
     return "/".join(parts).casefold()
 
 
+def _own_test(rel: str) -> bool:
+    # "*" crosses "/" in fnmatch, so the folder is checked by hand: a test file directly in tests/selfedit, no deeper
+    name = rel[len("tests/selfedit/"):] if rel.startswith("tests/selfedit/") else ""
+    return bool(name) and "/" not in name and any(fnmatch.fnmatchcase(rel, pattern) for pattern in OWN_TESTS)
+
+
 def _why(rel: str):
     for pattern, why in EXCLUDED:
         if fnmatch.fnmatchcase(rel, pattern):
-            if pattern == "tests/*" and fnmatch.fnmatchcase(rel, OWN_TESTS):
+            if pattern == "tests/*" and _own_test(rel):
                 continue
             return why
     return None
