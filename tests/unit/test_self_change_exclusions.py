@@ -102,6 +102,7 @@ ALSO_GUARDED = [
     "server.py", "core.py", "friday_tray.py", "src/agent_friday/__init__.py",  # run before anything else
     "docs/release/acceptance-34.json", "src/agent_friday/release.py",  # the installer build reads both
     "src/agent_friday/services/conversation_search_tool.py",  # sets the ring of a core tool
+    "src/agent_friday/services/desktop_grants.py",  # decides which MCP tools get ring 3
 ]
 
 
@@ -345,6 +346,49 @@ def _ring_problems(src):
     return problems
 
 
+# agent.py's own writes to TOOL_RINGS whose key or value is not a literal take their answer from other code, so the
+# modules that answer must be guarded too. Each such write is pinned here with those modules; a new one fails until it
+# is added, so it gets a human review.
+_COMPUTED_RINGS = {
+    "TOOL_RINGS[full] = 3 if desktop_server else 2": ("src/agent_friday/services/desktop_grants.py",),
+}
+
+
+def _computed_ring_writes(tree):
+    def literal(node):
+        return isinstance(node, ast.Constant)
+    out = []
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            if any(isinstance(t, ast.Subscript) and getattr(t.value, "id", None) == "TOOL_RINGS"
+                   and not (literal(t.slice) and literal(n.value) and not isinstance(n, ast.AugAssign))
+                   for t in targets):
+                out.append(ast.unparse(n))
+        elif isinstance(n, ast.Call) and getattr(n.func, "attr", None) in ("update", "setdefault", "__setitem__") \
+                and getattr(n.func.value, "id", None) == "TOOL_RINGS":
+            arg = n.args[0] if n.args else None
+            if not (isinstance(arg, ast.Dict) and None not in arg.keys
+                    and all(literal(k) and literal(v) for k, v in zip(arg.keys, arg.values))):
+                out.append(ast.unparse(n))
+    return out
+
+
+def test_every_ring_agent_py_computes_comes_from_guarded_code():
+    tree = ast.parse((ROOT / "src/agent_friday/services/agent.py").read_text(encoding="utf-8-sig"))
+    found = _computed_ring_writes(tree)
+    assert "TOOL_RINGS[full] = 3 if desktop_server else 2" in found, "the scan found the desktop ring"
+    assert [w for w in found if w not in _COMPUTED_RINGS] == [], "a new computed ring: pin it with its sources"
+    assert [m for w in found for m in _COMPUTED_RINGS[w] if sce.check([m]).allowed] == []
+
+
+def test_the_computed_ring_scan_sees_each_form():
+    tree = ast.parse('TOOL_RINGS["a"] = 2\nTOOL_RINGS[k] = 2\nTOOL_RINGS["b"] = x\nTOOL_RINGS["c"] += 1\n'
+                     'TOOL_RINGS.update({"d": 1})\nTOOL_RINGS.update(other)\nTOOL_RINGS.setdefault(k, 0)\n')
+    assert _computed_ring_writes(tree) == ["TOOL_RINGS[k] = 2", "TOOL_RINGS['b'] = x", "TOOL_RINGS['c'] += 1",
+                                           "TOOL_RINGS.update(other)", "TOOL_RINGS.setdefault(k, 0)"]
+
+
 def test_no_tool_module_can_change_a_ring_it_does_not_own():
     assert _ring_problems(ROOT / "src") == []
 
@@ -492,6 +536,7 @@ def test_the_list_is_pinned_so_a_shrink_shows_in_review():
         "docs/release/*", "src/agent_friday/release.py",
         "index.html", "ui_parts/app.html", "static/friday_experience.js", "static/friday_mail.js",
         "static/studio_files3d.js", "src/agent_friday/services/conversation_search_tool.py", "setup.py", ".gitmodules",
+        "src/agent_friday/services/desktop_grants.py",
     }
-    assert len(sce.EXCLUDED) == 90
+    assert len(sce.EXCLUDED) == 91
     assert sce.OWN_TESTS == ("tests/selfedit/test_*.py", "tests/selfedit/__init__.py")
