@@ -246,6 +246,8 @@ def test_a_vault_document_never_reaches_a_device_vault_open_or_not(desk):
 def test_a_ref_not_in_the_sections_own_form_is_missing(desk):
     adapter = ws_content.ADAPTERS["library"]["documents"]
     good = rows("library")[0]["ref"]
+    asked = len(desk.calls)
     for bad in (good.upper(), good + "0", good[:-1], "contacts.people:" + good.split(":")[1], "", "library.documents:"):
         with pytest.raises(ws_declared.Missing):
             adapter.item(bad, "personal", 0, 60)
+    assert len(desk.calls) == asked, "a ref not in the section's form is refused before the desktop is asked"

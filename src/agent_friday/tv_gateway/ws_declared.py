@@ -39,10 +39,12 @@ _REF_HEX = 16
 
 @dataclass(frozen=True)
 class Route:
-    """A desktop GET route a device may be served from: its fixed params, where its rows are, and its allowed fields."""
+    """A desktop GET route a device may be served from: its fixed params, where its rows are, and its allowed fields.
+    `only`: (field, value) pairs every row must match before any of its fields is read; no mapping can widen it."""
     params: dict
     rows_at: str
     fields: dict
+    only: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -66,8 +68,10 @@ ROUTES: dict = {
                                                      "date": ISO, "status": TEXT}),
     "/api/workflows/overview": Route({}, "workflows", {"slug": KEY, "name": TEXT, "when_text": TEXT,
                                                        "last_run.at": EPOCH, "last_run.status": TEXT}),
-    "/api/library/tree": Route({"depth": "2"}, "nodes", {"id": KEY, "kind": TEXT, "title": TEXT, "shelf": TEXT,
-                                                         "ext": TEXT, "indexed_at": EPOCH}),
+    # documents on the open shelf only, whether or not the vault is unlocked (D5a: the vault never); the tree's deepest
+    # read is 4 levels, so a document filed deeper than that is not listed
+    "/api/library/tree": Route({"depth": "4"}, "nodes", {"id": KEY, "kind": TEXT, "title": TEXT, "ext": TEXT,
+                                                         "indexed_at": EPOCH}, only=(("shelf", "open"),)),
 }
 
 DECLARED: dict = {
@@ -79,7 +83,7 @@ DECLARED: dict = {
     "workflows": {"workflows": Mapping("/api/workflows/overview", "workflow", key=("slug",), title=("name",),
                                        detail=("when_text",), when="last_run.at", state="last_run.status")},
     "library": {"documents": Mapping("/api/library/tree", "document", key=("id",), title=("title",),
-                                     detail=("shelf",), when="indexed_at", state="ext", where=(("kind", "document"),))},
+                                     when="indexed_at", state="ext", where=(("kind", "document"),))},
 }
 
 
@@ -139,6 +143,8 @@ class Declared:
 
     def _row(self, raw: dict, sensitivity: str) -> Optional[dict]:
         m = self.mapping
+        if any(_get(raw, field) != value for field, value in self.route.only):
+            return None
         if any(_get(raw, field) != value for field, value in m.where):
             return None
         said = [_get(raw, f) for f in m.title]

@@ -276,7 +276,7 @@
   },
   "kinds": {
    "document": {
-    "roles": {"title": "title", "line": "shelf", "when": "indexed", "state": "file type", "thumb": null},
+    "roles": {"title": "title", "line": null, "when": "indexed", "state": "file type", "thumb": null},
     "item_view": "reader",
     "search": true,
     "preview": false,
