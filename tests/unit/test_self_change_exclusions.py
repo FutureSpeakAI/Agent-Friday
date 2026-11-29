@@ -527,6 +527,30 @@ def test_a_new_top_level_module_where_python_imports_from_is_refused(path):
     assert not sce.check([path]).allowed
 
 
+def test_a_name_already_on_disk_is_still_new_unless_pinned(tmp_path):
+    # "New" must not be read from the tree at check time: a README can put a folder on disk first, and the post-edit
+    # and merge-time checks run when the new file is already written. Only the pinned names stay editable.
+    (tmp_path / "src" / "agent_friday").mkdir(parents=True)
+    (tmp_path / "server.py").write_text("")
+    (tmp_path / "src" / "cryptography").mkdir()
+    (tmp_path / "src" / "cryptography" / "README.md").write_text("x")
+    (tmp_path / "src" / "keyring.py").write_text("")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "json.py").write_text("")
+    assert not sce.check(["src/cryptography/__init__.py"], root=tmp_path).allowed
+    assert not sce.check(["src/keyring.py"], root=tmp_path).allowed
+    assert not sce.check(["scripts/json.py"], root=tmp_path).allowed
+    assert sce.check(["src/agent_friday/services/new_tool.py"], root=tmp_path).allowed
+
+
+def test_every_pinned_top_level_name_exists():
+    # the pin only keeps existing names editable; a name not on it is treated as new and refused
+    assert "agent_friday" in sce.IMPORT_ROOT_NAMES["src"]
+    missing = [(base, name) for base, names in sce.IMPORT_ROOT_NAMES.items() for name in names
+               if not (ROOT / base / name).exists()]
+    assert missing == []
+
+
 @pytest.mark.parametrize("path", [
     "scripts/dev_preview.py",  # an existing, unguarded script stays editable
     "newdir/readme.md",  # not importable
