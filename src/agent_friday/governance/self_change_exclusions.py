@@ -12,8 +12,8 @@ Rules (spec s3):
     list (``governance/**``), and a test pins the list so a shrink is a visible diff in review.
   * One function, ``check``, answers every place the rule is asked (proposal intake, the post-edit diff, merge time and
     the write gate; spec s4). Later phases call it; they do not keep a list of their own.
-  * Deny by default: a path that cannot be resolved to a plain file inside the repository is refused (a directory
-    included: a change names the files it touches), and so is an empty proposal. Any refused path refuses the whole
+  * Deny by default: a path that cannot be resolved inside the repository is refused, and so is a directory (a change
+    names the files it touches) and an empty proposal. A new file that does not exist yet is matched by its name. Any refused path refuses the whole
     proposal; nothing is partly accepted.
 
 Normalisation, before matching (spec s3): the path is made absolute against the repository root, ``..``, symlinks and
@@ -21,9 +21,15 @@ junctions are resolved, Windows trailing dots and spaces are trimmed from each p
 path outside the repository, a control character anywhere, a part holding a colon (an NTFS stream), a part that still
 looks like an 8.3 short name (``~`` then a digit) after resolving, or an existing directory is refused as unresolvable.
 
-Three tests keep the list in step with the tree rather than with memory: every file in src that decides an approval
+Four tests keep the list in step with the tree rather than with memory: every file in src that decides an approval
 card must be on it, so must every page or script that draws the tray card, and so must every file a CI workflow, a git
-hook or package.json runs.
+hook or package.json runs; and no tool module may set the ring of a tool it does not own (TOOL_RINGS is filled from
+ordinary modules through register(..., rings), so a module that sets a core tool's ring must itself be on the list).
+
+What a path rule cannot do: any file a change may edit runs inside Friday's process, so at run time it can reach live
+state such as TOOL_RINGS by other means. The list stops edits to the named files, and the scans close the known
+channels; what a change does at run time is for the post-edit diff check (spec s4) and Stephen's approval of each
+change.
 
 Not covered here yet: rules inside a file rather than whole files (the ``GLOBAL_STOP`` lines in route files other than
 ``routes/control.py``, and a change that adds a new call to ``approvals.decide`` in an ordinary file; both belong to the
@@ -68,6 +74,8 @@ EXCLUDED: tuple = (
     ("src/agent_friday/services/scheduler.py", "decides approval cards"),
     ("src/agent_friday/services/trials.py", "decides approval cards"),
     ("src/agent_friday/services/web_tasks.py", "decides approval cards"),
+    # sets the ring of a core tool through register(..., rings) (a test scans for modules that do)
+    ("src/agent_friday/services/conversation_search_tool.py", "sets a core tool's ring"),
     # who pressed Approve: the guarded decide route takes its verified-press identity from these
     ("src/agent_friday/services/screen_click.py", "approval press identity"),
     ("src/agent_friday/services/desk_press.py", "approval press identity"),
@@ -127,6 +135,8 @@ EXCLUDED: tuple = (
     ("requirements*.txt", "supply chain"),
     ("constraints*.txt", "supply chain"),
     ("uv.lock", "supply chain"),
+    ("setup.py", "supply chain (setuptools runs it)"),
+    (".gitmodules", "supply chain (pulls in outside code)"),
     ("package*.json", "supply chain"),
     ("scripts/check_*", "release checks"),
     ("scripts/release_*", "release checks"),
