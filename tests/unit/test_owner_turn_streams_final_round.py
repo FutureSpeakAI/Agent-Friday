@@ -1,10 +1,10 @@
-"""The phone hears the answer as it is written, never a tool round's narration (KG latency fix 3).
+"""The phone hears the answer as it is written, never a tool round's narration.
 
-Measured on 2026-11-26: the Pixel's "first word" on a knowledge question was 54.2 s, which was the
-whole turn. owner_turn relayed only the final reply because the desktop's deltas can carry the
-narration a model writes before it calls a tool. The cloud loop now says where each round starts
-and the moment it calls a tool (model_router.ROUND_SINK), so the relay holds a round's text until it
-is clearly an answer (COMMIT_CHARS, no tool call), then streams it. Synthetic fixtures only.
+Held here: the cloud loop says where each round starts and the moment it calls a tool
+(model_router.ROUND_SINK), so the relay holds a round's text until it is clearly an answer
+(COMMIT_CHARS, no tool call, no scratchpad or placeholder) and then streams it; a tool call drops
+what was held; with no round signals, and on every voice turn, only the final reply is sent; the
+final reply always closes the stream. Synthetic fixtures only.
 """
 import pytest
 
@@ -110,3 +110,11 @@ def test_deltas_after_the_round_ends_are_not_streamed(client, wire):
     wire(frames)
     r = ask(client, phone())
     assert "FALLBACK DRAFT" not in r.get_data(as_text=True) and spoken(r) == ANSWER
+
+
+def test_a_voice_turn_gets_the_final_reply_only(client, wire):
+    """Its speech is made from the final text: streaming deltas too would send it twice."""
+    wire(_cloud_turn())
+    r = ask(client, phone(), voice=True)
+    assert len(_text_events(r)) == 1, "a voice turn streamed deltas before the final reply"
+    assert spoken(r) == ANSWER

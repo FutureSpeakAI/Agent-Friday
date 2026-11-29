@@ -97,7 +97,7 @@ STATUS_EVERY_S = 4.0
 #: for ever; the turn itself keeps running on the PC. A long "start my day" runs for minutes, so this is generous.
 MAX_TURN_S = 30 * 60.0
 
-#: A round's text is streamed to the phone once this much of it has arrived with no tool call (KG fix 3):
+#: A round's text is streamed to the phone once this much of it has arrived with no tool call:
 #: a narration line before a tool call ("Let me check your notes.") is shorter, and is dropped.
 COMMIT_CHARS = 160
 #: A privacy placeholder in model text: the saved reply restores it, so a stream must never show it.

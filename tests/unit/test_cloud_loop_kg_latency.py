@@ -1,8 +1,9 @@
-"""The cloud tool loop, timed and quicker on knowledge questions (KG latency fixes 2, 4 and 5).
+"""The cloud tool loop, timed and quicker on knowledge questions.
 
-Measured on 2026-11-26: a phone question took 54 s to its first word. The time was there to find
-(search_wiki 41,131 ms in the activity ledger) but no log line said so, the two read-only lookups
-of one round ran one after the other, and every knowledge question took two or three rounds.
+Held here: every round logs its model and tool time, and a slow tool is a warning; the read-only
+lookups of one round run together, and a tool that acts never starts early; a question that names
+a wiki page gets that page before round 1 (through the same gates as the model's own read), at
+most MAX_PAGES pages within BUDGET_S, never for a background job and never on a resumed turn.
 Synthetic fixtures only; the client is scripted per round.
 """
 import logging
@@ -438,3 +439,13 @@ def test_the_fast_path_stops_reading_at_its_budget(monkeypatch):
         clock[0] += kf.BUDGET_S
         return "page " + rel
     assert [rel for rel, _ in kf.prefetch("what is p?", slow_read)] == ["p0.md"]
+
+
+def test_a_resumed_turn_never_takes_the_fast_path(monkeypatch, named_page):
+    """A turn resumed with its own tool trace already has its reads: no page is added before round 1."""
+    c = _client_for(_answers_if_it_has_the_page)
+    resumed = [{"name": "search_wiki", "input": {"query": "northwind"}, "result": "{}"}]
+    _, trace, msgs = _drive(monkeypatch, None, _reads, messages=QUESTION, client=c,
+                            session_ctx=dict(CHAT), resumed_tool_trace=resumed)
+    assert not any(t.get("prefetched") for t in trace), trace
+    assert msgs.calls == 2

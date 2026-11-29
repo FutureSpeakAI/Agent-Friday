@@ -1,9 +1,9 @@
-"""search_wiki answers from the knowledge graph's index and stops on time (KG latency fix 1).
+"""search_wiki answers from the knowledge graph's index and stops on time.
 
-The failure, measured on 2026-11-26: a phone question, "what is the core philosophy of the
-FutureSpeak aesthetic?", spent about 41 s of a 54 s answer inside two wiki tools. search_wiki
-matched the query as one exact phrase, so a question worded as people speak matched no page and the
-tool read every wiki file, with no time limit on a cloud turn. Synthetic fixtures only.
+Held here: a question worded as people speak finds the page that answers it; the index's pages are
+read first, without walking the wiki; the walk stops at its time budget on any seat; the index never
+hands out a page the walk would skip (.git, .obsidian, drafts); an early search started by the
+cloud loop gives only this call's room of hits. Synthetic fixtures only.
 """
 import time
 
@@ -93,3 +93,27 @@ def test_a_one_word_title_names_only_a_short_question(monkeypatch):
     assert wis.strong_pages("Remind me which family photos to print for the holiday cards") == []
     assert wis.strong_pages("When do I get home tonight?") == []                     # 'home': too short a title
     assert wis.strong_pages("Explain the Northwind aesthetic and how it changed this year") == ["brand/northwind.md"]
+
+
+@pytest.mark.parametrize("rel", [".obsidian/studio-look.md", ".git/studio-look.md", "brand/studio-look.draft.md"])
+def test_the_index_never_hands_out_a_page_the_walk_would_skip(wiki, monkeypatch, rel):
+    page = wiki / rel
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text("# Hidden\n\nThe Northwind aesthetic, hidden copy.\n", encoding="utf-8")
+    _entities(monkeypatch, [{"title": "Hidden look", "description": "the Northwind aesthetic",
+                             "provenance": {"wiki_pages": [rel]}}])
+    out = A._tool_search_wiki({"query": "the Northwind aesthetic"})
+    assert rel not in out, out
+
+
+def test_an_early_search_gives_only_this_call_s_room(wiki, monkeypatch):
+    """The early walk ran at full room; this call keeps only its first `limit` hits."""
+    from agent_friday.services import parallel_reads
+    early = [{"root": "wiki", "path": "notes/p%d.md" % i, "excerpt": "x"} for i in range(6)]
+    tok = parallel_reads.EARLY.set((early, False))
+    try:
+        out = A._tool_search_wiki({"query": "anything", "limit": 2})
+    finally:
+        parallel_reads.EARLY.reset(tok)
+    assert "notes/p0.md" in out and "notes/p1.md" in out
+    assert "notes/p2.md" not in out, out
