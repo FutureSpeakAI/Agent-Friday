@@ -74,7 +74,7 @@ def test_calendar_code_crew_and_news_each_get_a_view_built_from_their_device_blo
         assert not view["stored"] and view["rev"].startswith(aws.BUILTIN_PREFIX), ws
         assert view["label"] == reg.label(ws), ws
         served = set(ws_content.serving(ws)[0])
-        assert broker.sections_read(view["doc"]) == served, "%s reads every section it serves, and only those" % ws
+        assert broker.reads(view["doc"]) == {(ws, s) for s in served}, "%s reads every section it serves, and only those" % ws
         assert ws_content.view_block(ws) is not None, "%s lists as an A2UI workspace" % ws
 
 
@@ -134,6 +134,13 @@ def test_ws_rows_hands_over_only_four_plain_capped_fields(repos):
     assert "hidden-plan" not in repr(got) and "opaque-sample" not in repr(got)
 
 
+def test_ws_rows_text_is_plain_and_one_line(repos):
+    # a bidi override, a newline and a bell: none of them reach a device
+    repos["rows"] = [repo("gar\u202eden\nkite\x07", detail="main\r\n· clean\u2066")]
+    (row,) = broker.resolve(rows_binding("code", "repos"), sensitivity="personal")["data"]["code"]["repos"]
+    assert row["title"] == "gardenkite" and row["detail"] == "main· clean"
+
+
 def test_ws_rows_never_passes_a_non_text_value(repos):
     repos["rows"] = [repo("garden", state={"nested": "C:/x"}, when=12345)]
     (row,) = broker.resolve(rows_binding("code", "repos"), sensitivity="personal")["data"]["code"]["repos"]
@@ -185,6 +192,44 @@ def test_a_view_reads_only_its_own_workspaces_sections():
 def test_the_designed_queries_name_their_workspace():
     assert broker.reads(aws.builtin("knowledge")) == {("knowledge", "pages")}
     assert broker.reads(aws.builtin("futurespeak")) == {("futurespeak", "projects")}
+
+
+def test_a_document_checked_against_no_sections_is_refused():
+    with pytest.raises(store.ViewRefused):
+        aws._check_reads(rows_binding("code", "repos"), "code", None)
+    assert aws._reads_only(rows_binding("code", "repos"), "code", None) is False
+
+
+def test_a_declared_section_no_adapter_serves_is_left_out_and_the_view_still_answers(monkeypatch):
+    monkeypatch.setitem(ws_content.ADAPTERS, "news", {"latest": ws_content.ADAPTERS["news"]["latest"]})
+    doc = aws.current("news")["doc"]
+    assert broker.reads(doc) == {("news", "latest")}
+    assert [c["id"] for c in components(doc) if c["component"] == "status_block"] == ["block_latest"]
+    assert ws_content.view_block("news") is not None
+
+
+def _private(monkeypatch, ws):
+    from agent_friday.tv_gateway import ws_device
+    real = ws_device.device_block
+
+    def marked(manifest):
+        block = real(manifest)
+        if block is not None and (manifest or {}).get("id") == ws:
+            block = {**block, "sensitivity": "private"}
+        return block
+    monkeypatch.setattr(ws_device, "device_block", marked)
+
+
+def test_a_private_device_block_is_not_served_until_the_fresh_unlock_exists(client, repos, monkeypatch):
+    # decision D2a: a private workspace opens only after a fresh device unlock the PC checks (MP-3c); until that
+    # exists, nothing of it reaches a device, its view or its lists
+    _private(monkeypatch, "code")
+    assert ws_content.serving("code") is None and ws_content.view_block("code") is None
+    dev = Enrolled(client)
+    for path in ("view", "list", "search?q=garden", "changes"):
+        assert dev.get("/tv/v1/workspaces/code/" + path).status_code == 404, path
+    assert repos["reads"] == 0
+    assert ws_content.serving("news") is not None, "only the private one is held back"
 
 
 def test_a_device_document_reading_another_workspace_is_refused():
