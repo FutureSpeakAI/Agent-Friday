@@ -46,7 +46,7 @@ ANSWERS = {
          "inputs": {"token": "opaque-sample"}}]},
     "/api/library/tree": {"nodes": [
         {"id": 1, "kind": "folder", "title": "A folder", "documents": 2},
-        {"id": 7, "kind": "document", "title": "Sample handbook", "ext": "pdf", "pages": 12, "shelf": "Work",
+        {"id": 7, "kind": "document", "title": "Sample handbook", "ext": "pdf", "pages": 12, "shelf": "open",
          "indexed_at": 1764300000.5, "path": "D:/library/hidden-plan.pdf", "parent": "f:1"},
         {"id": 8, "kind": "section", "title": "Chapter one", "level": 1}]},
 }
@@ -130,7 +130,7 @@ def test_people_career_workflows_and_library_read_as_their_roles(desk):
     assert (wf["title"], wf["line"], wf["when"], wf["state"]) == ("Morning brief", "Every day at 7:00",
                                                                   "2025-11-29T07:06:40Z", "done")
     (doc,) = rows("library")
-    assert (doc["title"], doc["line"], doc["when"], doc["state"]) == ("Sample handbook", "Work", "2025-11-28T03:20:00Z", "pdf")
+    assert (doc["title"], doc["line"], doc["when"], doc["state"]) == ("Sample handbook", "", "2025-11-28T03:20:00Z", "pdf")
 
 
 def test_only_rows_the_mapping_selects_are_read(desk):
@@ -139,7 +139,7 @@ def test_only_rows_the_mapping_selects_are_read(desk):
 
 def test_the_desktop_is_asked_only_the_allowed_route_with_its_fixed_params(desk):
     rows("library")
-    assert desk.calls == [("/api/library/tree", {"depth": "2"})]
+    assert desk.calls == [("/api/library/tree", {"depth": "4"})]
 
 
 def test_a_ref_is_opaque_and_opens_its_own_row(desk):
@@ -230,3 +230,22 @@ def test_a_mapping_with_problems_is_not_served(monkeypatch):
     monkeypatch.setitem(ws_declared.DECLARED, "contacts", {"people": bad})
     assert "contacts" not in ws_declared._adapters()
     assert set(ws_declared._adapters()) == set(SERVED) - {"contacts"}, "only the bad one is held back"
+
+
+def test_a_vault_document_never_reaches_a_device_vault_open_or_not(desk):
+    # D5a, "the vault never": the Library tree hides vault documents only while the vault is locked, so the route
+    # itself admits only rows on the open shelf, before any field of the row is read
+    nodes = desk.answers["/api/library/tree"]["nodes"]
+    nodes += [{"id": 9, "kind": "document", "title": "Sample vault scan", "shelf": "vault", "ext": "pdf",
+               "indexed_at": 1764300000},
+              {"id": 10, "kind": "document", "title": "Sample unshelved", "ext": "pdf", "indexed_at": 1764300000}]
+    assert [r["title"] for r in rows("library")] == ["Sample handbook"]
+    assert ws_declared.ROUTES["/api/library/tree"].only == (("shelf", "open"),)
+
+
+def test_a_ref_not_in_the_sections_own_form_is_missing(desk):
+    adapter = ws_content.ADAPTERS["library"]["documents"]
+    good = rows("library")[0]["ref"]
+    for bad in (good.upper(), good + "0", good[:-1], "contacts.people:" + good.split(":")[1], "", "library.documents:"):
+        with pytest.raises(ws_declared.Missing):
+            adapter.item(bad, "personal", 0, 60)
