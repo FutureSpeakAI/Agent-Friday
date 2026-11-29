@@ -61,6 +61,14 @@ def test_resolving_and_replacing_the_gemini_key_logs_no_part_of_it(monkeypatch, 
     assert _leaks(text, FAKE_KEY) == [] and _leaks(text, OTHER_KEY) == [], text[-800:]
 
 
+def test_the_voice_module_loads_after_the_app_has_served_a_request():
+    # the gate pairs this file with tests that have already sent the shared app a request; the voice test below must
+    # still load its module then (b124: Flask refused voice.py's late route registration)
+    core.app.test_client().get("/__no_such_route__")
+    from agent_friday.routes import voice as V
+    assert hasattr(V, "_compose_final_voice_error")
+
+
 def test_the_final_voice_error_names_the_source_not_the_key(monkeypatch, caplog, capsys):
     from agent_friday.routes import voice as V
     monkeypatch.setattr(core, "GEMINI_API_KEY", FAKE_KEY)
