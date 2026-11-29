@@ -130,3 +130,72 @@ def test_the_gate_holds_an_indexed_launch_for_the_owner(machine):
     assert open_safety.classify_open({"path": "Figma"})[0] == OUTWARD
     assert open_safety.classify_open({"path": "notepad"})[0] == INTERNAL, "the fixed list is unchanged"
     assert open_safety.classify_open({"path": "photoshop"})[0] == INTERNAL, "nothing to open"
+
+
+# ── what a shortcut really runs (security critic, 11-29) ─────────────────────
+
+@pytest.mark.parametrize("app", [
+    ai.App("WSL", "Microsoft.WSL_8wekyb3d8bbwe!App", "start"),
+    ai.App("Ubuntu", "CanonicalGroupLimited.Ubuntu_79rhkp1fndgsc!ubuntu", "start"),
+    ai.App("Services", "services.msc", "start"),
+    ai.App("Windows Defender Firewall with Advanced Security", "WF.msc", "start"),
+    ai.App("Component Services", "comexp.msc", "start"),
+    ai.App("Backup", r"{6D809377-6AF0-444B-8957-A3773F02200E}\Tools\backup.bat", "start"),
+    ai.App("Tidy", r"{6D809377-6AF0-444B-8957-A3773F02200E}\Tools\tidy.ps1", "start"),
+    ai.App("Greeter", r"{6D809377-6AF0-444B-8957-A3773F02200E}\Tools\greet.vbs", "start"),
+    ai.App("Notes", r"{6D809377-6AF0-444B-8957-A3773F02200E}\Tools\notes.cmd", "start"),
+    ai.App("Git Bash", r"C:\Program Files\Git\git-bash.exe", "start"),
+    ai.App("git-bash", r"C:\Program Files\Git\git-bash.exe", "path"),
+    ai.App("sh", r"C:\Program Files\Git\usr\bin\sh.exe", "path"),
+    ai.App("python3", r"C:\Users\x\AppData\Local\Programs\Python\Python312\python3.exe", "path"),
+    ai.App("python3.12", r"C:\Python312\python3.12.exe", "path"),
+    ai.App("Console", r"C:\Windows\System32\mmc.exe", "apppath"),
+    ai.App("Helper", r"C:\Tools\helper.com", "apppath"),
+], ids=lambda a: a.name)
+def test_a_shell_script_or_console_is_refused_whatever_its_shortcut_is_named(app):
+    got = ai.AppIndex([app]).resolve(app.name)
+    assert got.kind == "refuse", "%s -> %s launched" % (app.name, app.target)
+
+
+@pytest.mark.parametrize("app", [
+    ai.App("Calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "start"),
+    ai.App("Figma", "com.squirrel.figma.Figma", "start"),
+    ai.App("7-Zip File Manager", r"{6D809377-6AF0-444B-8957-A3773F02200E}\7-Zip\7zFM.exe", "start"),
+    ai.App("obs64", r"C:\Program Files\obs-studio\bin\64bit\obs64.exe", "apppath"),
+], ids=lambda a: a.name)
+def test_an_ordinary_program_still_launches(app):
+    assert ai.AppIndex([app]).resolve(app.name).kind == "launch"
+
+
+def test_a_refused_app_is_never_offered_as_a_near_name():
+    idx = ai.AppIndex([ai.App("Services", "services.msc", "start"),
+                       ai.App("Service Desk", r"C:\Apps\desk.exe", "apppath")])
+    got = idx.resolve("servics")
+    assert [a.name for a in got.candidates] == ["Service Desk"]
+
+
+# ── the chat fast path: a question is not an app (security critic, 11-29) ────
+
+@pytest.fixture
+def weather(machine, monkeypatch):
+    agent, launched = machine
+    apps = [ai.App("Weather", "Microsoft.BingWeather_8wekyb3d8bbwe!App", "start"),
+            ai.App("Sticky Notes", "Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe!App", "start")]
+    monkeypatch.setattr(ai, "_read_sources", lambda: apps)
+    ai.reset()
+    return agent, launched
+
+
+@pytest.mark.parametrize("said", ["show me the weather", "show me my notes", "bring up the weather",
+                                  "go to notes", "open my notes", "open the wether"])
+def test_a_question_that_names_an_app_falls_through_to_the_model(weather, said):
+    agent, launched = weather
+    assert agent._maybe_handle_open_intent(said) is None
+    assert launched == []
+
+
+@pytest.mark.parametrize("said", ["open weather", "launch Weather", "please open up the weather"])
+def test_an_explicit_open_of_an_exact_name_launches_from_chat(weather, said):
+    agent, launched = weather
+    assert "launched **Weather**" in agent._maybe_handle_open_intent(said)
+    assert launched == [["explorer.exe", r"shell:AppsFolder\Microsoft.BingWeather_8wekyb3d8bbwe!App"]]

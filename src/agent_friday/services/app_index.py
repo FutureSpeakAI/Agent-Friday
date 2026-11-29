@@ -8,9 +8,11 @@ folder. They are read once and kept for ten minutes.
 How a spoken name resolves:
   * the exact name of one app (any case, any spacing): launch it;
   * a name that only resembles one or more apps: ask which, never launch;
-  * an app whose target is a shell, script host or system tool (cmd,
-    PowerShell, the registry editor ...), however its shortcut is named:
-    refuse, and leave it to the owner;
+  * an app whose target is a shell, script host, interpreter or system tool
+    (cmd, PowerShell, WSL, Git Bash, Python, the registry editor, a management
+    console ...), or anything that is neither an .exe nor a packaged app (a
+    batch file, a script, a .msc), however its shortcut is named: refuse, and
+    leave it to the owner;
   * a path or a file name, or nothing alike: no answer, so the caller's file
     resolver and the model carry on as before.
 
@@ -36,12 +38,25 @@ MAX_ASK = 3
 
 #: Programs that run other code or change the system: never launched by name.
 BLOCKED_EXES = frozenset({
-    "cmd", "powershell", "powershell_ise", "pwsh", "wt", "windowsterminal", "conhost", "wsl", "bash",
-    "wscript", "cscript", "mshta", "rundll32", "regsvr32", "regedit", "reg", "msiexec", "installutil",
-    "msbuild", "certutil", "bitsadmin", "schtasks", "sc", "net", "netsh", "wmic", "diskpart", "format",
-    "bcdedit", "shutdown", "taskkill", "takeown", "icacls", "python", "pythonw", "py", "node",
+    "cmd", "powershell", "powershell_ise", "pwsh", "wt", "windowsterminal", "conhost", "wsl", "wslg", "bash",
+    "sh", "zsh", "git-bash", "git-cmd", "mintty", "ubuntu", "debian", "kali", "wscript", "cscript", "mshta",
+    "rundll32", "regsvr32", "regedit", "regedt32", "reg", "msiexec", "installutil", "msbuild", "certutil",
+    "bitsadmin", "schtasks", "sc", "net", "net1", "netsh", "wmic", "diskpart", "format", "bcdedit",
+    "shutdown", "taskkill", "takeown", "icacls", "mmc", "control", "gpedit", "secpol", "compmgmt",
+    "python", "pythonw", "py", "pyw", "node", "deno", "bun", "perl", "ruby", "php", "java", "javaw",
 })
-BLOCKED_APP_IDS = ("Microsoft.WindowsTerminal", "Microsoft.PowerShell")
+#: An interpreter named with its version (python3, python3.12, node18) is the interpreter.
+_VERSIONED = re.compile(r"^(python|pythonw|py|pyw|node|perl|ruby|php|pwsh|java)[\d.]*$")
+#: Packaged apps that are shells or Linux systems (WSL and its distributions).
+BLOCKED_APP_IDS = ("Microsoft.WindowsTerminal", "Microsoft.PowerShell", "Microsoft.WSL",
+                   "MicrosoftCorporationII.WindowsSubsystemForLinux", "CanonicalGroupLimited.",
+                   "TheDebianProject.", "KaliLinux.", "46932SUSE.", "SUSE.", "WhitewaterFoundry",
+                   "36828agowa338.", "Microsoft.Git")
+#: What a Start entry may point at besides an .exe: nothing that is run by a script host or a
+#: console, whatever the shortcut is named (a management console, a batch file, a script).
+_RUN_BY_HOST = frozenset({".msc", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
+                          ".wsh", ".hta", ".lnk", ".scr", ".cpl", ".msi", ".msp", ".reg", ".inf", ".sh",
+                          ".py", ".pyw", ".jar", ".com", ".pif", ".url", ".appref-ms"})
 #: Start entries that open a document, not a program.
 _NOT_APPS = frozenset({".chm", ".url", ".txt", ".pdf", ".htm", ".html", ".rtf", ".md", ".ini", ".log"})
 #: A target with one of these endings is a file for the file resolver.
@@ -65,7 +80,24 @@ class App:
         return last.rsplit(".", 1)[0].lower() if last.lower().endswith(".exe") else ""
 
     def blocked(self) -> bool:
-        return self.exe_stem() in BLOCKED_EXES or self.target.startswith(BLOCKED_APP_IDS)
+        """True for anything that runs other code or changes the system: a shell, script host,
+        interpreter or system tool by its executable, a WSL or shell package by its id, and any
+        target that is not an .exe or a packaged app's id (.msc, .bat, .ps1, .vbs ...)."""
+        t = self.target.strip()
+        low = t.lower()
+        if low.startswith(tuple(p.lower() for p in BLOCKED_APP_IDS)):
+            return True
+        if any(low.endswith(ext) for ext in _RUN_BY_HOST):
+            return True
+        is_path = "\\" in t or "/" in t
+        if is_path or self.kind != "start":
+            if not low.endswith(".exe"):
+                return True
+            stem = self.exe_stem()
+            return stem in BLOCKED_EXES or bool(_VERSIONED.match(stem))
+        # A Start id with no path is a packaged app's id (Publisher.App_hash!App) or a bare program name.
+        stem = low.rsplit("!", 1)[0]
+        return stem in BLOCKED_EXES or bool(_VERSIONED.match(stem))
 
     def command(self) -> List[str]:
         if self.kind == "start":
