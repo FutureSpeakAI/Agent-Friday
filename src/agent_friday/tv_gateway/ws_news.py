@@ -9,10 +9,10 @@ leaves, only the outlet's name. tests/unit/test_tv_ws_news.py holds the rules.
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import Optional
 
-from agent_friday.tv_gateway import ws_blocks
+from agent_friday.tv_gateway import ws_adapter, ws_blocks
 from agent_friday.tv_gateway.ws_adapter import Missing, Unavailable, desk_json, digest as _digest
 
 PREFIX = "news:"
@@ -26,7 +26,7 @@ REF = re.compile(r"^news:(?P<id>[A-Za-z0-9_\-]{1,64})$")
 
 
 def _stories(days: int) -> list[dict]:
-    first = (date.today() - timedelta(days=days - 1)).isoformat()
+    first = (ws_adapter.today() - timedelta(days=days - 1)).isoformat()
     data = desk_json("/api/news/archive", {"date_from": first, "limit": STORIES_MAX})
     items = data.get("items")
     if not isinstance(items, list):

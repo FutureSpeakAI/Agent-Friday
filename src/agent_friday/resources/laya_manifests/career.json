@@ -141,6 +141,26 @@
    "wave": "WS-4"
   }
  ],
+ "device": {
+  "expose": true,
+  "sensitivity": "personal",
+  "sections": {
+   "entries": {"view": "list", "kind": "job", "label": "Applications"}
+  },
+  "kinds": {
+   "job": {
+    "roles": {"title": "company and role", "line": "score", "when": "date", "state": "status", "thumb": null},
+    "item_view": "reader",
+    "search": true,
+    "preview": false,
+    "stream": false,
+    "offline": "never",
+    "row_verbs": [],
+    "item_verbs": [],
+    "new_verb": null
+   }
+  }
+ },
  "resolver_sources": [],
  "workspace_tools": {"key": null, "pools": []}
 }

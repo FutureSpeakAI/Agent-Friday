@@ -164,6 +164,26 @@
    "wave": "WS-2"
   }
  ],
+ "device": {
+  "expose": true,
+  "sensitivity": "personal",
+  "sections": {
+   "workflows": {"view": "list", "kind": "workflow", "label": "Workflows"}
+  },
+  "kinds": {
+   "workflow": {
+    "roles": {"title": "name", "line": "schedule", "when": "last run", "state": "last result", "thumb": null},
+    "item_view": "reader",
+    "search": true,
+    "preview": false,
+    "stream": false,
+    "offline": "never",
+    "row_verbs": [],
+    "item_verbs": [],
+    "new_verb": null
+   }
+  }
+ },
  "resolver_sources": [],
  "workspace_tools": {"key": null, "pools": ["on_demand"]}
 }

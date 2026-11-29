@@ -21,7 +21,12 @@ from agent_friday.services import a2ui_store as store
 from agent_friday.services import a2ui_workspaces as aws
 from agent_friday.services import workspace_registry as reg
 from agent_friday.tv_gateway import ws_code, ws_content, ws_knowledge
-from tests.unit.test_tv_pc_approve_decide import Enrolled, _clean, client  # noqa: F401  (fixtures)
+from tests.unit import test_tv_pc_approve_decide as approve_decide
+
+Enrolled = approve_decide.Enrolled
+# the shared fixtures, bound by name so pytest finds them in this module
+client = approve_decide.client
+_clean = approve_decide._clean
 
 GENERATED = ("calendar", "code", "crew", "news")
 NO_DEVICE_BLOCK = ("health", "finance", "messages", "family", "settings")

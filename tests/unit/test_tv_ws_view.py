@@ -139,7 +139,8 @@ def test_the_workspace_list_marks_the_a2ui_ones(client):
     rows = dev.get("/tv/v1/workspaces").get_json()["workspaces"]
     a2ui = {w["id"] for w in rows if w.get("renderer") == "a2ui"}
     # designed documents (knowledge, futurespeak) and generated ones for every other served workspace
-    assert a2ui == {"knowledge", "futurespeak", "calendar", "code", "crew", "news"}
+    assert a2ui == {"knowledge", "futurespeak", "calendar", "code", "crew", "news",
+                    "contacts", "career", "workflows", "library"}
     assert all(w.get("renderer") == "legacy" for w in rows if w["id"] not in a2ui)
 
 

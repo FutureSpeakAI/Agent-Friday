@@ -116,6 +116,26 @@
    "reason": "Connecting an account or changing relationship memory is owner-only."
   }
  ],
+ "device": {
+  "expose": true,
+  "sensitivity": "personal",
+  "sections": {
+   "people": {"view": "list", "kind": "person", "label": "People"}
+  },
+  "kinds": {
+   "person": {
+    "roles": {"title": "name", "line": "company", "when": "last contact", "state": null, "thumb": null},
+    "item_view": "reader",
+    "search": true,
+    "preview": false,
+    "stream": false,
+    "offline": "never",
+    "row_verbs": [],
+    "item_verbs": [],
+    "new_verb": null
+   }
+  }
+ },
  "resolver_sources": [],
  "workspace_tools": {"key": null, "pools": []}
 }
