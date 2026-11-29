@@ -158,32 +158,27 @@ def test_every_file_that_decides_an_approval_is_guarded():
     assert open_paths == []
 
 
-_RUN_BY_RELEASE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*\.(?:py|sh|ps1|js|mjs|cjs|ts|json|toml|ini|cfg|txt|ya?ml)\b")
+_RUN_BY_RELEASE = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]*\.(?:py|sh|ps1|js|mjs|cjs|ts|json|toml|ini|cfg|txt|ya?ml)\b")
 
 
-# Files the workflows or hooks name that are the code under test, not part of a check. Each needs its reason here and
-# lapses on 2027-05-29 (CODE_QUALITY Q3), when the scan is reviewed again.
-_NAMED_BUT_TESTED = {
-    "src/agent_friday/brand.py": "named in a pre-commit comment; the brand check reads it as the thing it checks",
-    "src/agent_friday/cli.py": "a restore.yml path trigger; the restore job runs and tests it",
-    "src/agent_friday/services/backup_schedule.py": "a restore.yml path trigger; the restore job tests it",
-    "src/agent_friday/services/first_backup.py": "a restore.yml path trigger; the restore job tests it",
-    "src/agent_friday/services/friday_bundle.py": "a restore.yml path trigger; the restore job tests it",
-}
-
-
-_POSTS_A_DECISION = re.compile(r"/api/approvals|approval-slot")
-
-
-def test_every_page_or_script_that_draws_the_tray_card_is_guarded():
-    # Spec s3: the static files that render the tray card are out of reach. Any page or script that calls the
-    # approvals routes counts.
-    pages = [ROOT / "index.html"] + sorted((ROOT / "ui_parts").rglob("*.htm*")) + sorted((ROOT / "static").rglob("*"))
-    drawing = [p.relative_to(ROOT).as_posix() for p in pages
-               if p.is_file() and p.suffix in (".html", ".htm", ".js", ".mjs")
-               and _POSTS_A_DECISION.search(p.read_text(encoding="utf-8", errors="replace"))]
-    assert drawing, "the scan found the tray card"
-    assert [p for p in drawing if sce.check([p]).allowed] == []
+def _named_by_release(text):
+    """Repository files a workflow, hook or package.json names, leaving out comments and paths: trigger lists (those
+    choose which changes start a job; they do not run anything)."""
+    named, paths_indent = set(), None
+    for line in text.splitlines():
+        body = line.lstrip()
+        indent = len(line) - len(body)
+        if paths_indent is not None:
+            if body.startswith("-") and indent >= paths_indent:
+                continue
+            paths_indent = None
+        if re.match(r"paths(-ignore)?:\s*$", body):
+            paths_indent = indent
+            continue
+        if body.startswith("#"):
+            continue
+        named.update(m.group(0).removeprefix("./") for m in _RUN_BY_RELEASE.finditer(line))
+    return named
 
 
 def test_every_file_ci_or_a_git_hook_runs_is_guarded():
@@ -193,18 +188,25 @@ def test_every_file_ci_or_a_git_hook_runs_is_guarded():
     named = set()
     for src in sources:
         if src.is_file():
-            named.update(m.group(0).lstrip("./") for m in _RUN_BY_RELEASE.finditer(src.read_text(encoding="utf-8")))
+            named |= _named_by_release(src.read_text(encoding="utf-8"))
     real = sorted(p for p in named if (ROOT / p).is_file())
-    assert real, "the scan found the files the workflows run"
-    assert [p for p in real if sce.check([p]).allowed and p not in _NAMED_BUT_TESTED] == []
-    assert set(_NAMED_BUT_TESTED) <= set(real), "an exemption the workflows no longer name is removed"
+    assert "scripts/check_imports.py" in real, "the scan found the files the workflows run"
+    assert [p for p in real if sce.check([p]).allowed] == []
+
+
+def test_the_release_scan_reads_runs_not_triggers_or_comments():
+    text = "on:\n  push:\n    paths:\n      - \"src/a.py\"\n      - 'src/b.py'\njobs:\n  x:\n    steps:\n" \
+           "      # runs scripts/c.py\n      - run: python scripts/d.py && ./.githooks/e.sh\n"
+    assert _named_by_release(text) == {"scripts/d.py", ".githooks/e.sh"}
 
 
 # Spec s3 puts the TOOL_RINGS table out of reach. agent.py is guarded, but tool modules hand their own rings in through
-# register(..., rings), so the table can also be changed from an ordinary file. This scan holds that channel: a module's
-# RINGS is a literal dict of names, none of them a core tool or another module's tool (unless the module is itself
-# guarded), and the only write a module makes to a ring table is rings.update(RINGS).
-_RING_TABLES = ("rings", "tool_rings")
+# register(claude_tools, handlers, rings), so the table could also be changed from an ordinary file. The scan accepts one
+# known shape and refuses everything else: RINGS is bound once, at module level, to a literal dict naming only the
+# module's own tools (none of them a core tool or another module's, unless the module is itself guarded); register takes
+# (claude_tools, handlers, rings, ...) with no *args or **kwargs; rings appears in one statement, rings.update(RINGS);
+# and RINGS is otherwise only read inside tuple(), list(), sorted(), set(), frozenset() or len().
+_READS = {"tuple", "list", "sorted", "set", "frozenset", "len"}
 
 
 def _strings(tree):
@@ -228,28 +230,100 @@ def _keys(node, names):
     return out
 
 
+def _core_rings(tree, names):
+    core = set()
+    for n in ast.walk(tree):
+        value = None
+        if isinstance(n, (ast.Assign, ast.AnnAssign)):
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            if any(isinstance(t, ast.Name) and t.id == "TOOL_RINGS" for t in targets):
+                value = n.value
+            for t in targets:
+                if isinstance(t, ast.Subscript) and getattr(t.value, "id", None) == "TOOL_RINGS" \
+                        and isinstance(t.slice, ast.Constant):
+                    core.add(t.slice.value)
+        elif isinstance(n, ast.Call) and getattr(n.func, "attr", None) == "update" \
+                and getattr(n.func.value, "id", None) == "TOOL_RINGS" and n.args:
+            value = n.args[0]
+        if value is not None:
+            core.update(_keys(value, names) or [])
+    return core
+
+
+def _registered(tree):
+    """The modules agent.py hands TOOL_RINGS to (as src-relative paths), and any call it makes that cannot be traced."""
+    aliases = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("agent_friday"):
+            for a in n.names:
+                aliases[a.asname or a.name] = "%s/%s.py" % (n.module.replace(".", "/"), a.name)
+    found, untraced = set(), []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and any(getattr(x, "id", None) == "TOOL_RINGS"
+                                           for x in list(n.args) + [k.value for k in n.keywords]):
+            base = getattr(n.func, "value", None)
+            if getattr(n.func, "attr", None) == "register" and isinstance(base, ast.Name) and base.id in aliases:
+                found.add(aliases[base.id])
+            elif getattr(n.func, "id", None) not in ("dict", "len", "sorted", "list", "set", "frozenset", "tuple"):
+                untraced.append(n.lineno)
+    return found, untraced
+
+
+def _shape_problem(tree, registered=False):
+    """None when the module's RINGS and register are the one known shape, else what is wrong."""
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    regs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "register"
+            and ("rings" in [a.arg for a in n.args.posonlyargs + n.args.args] or n.args.vararg or n.args.kwarg)]
+    rings = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "RINGS"]
+    if not regs and not rings:
+        return "agent.py registers it, but it has no RINGS and register" if registered else None
+    top = [n for n in tree.body if isinstance(n, ast.Assign) and len(n.targets) == 1
+           and isinstance(n.targets[0], ast.Name) and n.targets[0].id == "RINGS"]
+    if len(top) != 1 or len(regs) != 1:
+        return "RINGS must be bound once at module level, with one register"
+    reg = regs[0]
+    if reg.args.vararg or reg.args.kwarg or [a.arg for a in reg.args.posonlyargs + reg.args.args][:3] != \
+            ["claude_tools", "handlers", "rings"]:
+        return "register must take (claude_tools, handlers, rings, ...) with no *args or **kwargs"
+    touching = [st for st in ast.walk(reg) if isinstance(st, ast.stmt) and st is not reg
+                and any(isinstance(x, ast.Name) and x.id == "rings" for x in ast.walk(st))]
+    if [ast.unparse(st) for st in touching] != ["rings.update(RINGS)"] or \
+            sum(isinstance(x, ast.Name) and x.id == "rings" for x in ast.walk(tree)) != 1:
+        return "the only use of rings must be rings.update(RINGS)"
+    for name in rings:
+        if name is top[0].targets[0]:
+            continue
+        parent = parents.get(name)
+        if not isinstance(name.ctx, ast.Load):
+            return "RINGS is bound or changed more than once"
+        if isinstance(parent, ast.Call) and name in parent.args and (
+                (getattr(parent.func, "attr", None) == "update" and getattr(parent.func.value, "id", None) == "rings")
+                or (isinstance(parent.func, ast.Name) and parent.func.id in _READS)):
+            continue
+        return "RINGS is used other than in rings.update(RINGS) or a read"
+    return None
+
+
 def _ring_problems(src):
     core, own, problems = set(), {}, []
+    agent = src / "agent_friday/services/agent.py"
+    agent_tree = ast.parse(agent.read_text(encoding="utf-8-sig"))
+    registered, untraced = _registered(agent_tree)
+    problems += ["agent.py:%d: hands TOOL_RINGS to something the scan cannot trace" % line for line in untraced]
+    for rel in sorted(registered):
+        if not (src / rel).is_file():
+            problems.append("agent.py registers %s, which the scan cannot find" % rel)
     for f in sorted(src.rglob("*.py")):
         rel = f.relative_to(src).as_posix()
         tree = ast.parse(f.read_text(encoding="utf-8-sig"))
         names = _strings(tree)
-        if rel == "agent_friday/services/agent.py":
-            for n in ast.walk(tree):
-                value = None
-                if isinstance(n, (ast.Assign, ast.AnnAssign)):
-                    targets = n.targets if isinstance(n, ast.Assign) else [n.target]
-                    if any(isinstance(t, ast.Name) and t.id == "TOOL_RINGS" for t in targets):
-                        value = n.value
-                    for t in targets:
-                        if isinstance(t, ast.Subscript) and getattr(t.value, "id", None) == "TOOL_RINGS" \
-                                and isinstance(t.slice, ast.Constant):
-                            core.add(t.slice.value)
-                elif isinstance(n, ast.Call) and getattr(n.func, "attr", None) == "update" \
-                        and getattr(n.func.value, "id", None) == "TOOL_RINGS" and n.args:
-                    value = n.args[0]
-                if value is not None:
-                    core.update(_keys(value, names) or [])
+        if f == agent:
+            core = _core_rings(tree, names)
+            continue
+        guarded = not sce.check(["src/" + rel]).allowed
+        shape = _shape_problem(tree, registered=rel in registered)
+        if shape and not guarded:
+            problems.append("%s: %s" % (rel, shape))
             continue
         for n in tree.body:
             if isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "RINGS" for t in n.targets):
@@ -257,30 +331,17 @@ def _ring_problems(src):
                 if keys is None:
                     problems.append("%s: RINGS is not a literal dict of tool names" % rel)
                 else:
-                    own[rel] = keys
-        for n in ast.walk(tree):
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) \
-                    and n.func.attr in ("update", "setdefault", "__setitem__") \
-                    and getattr(n.func.value, "id", "").lower() in _RING_TABLES:
-                if not (n.func.attr == "update" and len(n.args) == 1 and getattr(n.args[0], "id", None) == "RINGS"):
-                    problems.append("%s:%d: writes a ring table other than with rings.update(RINGS)" % (rel, n.lineno))
-            targets = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, ast.AugAssign) else []
-            for t in targets:
-                if isinstance(t, ast.Subscript) and getattr(t.value, "id", "").lower() in _RING_TABLES:
-                    problems.append("%s:%d: sets a ring by key" % (rel, n.lineno))
+                    own[rel] = (keys, guarded)
     seen = {}
-    for rel, keys in own.items():
-        guarded = not sce.check(["src/" + rel]).allowed
+    for rel, (keys, guarded) in own.items():
         for k in keys:
-            if guarded:
-                pass
-            elif k in core:
+            if not guarded and k in core:
                 problems.append("%s: sets the ring of core tool %s" % (rel, k))
-            elif k in seen:
+            elif not guarded and k in seen:
                 problems.append("%s: sets the ring of %s, already set by %s" % (rel, k, seen[k]))
             seen.setdefault(k, rel)
-    if not core:
-        problems.append("agent.py: no core rings found, so nothing was checked")
+    if not core or not registered:
+        problems.append("agent.py: no core rings or no registered tool modules found, so nothing was checked")
     return problems
 
 

@@ -23,8 +23,9 @@ looks like an 8.3 short name (``~`` then a digit) after resolving, or an existin
 
 Four tests keep the list in step with the tree rather than with memory: every file in src that decides an approval
 card must be on it, so must every page or script that draws the tray card, and so must every file a CI workflow, a git
-hook or package.json runs; and no tool module may set the ring of a tool it does not own (TOOL_RINGS is filled from
-ordinary modules through register(..., rings), so a module that sets a core tool's ring must itself be on the list).
+hook or package.json runs; and every tool module agent.py hands TOOL_RINGS to has one known shape (RINGS a literal
+dict of its own tools, register touching rings only through rings.update(RINGS)), so an ordinary file cannot set a
+ring it does not own; a module that sets a core tool's ring must itself be on the list.
 
 What a path rule cannot do: any file a change may edit runs inside Friday's process, so at run time it can reach live
 state such as TOOL_RINGS by other means. The list stops edits to the named files, and the scans close the known
@@ -34,7 +35,10 @@ change.
 Not covered here yet: rules inside a file rather than whole files (the ``GLOBAL_STOP`` lines in route files other than
 ``routes/control.py``, and a change that adds a new call to ``approvals.decide`` in an ordinary file; both belong to the
 post-edit diff check, spec s4); the owner-device-only approval kind and the intake tool (the spec's build plan, P1).
-Whether this list is complete is Stephen's open question 2.
+Also left for Stephen to decide on width (open question 2): route files that check a press on this PC before a change
+that is an approval in its own right (routes/core_routes.py for approvals_policy and computer control, and seven more
+that call screen_click.press_refusal or granted_press), and the background Stop readers (services/background_gate.py,
+services/stand_down.py). Whether this list is complete is Stephen's open question 2.
 
 Tests: tests/unit/test_self_change_exclusions.py
 """
