@@ -8,11 +8,11 @@ never leave, only how many people are invited. tests/unit/test_tv_ws_calendar.py
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Optional
 from urllib.parse import quote
 
-from agent_friday.tv_gateway import ws_blocks
+from agent_friday.tv_gateway import ws_adapter, ws_blocks
 from agent_friday.tv_gateway.ws_adapter import Missing, Unavailable, desk_json, digest as _digest
 
 PREFIX = "event:"
@@ -64,7 +64,7 @@ def _row(ev: dict, sensitivity: str) -> Optional[dict]:
 
 
 def _window(days: int) -> list[dict]:
-    first = date.today()
+    first = ws_adapter.today()
     data = desk_json("/api/calendar/range", {"start": first.isoformat(), "end": (first + timedelta(days=days)).isoformat()})
     events = data.get("events")
     if not isinstance(events, list) or data.get("errors") and not events:

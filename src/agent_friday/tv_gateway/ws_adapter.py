@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import date
 from typing import Optional
 
 from agent_friday.tv_gateway import pc_read
@@ -24,6 +25,11 @@ class Locked(Exception):
 
 class Unavailable(Exception):
     """The PC could not read it."""
+
+
+def today() -> date:
+    """The day every adapter reads by: the one clock, so tests can fix it (test_tv_ws_news, test_tv_ws_calendar)."""
+    return date.today()
 
 
 def desk_json(path: str, params: Optional[dict] = None) -> dict:

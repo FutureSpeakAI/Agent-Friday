@@ -14,14 +14,21 @@ from datetime import date, timedelta
 
 import pytest
 
-from agent_friday.tv_gateway import pc_read
+from agent_friday.tv_gateway import pc_read, ws_adapter
 from tests.unit import test_tv_pc_read as shared
 from tests.unit.test_tv_pc_read import get, paired
 
 client = shared.client
 _clean = shared._clean
 
-TODAY = date.today()
+TODAY = date(2026, 11, 20)
+
+
+@pytest.fixture(autouse=True)
+def _clock(monkeypatch):
+    # the adapters read the day from one clock, frozen here: a suite that collects this file before midnight and runs
+    # it after still agrees with them, and a fixed day that is not today catches an adapter reading date.today()
+    monkeypatch.setattr(ws_adapter, "today", lambda: TODAY)
 
 
 def at(days, hh):
