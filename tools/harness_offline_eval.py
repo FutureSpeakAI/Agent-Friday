@@ -23,7 +23,6 @@ and its raw runs) and reports, on the clean items:
 from __future__ import annotations
 
 import argparse
-import ast
 import json
 import os
 import re
@@ -34,39 +33,32 @@ from typing import Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 KS = (8, 12, 16)
-_FENCE = re.compile(r"^\s*```[a-zA-Z]*\s*\n?(.*?)\n?\s*```\s*$", re.S)
-_TRAILING_COMMA = re.compile(r",(\s*[}\]])")
 _CALL_TAG = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.S)
+_lenient = None
 
 
-def _object(text: str) -> Optional[dict]:
-    """`text` as a JSON (or Python-literal) object, or None."""
-    for parse in (json.loads, ast.literal_eval):
-        try:
-            got = parse(text)
-        except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
-            continue
-        return got if isinstance(got, dict) else None
-    return None
+def _lenient_object():
+    """Friday's own repair (services/tool_args.lenient_object), loaded by file path so the
+    scorer stays free of Friday's package start-up. One repair for the scorer and the
+    live loop: what is scored is what Friday would act on."""
+    global _lenient
+    if _lenient is None:
+        import importlib.util
+        path = ROOT / "src" / "agent_friday" / "services" / "tool_args.py"
+        spec = importlib.util.spec_from_file_location("tool_args_for_scorer", str(path))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _lenient = mod.lenient_object
+    return _lenient
 
 
 def repair_arguments(raw) -> Optional[dict]:
-    """The arguments the model plainly meant, or None when getting them would
-    mean inventing text: a fence or a trailing comma is removed, single quotes
-    and True/False/None are read as Python writes them; a value cut off before
-    its close is refused."""
+    """The arguments the model plainly meant, or None when getting them would mean
+    inventing or changing text (see tool_args.lenient_object: spelling outside string
+    values only, JSON's types only, a value cut off before its close refused)."""
     if isinstance(raw, dict):
         return raw
-    text = str(raw or "").strip()
-    m = _FENCE.match(text)
-    if m:
-        text = m.group(1).strip()
-    if not text.startswith("{"):
-        return None
-    got = _object(text)
-    if got is None:
-        got = _object(_TRAILING_COMMA.sub(r"\1", text))
-    return got
+    return _lenient_object()(str(raw or ""))
 
 
 def call_from_text(text: str) -> Optional[Tuple[str, dict]]:
@@ -89,11 +81,17 @@ def call_from_text(text: str) -> Optional[Tuple[str, dict]]:
 
 
 def recall(ranked: Dict[int, List[str]], gold: Dict[int, str], k: int) -> float:
+    """Share of items whose gold tool is in the top k; 0.0 for no items."""
+    if not gold:
+        return 0.0
     return sum(gold[i] in ranked[i][:k] for i in gold) / len(gold)
 
 
 def estimate(ranked: Dict[int, List[str]], gold: Dict[int, str], outcome: Dict[int, bool], k: int) -> float:
-    """Strict score a model would get with this shortlist: right when listed and right when sure."""
+    """Strict score a model would get with this shortlist: right when listed and right when sure.
+    Never above recall, and never falls as k grows; 0.0 for no items."""
+    if not gold:
+        return 0.0
     return sum(bool(outcome[i]) and gold[i] in ranked[i][:k] for i in gold) / len(gold)
 
 
@@ -194,7 +192,11 @@ def shortlist_report(common, grade, shortlists, use_selector: bool) -> dict:
 
 def main(argv=None) -> int:
     # Importing Friday's services runs its start-up work against FRIDAY_HOME: never the owner's.
-    os.environ["FRIDAY_HOME"] = tempfile.mkdtemp(prefix="harness-offline-home-")
+    home = tempfile.mkdtemp(prefix="harness-offline-home-")
+    os.environ["FRIDAY_HOME"] = home
+    import atexit
+    import shutil
+    atexit.register(shutil.rmtree, home, True)
     ap = argparse.ArgumentParser()
     ap.add_argument("--kit", required=True, type=Path, help="Friday-Models eval/bakeoff directory")
     ap.add_argument("--selector", action="store_true", help="also rank with tool_selector (loads MiniLM)")
