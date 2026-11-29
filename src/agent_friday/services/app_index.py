@@ -52,11 +52,6 @@ BLOCKED_APP_IDS = ("Microsoft.WindowsTerminal", "Microsoft.PowerShell", "Microso
                    "MicrosoftCorporationII.WindowsSubsystemForLinux", "CanonicalGroupLimited.",
                    "TheDebianProject.", "KaliLinux.", "46932SUSE.", "SUSE.", "WhitewaterFoundry",
                    "36828agowa338.", "Microsoft.Git")
-#: What a Start entry may point at besides an .exe: nothing that is run by a script host or a
-#: console, whatever the shortcut is named (a management console, a batch file, a script).
-_RUN_BY_HOST = frozenset({".msc", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
-                          ".wsh", ".hta", ".lnk", ".scr", ".cpl", ".msi", ".msp", ".reg", ".inf", ".sh",
-                          ".py", ".pyw", ".jar", ".com", ".pif", ".url", ".appref-ms"})
 #: Start entries that open a document, not a program.
 _NOT_APPS = frozenset({".chm", ".url", ".txt", ".pdf", ".htm", ".html", ".rtf", ".md", ".ini", ".log"})
 #: A target with one of these endings is a file for the file resolver.
@@ -82,10 +77,10 @@ class App:
 
     @staticmethod
     def _bad_exe(path: str) -> bool:
-        """A file path that is not an .exe, or an .exe that is a shell, script host,
-        interpreter or system tool."""
+        """A file path that is not an .exe (a .msc console, a script, a batch file, a
+        shortcut, a URL), or an .exe that is a shell, script host, interpreter or system tool."""
         low = path.strip().lower()
-        if any(low.endswith(ext) for ext in _RUN_BY_HOST) or not low.endswith(".exe"):
+        if not low.endswith(".exe"):
             return True
         stem = PureWindowsPath(low).name[:-4]
         return stem in BLOCKED_EXES or bool(_VERSIONED.match(stem))
@@ -101,8 +96,6 @@ class App:
         t = self.target.strip()
         low = t.lower()
         if low.startswith(tuple(p.lower() for p in BLOCKED_APP_IDS)):
-            return True
-        if any(low.endswith(ext) for ext in _RUN_BY_HOST):
             return True
         if self.runs.strip():
             return self._bad_exe(self.runs)
