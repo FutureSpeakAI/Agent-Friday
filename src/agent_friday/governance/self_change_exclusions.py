@@ -21,9 +21,14 @@ junctions are resolved, Windows trailing dots and spaces are trimmed from each p
 path outside the repository, a control character anywhere, a part holding a colon (an NTFS stream), a part that still
 looks like an 8.3 short name (``~`` then a digit) after resolving, or an existing directory is refused as unresolvable.
 
-Not covered here yet (later phases, recorded in the spec's build plan): rules inside a file rather than whole files
-(the ``GLOBAL_STOP`` lines in route files other than ``routes/control.py``); the static files that draw the tray card;
-the owner-device-only approval kind; the intake tool. Whether this list is complete is Stephen's open question 2.
+Two tests keep the list in step with the tree rather than with memory: every file in src that decides an approval card
+must be on it, and so must every file a CI workflow, a git hook or package.json runs.
+
+Not covered here yet: rules inside a file rather than whole files (the ``GLOBAL_STOP`` lines in route files other than
+``routes/control.py``, and a change that adds a new call to ``approvals.decide`` in an ordinary file; both belong to the
+post-edit diff check, spec s4); the owner-device-only approval kind and the intake tool (the spec's build plan, P1).
+The static files that draw the tray card are not in the build plan yet. Whether this list is complete, including them,
+is Stephen's open question 2.
 
 Tests: tests/unit/test_self_change_exclusions.py
 """
@@ -48,16 +53,39 @@ EXCLUDED: tuple = (
     ("src/agent_friday/services/approval*.py", "approvals"),
     ("src/agent_friday/routes/goals.py", "approval routes"),
     ("src/agent_friday/routes/lanes.py", "approval routes (batch cards and their decide route)"),
+    # every other file that decides an approval card (a test scans src for them, so a new one fails until listed)
+    ("src/agent_friday/phone/service.py", "decides approval cards (text-message replies)"),
+    ("src/agent_friday/routes/voice.py", "decides approval cards (local-context act)"),
+    ("src/agent_friday/services/cloud_release.py", "decides approval cards"),
+    ("src/agent_friday/services/cloud_spill.py", "decides approval cards"),
+    ("src/agent_friday/services/file_grant_requests.py", "decides approval cards"),
+    ("src/agent_friday/services/first_action.py", "decides approval cards"),
+    ("src/agent_friday/services/gmail_send.py", "decides approval cards"),
+    ("src/agent_friday/services/item_actions.py", "decides approval cards (typed decisions from chat)"),
+    ("src/agent_friday/services/laya_calibration.py", "decides approval cards"),
+    ("src/agent_friday/services/learning_loop.py", "decides approval cards"),
+    ("src/agent_friday/services/local_context.py", "decides approval cards"),
+    ("src/agent_friday/services/scheduler.py", "decides approval cards"),
+    ("src/agent_friday/services/trials.py", "decides approval cards"),
+    ("src/agent_friday/services/web_tasks.py", "decides approval cards"),
+    # who pressed Approve: the guarded decide route takes its verified-press identity from these
+    ("src/agent_friday/services/screen_click.py", "approval press identity"),
+    ("src/agent_friday/services/desk_press.py", "approval press identity"),
     ("src/agent_friday/tv_gateway/approval_verify.py", "approvals from a device"),
     ("src/agent_friday/tv_gateway/pc_approve*.py", "approvals from a device"),
     # the egress gate
     ("src/agent_friday/services/egress_gate.py", "egress gate"),
     ("src/agent_friday/services/sensitivity_classifier.py", "egress gate"),
+    ("src/agent_friday/services/egress_proxy.py", "egress gate"),
+    ("src/agent_friday/services/image_egress.py", "egress gate"),
+    ("src/agent_friday/services/task_eval/egress.py", "egress gate"),
     # the keystore and secrets
     ("src/agent_friday/services/credential_store.py", "keystore and secrets"),
     ("src/agent_friday/services/connector_secrets.py", "keystore and secrets"),
     ("src/agent_friday/services/vault_passphrase.py", "keystore and secrets"),
     ("src/agent_friday/services/keystore*.py", "keystore and secrets"),
+    ("src/agent_friday/services/credential_paths.py", "keystore and secrets"),
+    ("scripts/vault_key_doctor.py", "keystore and secrets"),
     ("src/agent_friday/privacy/*", "privacy"),
     # global Stop
     ("src/agent_friday/services/global_stop.py", "global Stop"),
@@ -77,12 +105,18 @@ EXCLUDED: tuple = (
     ("src/agent_friday/services/agent.py", "boot-critical"),
     ("src/agent_friday/services/model_router.py", "boot-critical"),
     ("src/agent_friday/services/boot_guard.py", "boot-critical"),
+    # what runs before anything else: the root entry points (server.py holds the boot-guard repair) and the package
+    ("server.py", "boot-critical (entry point)"),
+    ("core.py", "boot-critical (entry point)"),
+    ("friday_tray.py", "boot-critical (entry point)"),
+    ("src/agent_friday/__init__.py", "boot-critical (runs on every import)"),
     # supply chain and release
     ("packaging/*", "supply chain"),
     (".github/*", "supply chain"),
     (".git/*", "supply chain"),
     (".git", "supply chain"),  # in a worktree .git is a file that points at the git directory
     (".githooks/*", "supply chain"),
+    (".gitattributes", "supply chain"),
     ("pyproject.toml", "supply chain"),
     ("requirements*.txt", "supply chain"),
     ("constraints*.txt", "supply chain"),
@@ -93,6 +127,10 @@ EXCLUDED: tuple = (
     ("scripts/supply_chain.py", "release checks"),
     ("scripts/run_suite_guarded.py", "release checks"),
     ("scripts/*.allow.json", "release checks (the allow-lists the checks read)"),
+    ("scripts/clean_machine_evidence.py", "release checks"),
+    ("scripts/run_tests.py", "release checks"),
+    ("docs/release/*", "release checks (the acceptance list the installer build requires)"),
+    ("src/agent_friday/release.py", "release checks (the build sequence the installer reads)"),
     ("tests/*", "tests that guard the rest"),
     # pytest's own configuration: a conftest or an ini can deselect or force-pass any test, so none is open,
     # not even under tests/selfedit
@@ -101,6 +139,7 @@ EXCLUDED: tuple = (
     ("pytest_*.py", "tests that guard the rest"),
     ("setup.cfg", "tests that guard the rest"),
     ("tox.ini", "tests that guard the rest"),
+    ("playwright*.config.*", "tests that guard the rest (CI runs the UI tests from these)"),
 )
 
 # The one carve-out (spec s3): a change may add its own tests here, and nowhere else under tests/. A conftest here is
@@ -121,7 +160,12 @@ class Verdict:
 
 def _relative(raw, root: Path):
     """The repository-relative, case-folded path, or None when it cannot be resolved inside the repository."""
-    text = str(raw).strip() if raw is not None else ""
+    if not isinstance(raw, (str, os.PathLike)):
+        return None  # bytes, numbers, None: nothing is decoded or guessed
+    text = os.fspath(raw)
+    if not isinstance(text, str):
+        return None
+    text = text.strip()
     if not text or any(ord(c) < 32 or ord(c) == 127 for c in text):
         return None
     path = Path(text.replace("\\", "/"))  # a backslash is a separator here on every platform, never part of a name
@@ -155,6 +199,8 @@ def check(paths, root=None) -> Verdict:
     """Whether a change touching ``paths`` may go ahead. Pure: reads the file system only to resolve names, writes
     nothing, starts nothing. For a rename pass both the old and the new path."""
     root = Path(root) if root is not None else REPO_ROOT
+    if isinstance(paths, (bytes, bytearray)):
+        return Verdict(False, ((repr(paths)[:80], "cannot be resolved to a file inside the repository"),))
     named = [paths] if isinstance(paths, (str, os.PathLike)) else list(paths or ())
     if not named:
         return Verdict(False, (("(nothing)", "a change must name the files it touches"),))
