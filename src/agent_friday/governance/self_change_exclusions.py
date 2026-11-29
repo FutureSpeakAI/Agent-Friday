@@ -248,19 +248,20 @@ def _listed(rel: str):
 _STDLIB = frozenset(name.casefold() for name in sys.stdlib_module_names)
 
 
-def _shadows(rel: str):
+def _shadows(rel: str, root: Path):
     parts = rel.split("/")
     for i in range(1, len(parts)):
-        if _listed("/".join(parts[:i]) + ".py"):
-            return "would shadow the guarded module %s.py" % "/".join(parts[:i])
+        module = "/".join(parts[:i]) + ".py"
+        if _listed(module) and (root / module).is_file():  # a real guarded module, not a name a folder pattern covers
+            return "would shadow the guarded module %s" % module
     top = parts[1:] if parts[0] == "src" else parts
     if top and top[0].split(".")[0] in _STDLIB and (len(top) > 1 or top[0].endswith(".py")):
         return "would shadow the standard-library module %s" % top[0].split(".")[0]
     return None
 
 
-def _why(rel: str):
-    return _listed(rel) or _shadows(rel)
+def _why(rel: str, root: Path):
+    return _listed(rel) or _shadows(rel, root)
 
 
 def check(paths, root=None) -> Verdict:
@@ -275,7 +276,7 @@ def check(paths, root=None) -> Verdict:
     hits = []
     for raw in named:
         rel = _relative(raw, root)
-        why = "cannot be resolved to a file inside the repository" if rel is None else _why(rel)
+        why = "cannot be resolved to a file inside the repository" if rel is None else _why(rel, root)
         if why:
             hits.append((str(raw), why))
     return Verdict(not hits, tuple(hits))
