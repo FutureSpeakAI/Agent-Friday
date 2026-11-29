@@ -255,9 +255,10 @@ _STDLIB = frozenset(name.casefold() for name in sys.stdlib_module_names)
 _IMPORT_ROOTS = ("src", "scripts")
 # The top-level names at each import root that may hold code a change edits, pinned here rather than read from the tree
 # (a name already on disk because an earlier step wrote it is still new). A name not pinned is treated as new and
-# refused; names already on the list above need no pin. Adding one is a human PR to this file, like EXCLUDED.
+# refused; a name wholly on the list above needs no pin (tests is pinned for tests/selfedit). Adding one is a human
+# PR to this file, like EXCLUDED.
 IMPORT_ROOT_NAMES: dict = {
-    "": frozenset({"assets", "docs", "ops", "optional-skills", "scripts", "src", "static", "tools", "ui_parts"}),
+    "": frozenset({"assets", "docs", "ops", "optional-skills", "scripts", "src", "static", "tests", "tools", "ui_parts"}),
     "src": frozenset({"agent_friday"}),
     "scripts": frozenset({
         "brand", "bench_voice_routed.py", "bench_voice_turn.py", "dev_preview.py", "ecosystem_facts.py",
