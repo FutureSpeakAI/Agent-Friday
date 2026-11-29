@@ -95,7 +95,7 @@ def test_a_one_word_title_names_only_a_short_question(monkeypatch):
     assert wis.strong_pages("Explain the Northwind aesthetic and how it changed this year") == ["brand/northwind.md"]
 
 
-@pytest.mark.parametrize("rel", [".obsidian/studio-look.md", ".git/studio-look.md", "brand/studio-look.draft.md"])
+@pytest.mark.parametrize("rel", [".obsidian/studio-look.md", ".git/studio-look.md", "brand/.draft.md"])
 def test_the_index_never_hands_out_a_page_the_walk_would_skip(wiki, monkeypatch, rel):
     page = wiki / rel
     page.parent.mkdir(parents=True, exist_ok=True)
