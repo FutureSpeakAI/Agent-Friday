@@ -513,6 +513,30 @@ def test_a_name_that_would_shadow_a_guarded_or_standard_module_is_refused(path):
 
 
 @pytest.mark.parametrize("path", [
+    # a new top-level name where Python imports from (the repository root, src/, and scripts/, which is sys.path[0]
+    # when a guarded check script runs) can shadow any module those files import, standard library or third party,
+    # whatever the suffix
+    "src/hmac.pyw", "hmac.pyw", "src/json.pyw", "src/subprocess.pyw",
+    "scripts/json.py", "scripts/pathlib.py", "scripts/importlib/__init__.py", "scripts/json.pyw",
+    "src/cryptography/__init__.py", "src/cryptography/hazmat/primitives/ciphers/aead.py",
+    "src/keyring.py", "src/requests.py", "src/flask/__init__.py", "src/werkzeug.py", "src/pytest.py",
+    "src/_pytest/__init__.py", "cryptography/__init__.py", "keyring.py",
+    "scripts/new_helper.py", "newmod.py", "src/newpkg/mod.py",
+])
+def test_a_new_top_level_module_where_python_imports_from_is_refused(path):
+    assert not sce.check([path]).allowed
+
+
+@pytest.mark.parametrize("path", [
+    "scripts/dev_preview.py",  # an existing, unguarded script stays editable
+    "newdir/readme.md",  # not importable
+    "docs/new_note.md",
+])
+def test_existing_top_level_names_and_non_code_stay_open(path):
+    assert sce.check([path]).allowed
+
+
+@pytest.mark.parametrize("path", [
     "src/agent_friday/services/new_tool.py",
     "src/agent_friday/services/egress_gate_notes.py",
     "src/agent_friday/services/json_view.py",
