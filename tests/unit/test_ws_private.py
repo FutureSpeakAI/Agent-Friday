@@ -216,3 +216,19 @@ def test_grants_per_device_are_capped(client):
     grants = [unlock(dev)[0].get_json()["grant"] for _ in range(ws_private.MAX_GRANTS + 2)]
     assert read(dev, "list", grants[-1]).status_code == 200
     assert read(dev, "list", grants[0]).status_code == 404, "the oldest grant ends when the cap is passed"
+
+
+def test_withdrawing_the_approving_right_closes_a_live_grant(client):
+    dev = Enrolled(client)
+    grant = unlock(dev)[0].get_json()["grant"]
+    assert read(dev, "list", grant).status_code == 200
+    device_pairing.set_right(dev.id, "pc_approve", False)
+    assert read(dev, "list", grant).status_code == 404, "the right is checked on every read, not only at the unlock"
+
+
+def test_a_bad_signature_raises_the_devices_alarm(client, monkeypatch):
+    seen = []
+    monkeypatch.setattr(device_pairing, "note_bad_signature", lambda device_id: seen.append(device_id))
+    dev = Enrolled(client)
+    unlock(dev, key=ec.generate_private_key(ec.SECP256R1()))
+    assert seen == [dev.id]
