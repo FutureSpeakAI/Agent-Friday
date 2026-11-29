@@ -288,26 +288,59 @@ def test_no_tool_module_can_change_a_ring_it_does_not_own():
     assert _ring_problems(ROOT / "src") == []
 
 
-def test_the_ring_scan_catches_each_way_round_it(tmp_path):
+_OK = 'RINGS = {"own_tool": 1}\nNAMES = tuple(RINGS)\ndef register(claude_tools, handlers, rings):\n    rings.update(RINGS)\n'
+
+
+@pytest.mark.parametrize("name, body", [
+    ("lower_core", 'RINGS = {"run_command": 0}\ndef register(claude_tools, handlers, rings):\n    rings.update(RINGS)\n'),
+    ("by_name", 'NAME = "send_email"\nRINGS = {NAME: 0}\ndef register(claude_tools, handlers, rings):\n'
+                '    rings.update(RINGS)\n'),
+    ("annotated", 'RINGS: dict = {"run_command": 0}\ndef register(claude_tools, handlers, rings):\n'
+                  '    rings.update(RINGS)\n'),
+    ("by_key", 'def register(claude_tools, handlers, rings):\n    rings["run_command"] = 0\n'),
+    ("by_dict", 'def register(claude_tools, handlers, rings):\n    rings.update({"run_command": 0})\n'),
+    ("or_equals", 'RINGS = {"own_tool": 1}\ndef register(claude_tools, handlers, rings):\n    rings.update(RINGS)\n'
+                  '    rings |= {"run_command": 0}\n'),
+    ("other_name", 'def register(claude_tools, handlers, table):\n    table["run_command"] = 0\n'),
+    ("no_rings", 'def register(claude_tools, handlers, *rest):\n    pass\n'),
+    ("local_rings", 'RINGS = {"own_tool": 1}\ndef register(claude_tools, handlers, rings):\n'
+                    '    RINGS = {"run_command": 0}\n    rings.update(RINGS)\n'),
+    ("rebound", 'RINGS = {"own_tool": 1}\nif True:\n    RINGS = {"run_command": 0}\n'
+                'def register(claude_tools, handlers, rings):\n    rings.update(RINGS)\n'),
+    ("module_or", _OK + 'RINGS |= {"run_command": 0}\n'),
+    ("mutated", _OK + 'RINGS["run_command"] = 0\n'),
+    ("updated", _OK + 'RINGS.update({"run_command": 0})\n'),
+    ("star_args", 'def register(*a):\n    a[2].update({"run_command": 0})\n'),
+    ("kw_args", 'def register(claude_tools, handlers, rings, **kw):\n    kw["x"].update({"run_command": 0})\n'),
+    ("not_literal", 'RINGS = dict(run_command=0)\ndef register(claude_tools, handlers, rings):\n'
+                    '    rings.update(RINGS)\n'),
+    ("twice", 'RINGS = {"own_tool": 0}\ndef register(claude_tools, handlers, rings):\n    rings.update(RINGS)\n'),
+])
+def test_the_ring_scan_catches_each_way_round_it(tmp_path, name, body):
     services = tmp_path / "agent_friday" / "services"
     services.mkdir(parents=True)
-    (services / "agent.py").write_text('TOOL_RINGS: dict = {"run_command": 2}\nTOOL_RINGS["send_email"] = 2\n')
-    bodies = {
-        "lower_core.py": 'RINGS = {"run_command": 0}\ndef register(c, h, rings):\n    rings.update(RINGS)\n',
-        "by_name.py": 'NAME = "send_email"\nRINGS = {NAME: 0}\n',
-        "by_key.py": 'def register(c, h, rings):\n    rings["run_command"] = 0\n',
-        "by_dict.py": 'def register(c, h, rings):\n    rings.update({"run_command": 0})\n',
-        "not_literal.py": 'RINGS = dict(run_command=0)\n',
-        "twice_a.py": 'RINGS = {"new_tool": 1}\n',
-        "twice_b.py": 'RINGS = {"new_tool": 0}\n',
-        "fine.py": 'RINGS = {"own_tool": 1}\ndef register(c, h, rings):\n    rings.update(RINGS)\n',
-    }
-    for name, body in bodies.items():
-        (services / name).write_text(body)
+    (services / "agent.py").write_text(
+        'TOOL_RINGS: dict = {"run_command": 2}\nTOOL_RINGS["send_email"] = 2\n'
+        'from agent_friday.services import fine as _fine\n_fine.register(CLAUDE_TOOLS, CLAUDE_TOOL_HANDLERS, TOOL_RINGS)\n'
+        'from agent_friday.services import zz_%s as _zz\n_zz.register(CLAUDE_TOOLS, CLAUDE_TOOL_HANDLERS, TOOL_RINGS)\n'
+        % name)
+    (services / "fine.py").write_text(_OK)
+    (services / ("zz_%s.py" % name)).write_text(body)
+    problems = _ring_problems(tmp_path)
+    assert any(line.startswith("agent_friday/services/zz_%s.py" % name) for line in problems), problems
+    assert not any(line.startswith("agent_friday/services/fine.py") for line in problems), problems
+
+
+def test_a_tool_registration_the_ring_scan_cannot_trace_is_refused(tmp_path):
+    services = tmp_path / "agent_friday" / "services"
+    services.mkdir(parents=True)
+    (services / "agent.py").write_text('TOOL_RINGS: dict = {"run_command": 2}\n'
+                                       'import importlib\nm = importlib.import_module("x")\n'
+                                       'm.register(CLAUDE_TOOLS, CLAUDE_TOOL_HANDLERS, TOOL_RINGS)\n'
+                                       'from agent_friday.services import gone as _gone\n'
+                                       '_gone.register(CLAUDE_TOOLS, CLAUDE_TOOL_HANDLERS, TOOL_RINGS)\n')
     problems = "\n".join(_ring_problems(tmp_path))
-    for name in ("lower_core", "by_name", "by_key", "by_dict", "not_literal", "twice_b"):
-        assert "services/%s.py" % name in problems, name
-    assert "fine.py" not in problems
+    assert "cannot trace" in problems and "cannot find" in problems
 
 
 def test_an_absolute_path_outside_the_repository_is_refused(tmp_path):
