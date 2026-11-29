@@ -251,3 +251,17 @@ def test_a_ref_not_in_the_sections_own_form_is_missing(desk):
         with pytest.raises(ws_declared.Missing):
             adapter.item(bad, "personal", 0, 60)
     assert len(desk.calls) == asked, "a ref not in the section's form is refused before the desktop is asked"
+
+
+def test_rows_without_the_old_key_are_each_their_own_row(desk):
+    # six live workflows had no slug: keyed by slug they collapsed into one ref and five were dropped as duplicates
+    wf = desk.answers["/api/workflows/overview"]["workflows"]
+    base = wf[0]
+    wf += [dict(base, id="wf%d" % i, slug=None, name="Sample routine %d" % i) for i in range(2, 6)]
+    assert [r["title"] for r in rows("workflows")] == ["Morning brief"] + ["Sample routine %d" % i for i in range(2, 6)]
+
+
+def test_a_row_missing_a_key_field_is_left_out_never_merged(desk):
+    entries = desk.answers["/api/career-ops/tracker"]["entries"]
+    entries += [dict(entries[0], num=None, company="Other Co"), dict(entries[0], num=None, company="Third Co")]
+    assert [r["title"] for r in rows("career")] == ["Sample Co · Engineer"]
