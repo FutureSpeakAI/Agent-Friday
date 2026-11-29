@@ -46,7 +46,7 @@ def test_the_builtin_document_passes_the_profile_and_carries_no_data():
 def test_its_bindings_are_closed_vocabulary_queries_on_the_receipts_section():
     doc = aws.builtin("governance")
     assert {q for _p, q, _a in broker.check_bindings(doc)} == {"governance.recent", "governance.models"}
-    assert broker.sections_read(doc) == frozenset({"receipts"})
+    assert broker.reads(doc) == frozenset({("governance", "receipts")})
 
 
 def test_the_recent_query_reads_the_store_in_plain_words():

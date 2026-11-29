@@ -100,4 +100,5 @@ def test_a_document_with_no_bindings_resolves_to_no_data(pages):
 
 def test_every_query_names_the_section_it_reads():
     assert set(broker.READS) == set(broker.VOCABULARY)
-    assert broker.sections_read(aws.builtin("knowledge")) == {"pages"}
+    assert broker.reads(aws.builtin("knowledge")) == {("knowledge", "pages")}
+    assert not hasattr(broker, "sections_read"), "the workspace-blind form is gone; reads() names the workspace"

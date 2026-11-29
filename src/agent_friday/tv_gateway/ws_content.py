@@ -10,6 +10,8 @@ an adapter is registered here for it; otherwise 404, never an empty list. An ada
 start of the refs it makes), FACETS ({facet name: function of a row}), and pages(sensitivity), facets(rows),
 rev(rows), search(q, sensitivity), item(ref, sensitivity, offset, limit), each raising ws_adapter.Missing, Locked or
 Unavailable and nothing else the phone could read. Search with no section asks every adapter of the workspace.
+A `private` device block is not served at all (decision D2a: a private workspace opens only after a fresh device
+unlock the PC checks, which does not exist yet), so its content, view and lists answer 404.
 tests/unit/test_tv_ws_content.py holds the limits and refusals.
 """
 from __future__ import annotations
@@ -29,6 +31,8 @@ ROWS_MAX = 40
 BLOCKS_MAX = 60
 QUERY_MAX = 200
 MAX_BODY = 256 * 1024
+#: A device block of this sensitivity is not served until the PC checks a fresh device unlock for it (MP-3c).
+HELD_SENSITIVITY = "private"
 
 ADAPTERS = {"knowledge": {"pages": ws_knowledge, "people": ws_people}, "calendar": {"agenda": ws_calendar},
             "code": {"repos": ws_code}, "crew": {"roster": ws_crew}, "futurespeak": {"projects": ws_futurespeak},
@@ -56,11 +60,15 @@ def _offset() -> int:
 
 def _serving(ws: str):
     """({section: adapter}, device block) for a workspace this PC serves to a phone, or None. Only sections the
-    manifest declares and an adapter exists for are in the dict."""
+    manifest declares and an adapter exists for are in the dict. A private block is None until the fresh-unlock
+    check exists (tests/unit/test_a2ui_generated_workspaces.py:
+    test_a_private_device_block_is_not_served_until_the_fresh_unlock_exists)."""
     from agent_friday.services import laya_manifests as lm
     from agent_friday.services import workspace_registry as reg
     entry = reg.get(ws) if pc_read.ID_PATTERN.match(ws) else None
     block = ws_device.device_block(lm.get(ws)) if entry is not None and not reg.is_held(entry) else None
+    if (block or {}).get("sensitivity") == HELD_SENSITIVITY:
+        return None
     declared = (block or {}).get("sections") or {}
     adapters = {name: a for name, a in ADAPTERS.get(ws, {}).items() if name in declared}
     return (adapters, block) if adapters else None
