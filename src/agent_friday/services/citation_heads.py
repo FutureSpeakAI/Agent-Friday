@@ -421,6 +421,8 @@ def shadow_reply(reply: str, tool_trace: Sequence[dict], *, surface: str = "chat
 #  act: one added line, only after Stephen's press (build plan F3)
 # --------------------------------------------------------------------------
 
+#: The reply waits for the marks, so the scoring has a budget (up to 8 footnotes x 3 encoder windows).
+MARK_BUDGET_S = 0.6
 NOTE_ONE = "(Check this: the source cited for one sentence doesn't seem to say it.)"
 NOTE_MANY = "(Check this: the sources cited for %d sentences don't seem to say them.)"
 
@@ -432,10 +434,11 @@ def marks(reply: str, tool_trace: Sequence[dict]) -> List[dict]:
     if mode() != "act" or _off_record():
         return []
     out: List[dict] = []
+    t0 = time.monotonic()
     for kind, claim, passage, ref in pairs_with_refs(reply, tool_trace):
         p = score(claim, passage, shadow=False)
-        if p is None:
-            return []                                    # no reading: say nothing rather than half
+        if p is None or time.monotonic() - t0 > MARK_BUDGET_S:
+            return []                                    # no reading, or over budget: say nothing rather than half
         if label(p) == "does_not_address":
             out.append({"ref": ref, "kind": kind, "claim": claim[:160]})
     return out

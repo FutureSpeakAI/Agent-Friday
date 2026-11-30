@@ -128,3 +128,11 @@ def test_both_chat_paths_add_the_line_after_the_footnote_check_and_keep_the_mark
     for surface in ('surface="chat"', 'surface="chat_send"'):
         at = src.index(surface)
         assert src.index("_cite_head.annotate(reply, tool_trace)", at) > at
+
+
+def test_over_its_time_budget_it_says_nothing_rather_than_half(head, monkeypatch):
+    from agent_friday.services import citation_heads as ch
+    head["mode"] = "act"
+    monkeypatch.setattr(ch, "MARK_BUDGET_S", -1.0)          # every reading is over budget
+    out, marks = ch.annotate(REPLY, TRACE)
+    assert out is REPLY and marks == []
