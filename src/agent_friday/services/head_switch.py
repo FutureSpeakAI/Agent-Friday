@@ -31,10 +31,12 @@ SAID = {"off": "off", "shadow": "watching (it records, and changes nothing you s
 CHECKS: Dict[str, dict] = {
     "library_evidence": {
         "head": "evidence.sufficient",
-        "label": "Search the Library again when the passages don't answer",
+        "label": "Check the Library's evidence before answering",
         "on_does": ("When the passages found for a Library question don't answer it, Friday searches once more "
                     "with just its key words, adds what that finds, and says plainly if she still couldn't find it. "
-                    "She never removes a passage and never searches the web for this."),
+                    "The Library's own Answer button then refuses instead of writing from weak passages, and an "
+                    "answer whose quoted words are not in the passage it cites gets a line saying so. She never "
+                    "removes a passage or a word, and never searches the web for this."),
         "recommended": "act",
         "why": ("Recommended: on. On the bench, 96% of Library passages this check marks 'search more' did not "
                 "fully answer the question (77% on reworded questions), and the only thing it can do is add one "
