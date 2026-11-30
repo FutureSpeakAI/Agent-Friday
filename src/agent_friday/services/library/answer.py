@@ -48,7 +48,8 @@ def write(question: str, evidence: list[dict], *, model: str | None = None, stam
     on (services/library/typed_answer, build plan F2) it also carries ``answer``, the typed answer, and may be a
     refusal written without asking any model; off and watching return exactly what they always did."""
     from agent_friday.services.library import typed_answer
-    checking = typed_answer.mode() == "act"
+    m = typed_answer.mode()
+    checking = m == "act"
     if checking and evidence:
         why = typed_answer.refusal(question, evidence)
         if why:                                         # decided before any model is asked
@@ -59,7 +60,7 @@ def write(question: str, evidence: list[dict], *, model: str | None = None, stam
         return {"ok": False, "reason": "no local model is loaded to write it"}
     if not evidence:
         return {"ok": False, "reason": "nothing to answer from"}
-    if not checking:
+    if m == "shadow":                                   # off reads nothing at all
         _watch(question, evidence)
     if _reads_a_meeting(evidence):
         from agent_friday.services.local_only_guard import is_cloud_model_tag
