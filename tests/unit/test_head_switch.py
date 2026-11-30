@@ -50,7 +50,7 @@ def test_it_ships_watching_and_says_the_recommended_setting(env):
 
 def test_on_raises_the_heads_own_card_and_changes_nothing_yet(env):
     from agent_friday.services import decision_heads as dh, head_switch as hs
-    out = hs.set_mode("library_evidence", "on")
+    out = hs.set_mode("library_evidence", "on", actor="model")
     assert out["text"].startswith("SETTING_NEEDS_PRESS")
     rec = env[out["approval_id"]]
     change = {"mode": "act", "thresholds": dh.effective(HID)["thresholds"]}
@@ -61,31 +61,94 @@ def test_on_raises_the_heads_own_card_and_changes_nothing_yet(env):
 
 def test_a_spoken_yes_does_not_turn_it_on_and_a_press_does(env):
     from agent_friday.services import head_switch as hs
-    aid = hs.set_mode("library_evidence", "on")["approval_id"]
+    aid = hs.set_mode("library_evidence", "on", actor="model")["approval_id"]
     _decide(env, aid, "owner:voice")
     assert hs.current("library_evidence") == "shadow"
-    aid2 = hs.set_mode("library_evidence", "on")["approval_id"]
+    aid2 = hs.set_mode("library_evidence", "on", actor="model")["approval_id"]
     _decide(env, aid2, "owner:ui")
     assert hs.current("library_evidence") == "act"
 
 
 def test_a_pressed_card_applies_once(env):
     from agent_friday.services import decision_heads as dh, head_switch as hs
-    aid = hs.set_mode("library_evidence", "on")["approval_id"]
+    aid = hs.set_mode("library_evidence", "on", actor="model")["approval_id"]
     _decide(env, aid, "owner:ui")
-    hs.set_mode("library_evidence", "watching")
+    hs.set_mode("library_evidence", "watching", actor="owner:ui")
     hs._on_decision(dict(env[aid]))                            # the same card again
     assert hs.current("library_evidence") == "shadow"
     assert [r["card"] for r in dh.history(HID)].count(aid) == 1
 
 
-def test_back_to_watching_and_off_need_no_card(env):
+def test_the_owners_own_path_to_watching_and_off_needs_no_card(env):
     from agent_friday.services import head_switch as hs
-    _decide(env, hs.set_mode("library_evidence", "on")["approval_id"], "owner:ui")
+    _decide(env, hs.set_mode("library_evidence", "on", actor="model")["approval_id"], "owner:ui")
     n = len(env)
-    assert hs.set_mode("library_evidence", "watching")["ok"] and hs.current("library_evidence") == "shadow"
-    assert hs.set_mode("library_evidence", "off")["ok"] and hs.current("library_evidence") == "off"
+    assert hs.set_mode("library_evidence", "watching", actor="owner:ui")["ok"]
+    assert hs.current("library_evidence") == "shadow"
+    assert hs.set_mode("library_evidence", "off", actor="owner:ui")["ok"] and hs.current("library_evidence") == "off"
     assert len(env) == n
+
+
+@pytest.fixture
+def held(monkeypatch):
+    """setting_proposals.hold's real path, with the governance check answering 'ask the owner'."""
+    from agent_friday.governance import action_gate
+    seen = []
+
+    class Verdict:
+        action, reason, detail = "ask", "", {}
+
+    def authorize(name, detail, **kw):
+        seen.append((name, detail))
+        return Verdict()
+
+    monkeypatch.setattr(action_gate, "authorize_external", authorize)
+    return seen
+
+
+def test_a_model_cannot_turn_a_pressed_check_down_on_its_own_word(env, held):
+    """A poisoned passage asking the model to switch the check off gets a card for the owner's Yes, nothing more."""
+    from agent_friday.services import decision_heads as dh, head_switch as hs
+    _decide(env, hs.set_mode("library_evidence", "on", actor="model")["approval_id"], "owner:ui")
+    for word in ("off", "watching"):
+        out = hs._tool_laya_check({"action": "set", "check": "library_evidence", "mode": word})
+        assert out.startswith("SETTING_NEEDS_YES") and hs.current("library_evidence") == "act"
+    assert [d["tool"] for _n, d in held] == ["laya_check", "laya_check"]
+    assert all(r["actor"] != "owner" for r in dh.history(HID))
+
+
+def test_on_the_owners_yes_it_changes_and_says_who(env, held):
+    from agent_friday.services import decision_heads as dh, head_switch as hs, setting_proposals as sp
+    _decide(env, hs.set_mode("library_evidence", "on", actor="model")["approval_id"], "owner:ui")
+    tok = sp._APPROVED.set(True)                      # the setting card's Yes re-runs the tool like this
+    try:
+        out = hs._tool_laya_check({"action": "set", "check": "library_evidence", "mode": "off"})
+    finally:
+        sp._APPROVED.reset(tok)
+    assert out.startswith("Done.") and hs.current("library_evidence") == "off"
+    assert {r["actor"] for r in dh.history(HID) if r["action"] in ("undo", "write") and r["card"] == ""} \
+        == {"owner:setting_card"}
+    assert sp.last_change("settings.laya.check")["by"].startswith("Friday, by a proposal you accepted")
+
+
+def test_the_settings_undo_never_claims_to_turn_a_check_back_on(env, held):
+    from agent_friday.services import head_switch as hs, setting_proposals as sp
+    tok = sp._APPROVED.set(True)
+    try:
+        hs._tool_laya_check({"action": "set", "check": "library_evidence", "mode": "off"})
+    finally:
+        sp._APPROVED.reset(tok)
+    assert sp.changes("settings.laya.check")[0]["undoable"] is False
+    res = sp.undo(path="settings.laya.check")
+    assert res["ok"] is False and "press" in res["text"]
+    assert sp.tool({"op": "undo", "path": "settings.laya.check"}).startswith("SETTING_FAIL")
+    assert hs.current("library_evidence") == "off"
+
+
+def test_set_mode_never_assumes_the_owner():
+    import inspect
+    from agent_friday.services import head_switch as hs
+    assert inspect.signature(hs.set_mode).parameters["actor"].default is inspect.Parameter.empty
 
 
 def test_another_heads_card_is_not_ours(env):
@@ -126,8 +189,8 @@ def test_the_switch_is_internal_and_not_a_laya_module():
 
 def test_from_off_back_to_watching_is_a_press_too(env):
     from agent_friday.services import decision_heads as dh, head_switch as hs
-    assert hs.set_mode("library_evidence", "off")["ok"] and hs.current("library_evidence") == "off"
-    out = hs.set_mode("library_evidence", "watching")
+    assert hs.set_mode("library_evidence", "off", actor="owner:ui")["ok"] and hs.current("library_evidence") == "off"
+    out = hs.set_mode("library_evidence", "watching", actor="model")
     assert out["text"].startswith("SETTING_NEEDS_PRESS") and hs.current("library_evidence") == "off"
     assert env[out["approval_id"]]["payload"] == dh.card_payload(HID, undo=True)
     _decide(env, out["approval_id"], "owner:voice")
