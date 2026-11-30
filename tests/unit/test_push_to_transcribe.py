@@ -717,3 +717,34 @@ def test_an_application_not_on_the_denylist_still_records():
 def test_the_denylist_ships_empty():
     from agent_friday.core import DEFAULT_SETTINGS
     assert DEFAULT_SETTINGS["push_to_transcribe_denylist"] == []
+
+
+class SwitchingProbe(FakeProbe):
+    """Focus moves into a password field between the first look and the paste."""
+
+    def __init__(self):
+        super().__init__(password=False)
+        self.looks = 0
+
+    def focused_control(self):
+        self.looks += 1
+        return Control(identified=True, is_password=self.looks > 1)
+
+
+def test_focus_that_moves_into_a_password_field_before_the_paste_gets_nothing():
+    clip, sent = FakeClip("old"), []
+    ok, note = ptt.insert_text("hello", send_input=lambda: sent.append(1), clipboard=clip, probe=SwitchingProbe())
+    assert not ok and sent == [] and "password" in note
+    end = time.time() + 2
+    while time.time() < end and clip.value != "old":
+        time.sleep(0.02)
+    assert clip.value == "old", "the words do not stay on the clipboard"
+
+
+def test_the_settings_copy_promises_only_what_the_code_does():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    for page in ("index.html", "ui_parts/app.html"):
+        html = (root / page).read_text(encoding="utf-8")
+        assert "a password field that Windows can recognise as one" in html, page
+        assert "It never types into a password field, and" not in html, page
