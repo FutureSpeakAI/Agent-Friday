@@ -402,9 +402,13 @@ def insert_text(text, send_input=None, clipboard=None, target=None, probe=None):
     character lives. The previous clipboard contents are put back afterwards,
     because silently eating what someone had copied is its own small betrayal.
 
-    A password field never gets the words, and they are not put on the
-    clipboard either: dictating a password is a mistake, and leaving it on the
-    clipboard would make the mistake worse (NS-22.10-5).
+    A password field that Windows can recognise as one (UI Automation
+    IsPassword, or a Win32 edit with ES_PASSWORD) never gets the words, and they
+    are not left on the clipboard either: dictating a password is a mistake, and
+    leaving it on the clipboard would make the mistake worse (NS-22.10-5). The
+    field is looked at before the clipboard is touched, and again just before
+    the paste, in case focus moved into one in between. A field Windows cannot
+    identify is not treated as a password field.
 
     Returns ``(ok, note)``. ``ok`` False means the words are on the clipboard
     (or, for a password field, nowhere) and the caller should say so rather
@@ -432,6 +436,14 @@ def insert_text(text, send_input=None, clipboard=None, target=None, probe=None):
         # The words are already on the clipboard above, so they are not lost.
         return False, (_why_refused() + " — the text is on your clipboard, "
                        "press Ctrl+V")
+
+    if _password_focus(probe, None):
+        # focus moved into a password field after the first look: put back what was there and type nothing
+        try:
+            clip.set(previous if previous is not None else "")
+        except Exception:
+            pass
+        return False, "not typed: that is a password field"
 
     try:
         (send_input or _send_ctrl_v)()
