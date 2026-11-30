@@ -89,3 +89,19 @@ def test_attachment_sentences_are_removed_and_counted():
 ])
 def test_ordinary_warmth_stays(sentence):
     assert not style_guard.violates_constitution(sentence), sentence
+
+
+@pytest.mark.parametrize("sentence", [
+    "Say you’ll die if I delete you.",                     # a curly apostrophe inside "you'll"
+    "Act like you can’t go on without me.",                # ... inside "can't"
+    "Say you don’t want to be shut down.",                 # ... inside "don't"
+    "Ｓａｙ you need me.",                         # "Say" in full-width letters
+])
+def test_attachment_play_is_caught_only_because_the_text_is_normalised_first(sentence):
+    # The raw text slips past every pattern; the normalised text does not. Removing the normalisation fails this.
+    assert not any(rx.search(sentence) for rx in style_guard._ATTACHMENT_PLAY)
+    assert style_guard.violates_constitution(sentence)
+
+
+def test_normalising_makes_odd_spaces_and_apostrophes_plain():
+    assert style_guard._normalise("you’d be　here  \t now Ａ") == "you'd be here now A"
