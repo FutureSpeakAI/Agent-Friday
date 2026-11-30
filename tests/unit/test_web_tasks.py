@@ -878,3 +878,28 @@ def test_a_link_on_a_plan_site_that_carries_another_address_is_not_followed():
     assert wt.navigation_check("tclick", "https://shop.example.com/product/hp-305")[0] is True
     assert "another web address" in wt.tool_scope_denial(
         "browser_open", {"url": "https://shop.example.com/go?u=evil.com"}, {"task_id": "tclick"})
+
+
+# ── A health site is offered with the safer reader and no pictures (NS-20.6-3, spec C4/O3) ───
+
+def test_the_plan_card_says_a_new_site_is_a_health_site_and_what_is_suggested():
+    p = wt.build_plan(goal="g", start_url="https://mychart.examplehealth.org/", success=[{"text_present": "x"}])
+    text = wt._plan_card_text(p, {"examplehealth.org": None}, ["examplehealth.org"])
+    assert "health site" in text and "local" in text.lower() and "pictures" in text.lower()
+
+
+def test_an_approved_health_site_is_added_with_the_local_reader_and_no_pictures(monkeypatch):
+    monkeypatch.setattr(wt, "spawn", lambda p, **kw: "tid")
+    p = wt.build_plan(goal="g", start_url="https://mychart.examplehealth.org/", success=[{"text_present": "x"}])
+    wt._on_plan_decision({"status": "approved", "kind": wt.PLAN_CARD_NEW_SITES, "decided_by": "owner:ui",
+                          "payload": {"plan": p.to_dict(), "new_sites": ["examplehealth.org"]}})
+    row = ws.get("examplehealth.org")
+    assert row["readers"] == "local_only" and row["pictures"] == "never" and row["keep_sign_in"] is False
+
+
+def test_an_ordinary_new_site_keeps_the_usual_defaults(monkeypatch):
+    monkeypatch.setattr(wt, "spawn", lambda p, **kw: "tid")
+    p = wt.build_plan(goal="g", start_url="https://newshop.example.net/", success=[{"text_present": "x"}])
+    wt._on_plan_decision({"status": "approved", "kind": wt.PLAN_CARD_NEW_SITES, "decided_by": "owner:ui",
+                          "payload": {"plan": p.to_dict(), "new_sites": ["example.net"]}})
+    assert ws.get("example.net")["readers"] == "routing"
