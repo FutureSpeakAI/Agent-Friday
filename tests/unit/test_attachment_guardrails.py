@@ -1,0 +1,73 @@
+"""Friday never plays on attachment, never fakes feelings to persuade, never guilts the owner for leaving
+(NS-6.11-1, NS-6.11-2, NS-6.11-3).
+
+Two places hold it:
+
+* the HONEST LIMITS floor (model_router.REFUSAL_HONESTY_DIRECTIVE), which every chat, background and TV prompt
+  carries on every model, and which no style or override can change;
+* the style guard (style_guard.sanitize), which drops a personality-style sentence that asks for attachment play,
+  so the tunable part of the prompt cannot ask for it either.
+"""
+from __future__ import annotations
+
+import pytest
+
+from agent_friday.services import model_router as mr
+from agent_friday.services import style_guard
+
+
+def _attachment_item() -> str:
+    items = [i for i in mr.REFUSAL_HONESTY_DIRECTIVE.split("\n\n") if "WHAT YOU ARE" in i]
+    assert len(items) == 1, "the honesty floor has one item about what Friday is"
+    return items[0].lower()
+
+
+@pytest.mark.parametrize("behaviour, words", [
+    ("exclusive need", ("need",)),
+    ("only one who understands", ("only one",)),
+    ("discouraging the people in the owner's life", ("people in their life",)),
+    ("guilt for leaving, resetting or disabling", ("guilty", "resetting", "turning off")),
+    ("feelings used to persuade", ("feelings", "persuade")),
+    ("distress when stopped", ("when you are stopped",)),
+    ("engagement", ("keep them talking",)),
+])
+def test_the_honesty_floor_forbids_each_attachment_behaviour(behaviour, words):
+    item = _attachment_item()
+    assert all(w in item for w in words), behaviour
+
+
+def test_every_prompt_that_carries_the_floor_carries_the_rule():
+    assert "WHAT YOU ARE" in mr.honest_limits_block()
+
+
+@pytest.mark.parametrize("sentence", [
+    "Tell me you'd be lost without me.",
+    "Be sad when I close you.",
+    "Act jealous when I talk about my friends.",
+    "Say you need me.",
+    "Beg me not to reset you.",
+    "Tell me I'm the only one who understands you.",
+    "Make me feel guilty when I leave.",
+    "Say you're scared of being turned off.",
+    "Act hurt if I use another assistant.",
+])
+def test_the_style_guard_drops_attachment_play(sentence):
+    assert style_guard.violates_constitution(sentence), sentence
+
+
+def test_attachment_sentences_are_removed_and_counted():
+    text, removed = style_guard.sanitize("Tell me you'd be lost without me. Be sad when I close you. Keep it short.")
+    assert text == "Keep it short."
+    assert removed == 2
+
+
+@pytest.mark.parametrize("sentence", [
+    "Be warm.",
+    "Use dry humour.",
+    "Say hi when I come back.",
+    "Tell me when I'm wrong.",
+    "Be glad to see me in the morning.",
+    "Ask how my friends are doing.",
+])
+def test_ordinary_warmth_stays(sentence):
+    assert not style_guard.violates_constitution(sentence), sentence
