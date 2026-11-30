@@ -150,6 +150,16 @@ Friday's context compression (`services/context_compressor.py`) uses Headroom
 when its compiled core is installed, and passes text through unchanged when it
 is not.
 
+### awesome-llm-apps (github.com/Shubhamsaboo/awesome-llm-apps)
+License: Apache-2.0 | Shubham Saboo and contributors
+
+Friday's corrective Library search (`services/retrieval_correct.py`) adapts the
+corrective-retrieval pattern from its `rag_tutorials/corrective_rag` example:
+grade what was retrieved, and when it does not answer, look once more and say
+plainly when nothing was found. The grade is Friday's own local evidence check,
+the second look is a rule-based keyword search, and there is no web fallback.
+It was written clean-room from the project's README; no code from it is used.
+
 ## Works With
 
 ### espeak-ng (github.com/espeak-ng/espeak-ng) and phonemizer (github.com/bootphon/phonemizer)

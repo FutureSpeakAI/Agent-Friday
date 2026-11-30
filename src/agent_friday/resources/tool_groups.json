@@ -62,6 +62,9 @@
    "voice",
    "privacy"
   ],
+  "laya_check": [
+   "settings"
+  ],
   "ask_local_for_context": [
    "privacy"
   ],

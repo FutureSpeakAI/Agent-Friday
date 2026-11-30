@@ -32,6 +32,9 @@ HANDLER = "setting_change"
 SETTINGS_TOOLS = frozenset({
     "switch_model", "set_workspace_layout", "show_my_day", "big_mode", "hologram_window",
     "call_mode", "live_laya", "podcast_format", "podcast_length", "set_setting", "tv_memory",
+    # Factuality checks (services/head_switch): never holds a setting card; turning a check ON raises its own
+    # laya_threshold card, which only a press on screen approves.
+    "laya_check",
 })
 APPROVAL_KIND = "governed_action"
 UNDO_DAYS = 30
@@ -373,7 +376,8 @@ PATHS = ("settings.models.chat_model", "settings.display.workspace_layout.<works
          "settings.accessibility.big_mode", "settings.hologram.window.<dial>", "settings.calls.stand_back",
          "settings.podcasts.format.<show>", "settings.podcasts.length.<show>",
          "settings.podcasts.hosts.<a|b>", "settings.laya.live_reflex", "settings.display.dock.<workspace> (show / hide; op=list lists them)",
-         "settings.tv.memory_access (all, shareable or none)")
+         "settings.tv.memory_access (all, shareable or none)",
+         "settings.laya.check.<check> (on, watching or off; no value says the setting and the recommended one)")
 _LAYOUT_VALUES = ("normal", "fullscreen_chat")
 
 
@@ -412,6 +416,11 @@ def _route(path: str, value: str):
         return "live_laya", {"action": "reflex", "mode": v.lower()}
     if p == "settings.tv.memory_access":
         return "tv_memory", {"mode": v}
+    if p.startswith("settings.laya.check"):
+        check = p.split(".", 3)[3] if p.count(".") >= 3 else ""
+        if not v:
+            return "laya_check", {"action": "status", "check": check}
+        return "laya_check", {"action": "set", "check": check, "mode": v.lower()}
     if p.startswith("settings.podcasts.hosts"):
         host = p.split(".", 3)[3] if p.count(".") >= 3 else ""
         host = {"main": "a", "her": "a", "co_host": "b", "cohost": "b"}.get(host, host)

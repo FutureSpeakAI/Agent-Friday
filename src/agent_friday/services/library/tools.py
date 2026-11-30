@@ -246,10 +246,19 @@ def search_library(inp: dict) -> str:
         cap = max(1, min(int(inp.get("max_passages") or 12), 12))
     except (TypeError, ValueError):
         cap = 12
-    res = search.run(question, principal=principal, scope=(str(inp.get("scope") or "").strip() or None),
-                     max_passages=cap, floor_tier=bool(s.get("library_floor_tier", False)))
+    scope = str(inp.get("scope") or "").strip() or None
+    floor = bool(s.get("library_floor_tier", False))
+    res = search.run(question, principal=principal, scope=scope, max_passages=cap, floor_tier=floor)
     if res.get("error"):
         return res["error"]
+    # Corrective search (services/retrieval_correct, build plan F1): off and shadow hand back `res` itself;
+    # act may ADD passages from one rule-rewritten second search, never remove any.
+    from agent_friday.services import retrieval_correct
+    res = retrieval_correct.correct(
+        question, res, lambda q2: search.run(q2, principal=principal, scope=scope, max_passages=cap, floor_tier=floor))
+    correction = res.get("correction")
+    if correction and correction.get("rewrote"):
+        search.remember(principal, res["evidence"])      # "next passage" walks what this answer was given
     ev = res["evidence"]
     cloud_note = None
     ev, meetings_note = _without_meetings(ev, principal)
@@ -274,7 +283,10 @@ def search_library(inp: dict) -> str:
         docs = res["searched"].get("documents", 0)
         meta["note"] = NOT_FOUND_NOTE % docs if docs else EMPTY_NOTE
         return json.dumps(meta)
-    weak = all(e["sure"] == "a guess" for e in ev)
+    if correction:
+        meta["correction"] = {"searched_again_for": correction.get("searched_again_for"),
+                              "added": correction.get("added", 0), "still_weak": bool(correction.get("still_weak"))}
+    weak = all(e["sure"] == "a guess" for e in ev) or bool(correction and correction.get("still_weak"))
     if weak:
         meta["found"] = False
         meta["note"] = NOT_FOUND_NOTE % res["searched"].get("documents", 0)

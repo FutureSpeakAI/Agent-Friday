@@ -278,7 +278,9 @@ def shadow_memory(question: str, snippets: Sequence[str], *, surface: str = "cha
         return False
     import hashlib
     tid = _turn_id() or "t%d" % int(time.time() // 60)      # no turn id: the same question within a minute
-    if not _first_time((tid, hashlib.sha256(q.encode("utf-8", "replace")).hexdigest()[:16])):
+    # Keyed by surface too: the Library's passages (services/retrieval_correct) are a different reading from
+    # the memory block's for the same question in the same turn.
+    if not _first_time((tid, surface, hashlib.sha256(q.encode("utf-8", "replace")).hexdigest()[:16])):
         return False
     gen = _generation()
 
