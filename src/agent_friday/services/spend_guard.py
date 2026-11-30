@@ -166,7 +166,10 @@ def family_spend_today(family: str, by_provider: Optional[Dict[str, float]] = No
 
 def provider_tripped(provider: str) -> Optional[Dict[str, Any]]:
     """{period, spend, limit, family, label} when the provider's own daily cap is spent, else None. A provider
-    with no cap of its own (the default) is never stopped here; the global caps above still hold.
+    with no cap of its own (the default) is never stopped here; the global caps above still hold. "Today" is since
+    local midnight, as for the global daily cap, so a provider stopped yesterday runs again today
+    (test_a_provider_cap_counts_only_today). Like the global caps it is checked before a call: a call that is
+    allowed, or already in flight, can end the day a little over the cap; the next call is refused.
     tests/unit/test_spend_guard.py: test_a_provider_over_its_own_cap_is_refused_while_others_run."""
     from agent_friday.services import seat_policy
     from agent_friday.services import spending_caps as _sc

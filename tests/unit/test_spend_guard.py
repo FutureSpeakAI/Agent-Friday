@@ -316,3 +316,37 @@ def test_status_lists_each_provider_cap_with_todays_spend(monkeypatch):
     rows = {r["family"]: r for r in sg.status()["provider_caps"]}
     assert rows["google"]["spent_today"] == pytest.approx(0.40) and rows["google"]["tripped"] is False
     assert rows["kie"]["tripped"] is True and rows["kie"]["label"] == "Kie"
+
+
+def test_a_provider_cap_counts_only_today(monkeypatch):
+    """Today is since local midnight: yesterday's spend never counts, so a provider stopped yesterday runs today."""
+    import time as _time
+    _provider_caps(monkeypatch, {"kie": 1.00})
+    _spend_with("kie", 2.00)
+    cm.flush()
+    conn = cm._conn()
+    with cm._CONN_LOCK:
+        conn.execute("UPDATE cost_calls SET ts = ? WHERE provider = 'kie'", (_time.time() - 86400 * 1.5,))
+        conn.commit()
+    _spend_with("kie", 0.20)
+    assert sg.family_spend_today("kie") == pytest.approx(0.20)
+    sg.check("kie", what="image generation")                    # over yesterday, under today: it runs
+    _spend_with("kie", 0.90)
+    with pytest.raises(sg.SpendCapReached):
+        sg.check("kie", what="image generation")
+
+
+def test_higgsfield_is_refused_only_while_its_spend_is_unmetered():
+    """A provider whose spend never reaches the cost meter cannot be capped: its spend always reads $0. Higgsfield
+    is refused for that reason, and this fails the day its generations are metered, so the refusal comes off then."""
+    from pathlib import Path
+    from agent_friday.services import spending_caps as sc
+    src = (Path(sc.__file__).parent / "higgsfield_generate.py").read_text(encoding="utf-8")
+    metered = "cost_meter" in src or "_cm.record" in src
+    assert ("higgsfield" in sc.NOT_CAPPABLE) is (not metered)
+
+
+def test_spelling_with_spaces_or_underscores_finds_the_family():
+    from agent_friday.services import spending_caps as sc
+    assert sc.provider_family("google_gemini") == "google" and sc.provider_family("Google Gemini") == "google"
+    assert sc.provider_family("kie_ai") == "kie"

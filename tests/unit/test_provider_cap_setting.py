@@ -85,10 +85,18 @@ def test_a_local_provider_or_no_one_provider_is_refused(world, name):
     assert _card() is None and _caps() == {}
 
 
-@pytest.mark.parametrize("value", ["lots", "-2", "1e9", "nan"])
+@pytest.mark.parametrize("name,why", [("elevenlabs", "spending check"), ("brave", "spending check"),
+                                      ("inworld", "spending check"), ("higgsfield", "not recorded")])
+def test_a_provider_a_cap_could_not_stop_is_refused_with_the_reason(world, name, why):
+    out = _set("settings.spending.provider_cap." + name, "1")
+    assert out.startswith("SETTING_FAIL") and "could not stop anything" in out and why in out, out
+    assert _card() is None and _caps() == {}
+
+
+@pytest.mark.parametrize("value", ["lots", "-2", "1e9", "nan", "0", "$0"])
 def test_a_figure_that_is_no_amount_is_refused(world, value):
     out = _set("settings.spending.provider_cap.google", value)
-    assert out.startswith("SETTING_FAIL") and "an amount a day" in out, out
+    assert out.startswith("SETTING_FAIL") and "an amount a day" in out and "say off" in out, out
     assert _card() is None
 
 

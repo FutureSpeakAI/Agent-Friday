@@ -584,7 +584,7 @@ BY_ASKING = "you, by asking"
 
 
 PROVIDER_CAP_PATH = "settings.spending.provider_cap"
-_OFF_WORDS = ("off", "none", "no", "remove", "no cap", "0")
+_OFF_WORDS = ("off", "none", "no", "remove", "no cap")
 
 
 def _cap_amount(value: str):
@@ -612,7 +612,7 @@ def _provider_cap(inp: dict, path: str, value: str) -> str:
     from agent_friday.services import spend_guard as sg
     from agent_friday.services import spending_caps as sc
     word = path[len(PROVIDER_CAP_PATH) + 1:] if path.startswith(PROVIDER_CAP_PATH + ".") else ""
-    names = ", ".join(sorted(sc.family_label(f) for f in sc.PROVIDER_FAMILIES if f not in sc.UNCHECKED_FAMILIES))
+    names = ", ".join(sorted(sc.family_label(f) for f in sc.PROVIDER_FAMILIES if f not in sc.NOT_CAPPABLE))
     if not word:
         return ("SETTING_FAIL: say which provider, e.g. %s.google with an amount a day or off. Providers that can "
                 "have a cap of their own: %s." % (PROVIDER_CAP_PATH, names))
@@ -624,9 +624,9 @@ def _provider_cap(inp: dict, path: str, value: str) -> str:
     if family is None or family not in sc.PROVIDER_FAMILIES:
         return "SETTING_FAIL: no one provider is called %r. Providers that can have a cap of their own: %s." % (word, names)
     label = sc.family_label(family)
-    if family in sc.UNCHECKED_FAMILIES:
-        return ("SETTING_FAIL: a cap on %s could not stop anything yet: its calls do not pass the spending check. "
-                "Your daily cap does not cover it either." % label)
+    if family in sc.NOT_CAPPABLE:
+        return ("SETTING_FAIL: a cap on %s could not stop anything yet: %s. Your daily cap does not cover it either."
+                % (label, sc.NOT_CAPPABLE[family]))
     from agent_friday.core import _load_settings, _save_settings
     s = _load_settings() or {}
     now = sc.provider_daily_caps(s).get(family)
@@ -636,7 +636,8 @@ def _provider_cap(inp: dict, path: str, value: str) -> str:
             label, sc.provider_cap_words(now), spent, sc.plain_words(s), sc.PROVIDER_CAP_RECOMMENDATION))
     want = _cap_amount(value)
     if want == "":
-        return "SETTING_FAIL: a provider's cap is an amount a day in dollars, like 1.50, or off."
+        return ("SETTING_FAIL: a provider's cap is an amount a day in dollars, like 1.50, or off (say off to take "
+                "it off; a cap of $0 is not a cap).")
     old, new = sc.provider_cap_words(now), sc.provider_cap_words(want)
     held = hold("provider_cap", {"path": "%s.%s" % (PROVIDER_CAP_PATH, family), "value": "off" if want is None else str(want)},
                 old=old, new=new, label="%s's own daily spending cap" % label, run_as="set_setting",

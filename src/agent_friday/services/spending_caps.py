@@ -346,16 +346,24 @@ PROVIDER_FAMILIES: Dict[str, tuple] = {
     "brave": ("Brave Search", ("brave",)),
     "inworld": ("Inworld", ("inworld",)),
 }
-#: Families whose calls never pass the spending check (services/spend_guard.check), so a cap on them could not
-#: stop anything: the cap row refuses them and says so rather than offer a cap that does nothing.
-UNCHECKED_FAMILIES = frozenset({"elevenlabs", "brave", "inworld"})
+#: Families a cap of their own could not stop, with why: their calls never pass the spending check
+#: (services/spend_guard.check), or their spend never reaches the cost meter, so today's spend always reads $0.
+#: The cap row refuses them and says why rather than offer a cap that does nothing
+#: (tests/unit/test_provider_cap_setting.py: test_a_provider_a_cap_could_not_stop_is_refused_with_the_reason).
+NOT_CAPPABLE: Dict[str, str] = {
+    "elevenlabs": "its calls do not pass the spending check",
+    "brave": "its calls do not pass the spending check",
+    "inworld": "its calls do not pass the spending check",
+    "higgsfield": "what it spends is not recorded by the cost meter yet, so its spend always reads $0",
+}
 #: Names that stand for no one provider: creative work is checked against its backend when that is chosen.
 NO_ONE_PROVIDER = frozenset({"creative-cloud"})
 PROVIDER_CAP_MAX_USD = 10_000.0
 #: The labelled recommendation, read out by the row; it is advice, never a value written for the owner.
 PROVIDER_CAP_RECOMMENDATION = (
     "Recommended: no cap of its own for most providers; your daily cap already covers every one of them. "
-    "Set one where a single provider's bill can run ahead of the rest, such as video or image generation.")
+    "Set one where a single provider's bill can run ahead of the rest, such as Google (Gemini, Veo) or Kie for "
+    "images and video.")
 
 _FAMILY_OF = {alias: fam for fam, (_label, aliases) in PROVIDER_FAMILIES.items() for alias in aliases}
 _FAMILY_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
@@ -364,7 +372,7 @@ _FAMILY_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
 def provider_family(name) -> Optional[str]:
     """The family a provider name belongs to (gemini, google-gemini and Google are "google"); a name not in the
     table is its own family; None for no name, or for a name that is no one provider (NO_ONE_PROVIDER)."""
-    n = str(name or "").strip().lower()
+    n = "-".join(str(name or "").strip().lower().replace("_", " ").split())
     if not n or n in NO_ONE_PROVIDER or not _FAMILY_NAME.match(n):
         return None
     return _FAMILY_OF.get(n, n)
