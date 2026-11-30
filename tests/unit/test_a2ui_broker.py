@@ -71,7 +71,7 @@ def test_sections_and_recent_come_from_the_content_adapter_keyed_by_path(pages):
     kn = got["data"]["knowledge"]
     assert kn["sections"] == [{"name": "entities", "count": 2}, {"name": "projects", "count": 1}]
     assert [r["title"] for r in kn["recent"]] == ["sample one", "garden", "sample two"]
-    assert kn["recent"][0] == {"title": "sample one", "section": "entities", "when": "2026-11-21T10:00:00Z"}
+    assert kn["recent"][0] == {"title": "sample one", "section": "entities", "when": broker.when_words("2026-11-21T10:00:00Z")}
     assert got["dropped"] == 2, "the odd row is dropped from both queries, and the notes section with it"
     assert got["ttl_s"] == broker.TTL_S and got["as_of"].endswith("Z")
 

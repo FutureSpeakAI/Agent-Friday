@@ -32,6 +32,8 @@ _TAG = re.compile(r"<[^>]+>")
 _EMPHASIS = re.compile(r"(\*\*|__|~~|`)")
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _PAGE_FILE = re.compile(r"\.(?:md|txt)$", re.I)
+#: A link label that is only an opaque id ("Gmail 18c2f3a4b5c6d7e8", a bare hash): not words anyone can read.
+_OPAQUE_LABEL = re.compile(r"^(?:[A-Za-z]+\s+)?[0-9a-fA-F]{12,}$")
 
 
 @dataclass
@@ -93,14 +95,23 @@ def parse(markdown: str, folder: str = "") -> Parsed:
     return out
 
 
+def _source_title(label: str, host: str) -> str:
+    """A source's title in words: its link label, or, when that is only an opaque id, what it is ("Email" for a Gmail
+    message, else "Link")."""
+    if not _OPAQUE_LABEL.match(label.strip()):
+        return label
+    return "Email" if host == "mail.google.com" else "Link"
+
+
 def _flat(raw: str, out: Parsed, folder: str) -> str:
     """One line of inline markdown as plain text; its links go to `out` (sources) and are returned for blocks."""
     def take(m):
         label, target = m.group(1), m.group(2)
         if _SCHEME.match(target):
             host = (urlsplit(target).hostname or "") if not target.lower().startswith("mailto:") else ""
-            if host and not any(s["host"] == host and s["title"] == _clean(label)[:200] for s in out.sources):
-                out.sources.append({"id": "src_%d" % (len(out.sources) + 1), "title": _clean(label)[:200], "host": host})
+            title = _source_title(_clean(label)[:200], host)
+            if host and not any(s["host"] == host and s["title"] == title for s in out.sources):
+                out.sources.append({"id": "src_%d" % (len(out.sources) + 1), "title": title, "host": host})
         return label
     return " ".join(_clean(_LINK.sub(take, _IMAGE.sub("", raw))).split())[:TEXT_MAX]
 

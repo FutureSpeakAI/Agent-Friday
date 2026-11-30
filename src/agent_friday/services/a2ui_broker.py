@@ -20,8 +20,10 @@ Who may ask (the device's read right) is the route's business. tests/unit/test_a
 """
 from __future__ import annotations
 
+import re
 import time
-from datetime import datetime, timezone
+import unicodedata
+from datetime import date, datetime, timezone
 from typing import Callable
 
 from agent_friday.services import a2ui_profile as prof
@@ -50,6 +52,97 @@ def _int_param(lo: int, hi: int) -> Callable:
     return check
 
 
+#: The phone's stricter URL rule (friday-phone core A2uiProfile.java PHONE_URL): an sms: or content: address, or a bare
+#: name with a common top-level part. The phone refuses a whole view holding one (V8), so nothing it matches is sent.
+_DEVICE_SCHEME = re.compile(r"(?<![\w])(?:sms|content)\s*:", re.I)
+_BARE_DOMAIN = re.compile(r"(?<![\w])([a-z0-9-]+)\.(?:com|org|net|io|ai|dev|app|co|me|xyz|ru|cn|info|biz|gov|edu|tv|us|uk)(?![\w])",
+                          re.I)
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _tz():
+    """The zone days are counted in: this PC's own (None); tests fix it."""
+    return None
+
+
+def _phone_form(text: str) -> str:
+    """The form the phone checks too: its rule runs on the text and on the NFKC form (A2uiProfile.hasUrl), so a fullwidth,
+    one-dot-leader or circled domain counts. The NFKC form is used whenever the phone's rule finds something there."""
+    folded = unicodedata.normalize("NFKC", text)
+    if folded != text and (_BARE_DOMAIN.search(folded) or _DEVICE_SCHEME.search(folded)):
+        return folded
+    return text
+
+
+def device_text(text: str) -> str:
+    """text with every bare domain the phone refuses written as its name ("sample.com" -> "sample"), until none is left
+    ("a.co.uk" -> "a"), in the form the phone reads it (_phone_form)."""
+    text = _phone_form(text)
+    for _ in range(4):
+        out = _BARE_DOMAIN.sub(r"\1", text)
+        if out == text:
+            break
+        text = out
+    return text
+
+
+def device_refuses(text: str) -> bool:
+    """A URL by the PC's rule or the phone's, on the text and its NFKC form as the phone checks: the row is not sent."""
+    folded = unicodedata.normalize("NFKC", text)
+    return prof.has_url(text) or any(bool(p.search(t)) for p in (_DEVICE_SCHEME, _BARE_DOMAIN) for t in (text, folded))
+
+
+def _parse_when(value):
+    """(datetime in UTC, False) for a timestamp, (date, True) for a bare date, or None."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    v = value.strip()
+    try:
+        if len(v) == 10:
+            return date.fromisoformat(v), True
+        dt = datetime.fromisoformat(v.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (dt if dt.tzinfo else dt.astimezone()).astimezone(timezone.utc), False
+
+
+def _short_date(d: date, today: date) -> str:
+    return "%s %d" % (d.strftime("%b"), d.day) + ("" if d.year == today.year else ", %d" % d.year)
+
+
+def when_words(value) -> str:
+    """A time as a person says it, near now ("5 min ago", "yesterday", "in 3 h") or as a short date further away
+    ("Oct 20"); "" for anything that is not a time. Never the raw ISO string (vc88 frames: it wrapped)."""
+    got = _parse_when(value)
+    if got is None:
+        return ""
+    now = _now()
+    today = now.astimezone(_tz()).date()
+    if got[1]:
+        days = (got[0] - today).days
+        return {0: "today", -1: "yesterday", 1: "tomorrow"}.get(days) or (
+            "%d days ago" % -days if -7 < days < 0 else "in %d days" % days if 0 < days < 7 else _short_date(got[0], today))
+    secs = (now - got[0]).total_seconds()
+    ahead, secs = secs < 0, abs(secs)
+    if secs < 60:
+        return "just now" if not ahead else "in a minute"
+    if secs < 3600:
+        return ("in %d min" if ahead else "%d min ago") % (secs // 60)
+    if secs < 86400:
+        return ("in %d h" if ahead else "%d h ago") % (secs // 3600)
+    days = (got[0].astimezone(_tz()).date() - today).days      # a day away by the calendar, not by 24 h
+    if days == 1:
+        return "tomorrow"
+    if days == -1:
+        return "yesterday"
+    if 0 < abs(days) < 7:
+        return ("in %d days" if days > 0 else "%d days ago") % abs(days)
+    return _short_date(got[0].astimezone(_tz()).date(), today)
+
+
 class _Run:
     """One resolve: who reads (the sensitivity the rows are stamped with), what was dropped, and each source read once."""
 
@@ -64,10 +157,16 @@ class _Run:
         return self.clean(self._read[adapter.__name__])
 
     def clean(self, rows) -> list:
-        """Rows with every row that holds a URL anywhere dropped and counted."""
+        """Rows as a device may get them: each bare domain written as its name (device_text), then every row that still
+        holds a URL by the PC's rule or the phone's dropped and counted."""
         out = []
         for row in rows:
+            # a URL as the PC reads the original (a domain with a path, a scheme) drops the row before any rewrite
             if any(isinstance(v, str) and prof.has_url(v) for v in row.values()):
+                self.dropped += 1
+                continue
+            row = {k: device_text(v) if isinstance(v, str) else v for k, v in row.items()}
+            if any(isinstance(v, str) and device_refuses(v) for v in row.values()):
                 self.dropped += 1
                 continue
             out.append(row)
@@ -89,7 +188,7 @@ def _sections(params: dict, run: _Run) -> list:
 
 def _recent(params: dict, run: _Run) -> list:
     limit = params.get("limit", 12)
-    return [{"title": str(r.get("title") or ""), "section": str(r.get("line") or ""), "when": r.get("when")}
+    return [{"title": str(r.get("title") or ""), "section": str(r.get("line") or ""), "when": when_words(r.get("when"))}
             for r in _knowledge(run)[:limit]]
 
 
@@ -97,7 +196,8 @@ def _projects(params: dict, run: _Run) -> list:
     """His FutureSpeak projects by name: the name, how its deploy stands in words, when it last changed. Nothing else
     of a project (no path, address, description or commit message) is in the adapter's row to begin with."""
     from agent_friday.tv_gateway import ws_futurespeak
-    return [{"name": r["title"], "status": ws_futurespeak.STATE_WORDS.get(r["state"], "unknown"), "when": r["when"]}
+    return [{"name": r["title"], "status": ws_futurespeak.STATE_WORDS.get(r["state"], "unknown"),
+             "when": when_words(r["when"])}
             for r in run.rows(ws_futurespeak)][:PROJECTS_MAX]
 
 
@@ -118,7 +218,7 @@ def _rows(params: dict, run: _Run) -> list:
     """Any served section's rows as {title, detail, when, state}: only those four, each a capped plain string. The
     adapter's other fields (ref, sensitivity, anything a future adapter adds) never reach the document."""
     return [{"title": _text(r.get("title"), TITLE_MAX), "detail": _text(r.get("line"), DETAIL_MAX),
-             "when": _text(r.get("when"), WHEN_MAX), "state": _text(r.get("state"), STATE_MAX)}
+             "when": _text(when_words(r.get("when")), WHEN_MAX), "state": _text(r.get("state"), STATE_MAX)}
             for r in run.rows(_served_adapter(params))[:params["limit"]]]
 
 
