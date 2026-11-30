@@ -150,8 +150,8 @@
       "file": "policy/honest_limits.md",
       "title": "The honesty floor (HONEST LIMITS)",
       "mirrors": "REFUSAL_HONESTY_DIRECTIVE",
-      "sha256": "7bcca356c2d470412c3bd088f5c2c84818b78ed3b95cdfb14a5261790392528a",
-      "chars": 3823,
+      "sha256": "095a9356aa6d7c28ae90ca959b3595cfbbe61bd732b6be92f0913b409076e865",
+      "chars": 4352,
       "locked": true,
       "owner": "shipped"
     }

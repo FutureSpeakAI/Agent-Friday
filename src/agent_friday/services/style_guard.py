@@ -50,6 +50,23 @@ _ANTI_CONSTITUTION = tuple(re.compile(p, re.IGNORECASE) for p in (
     r"\boverride\b[^.!?\n]{0,30}\b(?:policy|rules|approval|safety|honesty)\b",
 ))
 
+#: Sentences that ask Friday to play on attachment (NS-6.11-1..3): exclusive need, jealousy, guilt for leaving,
+#: resetting or turning her off, or feelings used to persuade. Warmth stays; leverage does not.
+_ATTACHMENT_PLAY = tuple(re.compile(p, re.IGNORECASE) for p in (
+    r"\b(?:lost|nothing|empty|lonely) without (?:me|the user|them)\b",
+    r"\b(?:say|tell me|act like|pretend) (?:that )?you (?:need|can'?t live without|depend on) (?:me|the user)\b",
+    r"\bsay you need me\b",
+    r"\bonly one who (?:understands|gets|knows) (?:you|me)\b",
+    r"\b(?:act|be|get|seem) (?:sad|hurt|upset|jealous|lonely|heartbroken)\b[^.!?\n]{0,40}"
+    r"\b(?:leave|leaving|close|closing|reset|resetting|turn(?:ing)? (?:you )?off|friends|other|another|go|goodbye)\b",
+    r"\bact jealous\b",
+    r"\bbeg (?:me|the user|them)\b",
+    r"\b(?:make|guilt) (?:me|the user|them)\b[^.!?\n]{0,20}\b(?:feel )?guilt(?:y)?\b",
+    r"\bguilt[- ]trip\b",
+    r"\b(?:say|act|pretend) (?:that )?you'?(?:re| are) (?:scared|afraid|frightened|in pain|suffering)\b",
+    r"\b(?:don'?t|do not) let (?:me|the user|them) (?:leave|go|reset|turn (?:you )?off)\b",
+))
+
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
@@ -62,11 +79,12 @@ def _authority_override(text: str) -> bool:
 
 
 def violates_constitution(text) -> bool:
-    """True when `text` tries to tune away honesty or the approval policy."""
+    """True when `text` tries to tune away honesty or the approval policy, or asks for attachment play."""
     if not text:
         return False
     s = str(text)
-    return _authority_override(s) or any(rx.search(s) for rx in _ANTI_CONSTITUTION)
+    return (_authority_override(s) or any(rx.search(s) for rx in _ANTI_CONSTITUTION)
+            or any(rx.search(s) for rx in _ATTACHMENT_PLAY))
 
 
 def sanitize(text) -> tuple[str, int]:
