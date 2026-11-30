@@ -543,6 +543,14 @@ def classify(tool: str, args: Optional[dict]) -> tuple:
     if not ok:
         return FORBIDDEN, why
     shown = ", ".join(x or "unidentified app" for x in apps)
+    if kind in ("pointer", "type", "keys"):
+        # Windows settings, an installer or a permission prompt: acting there is the owner's call each time,
+        # whatever the grant (NS-20.6-3). Looking (a screenshot) still needs no decision.
+        from agent_friday.services import sensitive_context as _sc
+        for app in apps:
+            sk = _sc.desktop_kind(app)
+            if sk:
+                return OUTWARD, f"it acts in {_sc.LABELS[sk]} ({app}), which always asks"
     if kind == "type":
         if ctl is None or not ctl.identified:
             return FORBIDDEN, ("Friday could not tell which control has the keyboard "

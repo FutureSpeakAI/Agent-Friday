@@ -1401,6 +1401,11 @@ def _plan_card_text(plan: WebTaskPlan, levels: Dict[str, Optional[str]], new_sit
     if new_sites:
         lines.append("")
         lines.append("Approving on screen adds " + ", ".join(new_sites) + " to your sites.")
+        from agent_friday.services import sensitive_context as _sc
+        for s in new_sites:
+            if _sc.web_kind(s) == _sc.HEALTH:
+                lines.append(f"{s} looks like a health site, so it is added with the local reader and no "
+                             "pictures, and no kept sign-in. You can change that under Settings.")
     return "\n".join(lines)
 
 
@@ -1503,8 +1508,11 @@ def _on_plan_decision(record: Dict[str, Any]) -> None:
             _log.warning("website plan approved without an on-screen press; no site was added")
             return
         if web_sites.level_for(site) is None:
+            from agent_friday.services import sensitive_context as _sc
+            safer = _sc.suggested_site_settings(_sc.web_kind(site))
             web_sites.set_site(site, "may_act" if plan.wants_to_act else "may_read",
-                               made_by="owner:ui", note="added from a website task's plan card")
+                               made_by="owner:ui", note="added from a website task's plan card"
+                               + (" (health site: local reader, no pictures)" if safer else ""), **safer)
     spawn(plan, approved_by=decided_by or "owner", read_only=not plan.wants_to_act)
 
 
