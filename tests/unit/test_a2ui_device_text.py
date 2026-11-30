@@ -91,6 +91,12 @@ def test_compatibility_forms_the_phone_reads_as_a_url_never_reach_it(monkeypatch
     assert "kite" in [r["title"] for r in got["data"]["code"]["repos"]], "the clean row is still sent"
 
 
+def test_the_last_gate_refuses_every_form_the_phone_refuses():
+    # the gate holds on its own, whatever the rewrite before it does
+    assert all(broker.device_refuses(t) for t in COMPAT)
+    assert not broker.device_refuses("plain words and a version 1.2")
+
+
 def test_a_fullwidth_domain_is_written_as_its_name_not_dropped(monkeypatch):
     monkeypatch.setattr(ws_code, "pages", lambda s: [repo("garden", "outlet ｅｖｉｌ．ｃｏｍ")])
     (row,) = broker.resolve(rows_doc("code", "repos"), sensitivity="personal")["data"]["code"]["repos"]
@@ -147,6 +153,15 @@ def test_the_designed_knowledge_view_is_cleaned_the_same_way(monkeypatch):
 ])
 def test_a_time_is_sent_as_words(value, words):
     assert broker.when_words(value) == words
+
+
+def test_a_day_away_is_counted_by_the_calendar(monkeypatch):
+    late = datetime(2026, 11, 29, 22, 0, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(broker, "_now", lambda: late)
+    monkeypatch.setattr(broker, "_tz", lambda: timezone.utc)
+    assert broker.when_words((late + timedelta(hours=28)).strftime("%Y-%m-%dT%H:%M:%SZ")) == "in 2 days"
+    assert broker.when_words((late + timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")) == "in 5 h"
+    assert broker.when_words((late - timedelta(hours=47)).strftime("%Y-%m-%dT%H:%M:%SZ")) == "2 days ago"
 
 
 def test_recently_changed_and_every_row_carry_words_never_iso(monkeypatch):

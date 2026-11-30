@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 import time
+import unicodedata
 from datetime import date, datetime, timezone
 from typing import Callable
 
@@ -62,9 +63,24 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _tz():
+    """The zone days are counted in: this PC's own (None); tests fix it."""
+    return None
+
+
+def _phone_form(text: str) -> str:
+    """The form the phone checks too: its rule runs on the text and on the NFKC form (A2uiProfile.hasUrl), so a fullwidth,
+    one-dot-leader or circled domain counts. The NFKC form is used whenever the phone's rule finds something there."""
+    folded = unicodedata.normalize("NFKC", text)
+    if folded != text and (_BARE_DOMAIN.search(folded) or _DEVICE_SCHEME.search(folded)):
+        return folded
+    return text
+
+
 def device_text(text: str) -> str:
     """text with every bare domain the phone refuses written as its name ("sample.com" -> "sample"), until none is left
-    ("a.co.uk" -> "a")."""
+    ("a.co.uk" -> "a"), in the form the phone reads it (_phone_form)."""
+    text = _phone_form(text)
     for _ in range(4):
         out = _BARE_DOMAIN.sub(r"\1", text)
         if out == text:
@@ -73,9 +89,10 @@ def device_text(text: str) -> str:
     return text
 
 
-def _device_url(text: str) -> bool:
-    """A URL by the PC's rule or the phone's: the row holding it is not sent."""
-    return prof.has_url(text) or bool(_DEVICE_SCHEME.search(text)) or bool(_BARE_DOMAIN.search(text))
+def device_refuses(text: str) -> bool:
+    """A URL by the PC's rule or the phone's, on the text and its NFKC form as the phone checks: the row is not sent."""
+    folded = unicodedata.normalize("NFKC", text)
+    return prof.has_url(text) or any(bool(p.search(t)) for p in (_DEVICE_SCHEME, _BARE_DOMAIN) for t in (text, folded))
 
 
 def _parse_when(value):
@@ -103,7 +120,7 @@ def when_words(value) -> str:
     if got is None:
         return ""
     now = _now()
-    today = now.astimezone().date()
+    today = now.astimezone(_tz()).date()
     if got[1]:
         days = (got[0] - today).days
         return {0: "today", -1: "yesterday", 1: "tomorrow"}.get(days) or (
@@ -116,11 +133,14 @@ def when_words(value) -> str:
         return ("in %d min" if ahead else "%d min ago") % (secs // 60)
     if secs < 86400:
         return ("in %d h" if ahead else "%d h ago") % (secs // 3600)
-    if secs < 2 * 86400:
-        return "tomorrow" if ahead else "yesterday"
-    if secs < 7 * 86400:
-        return ("in %d days" if ahead else "%d days ago") % (secs // 86400)
-    return _short_date(got[0].astimezone().date(), today)
+    days = (got[0].astimezone(_tz()).date() - today).days      # a day away by the calendar, not by 24 h
+    if days == 1:
+        return "tomorrow"
+    if days == -1:
+        return "yesterday"
+    if 0 < abs(days) < 7:
+        return ("in %d days" if days > 0 else "%d days ago") % abs(days)
+    return _short_date(got[0].astimezone(_tz()).date(), today)
 
 
 class _Run:
@@ -141,8 +161,12 @@ class _Run:
         holds a URL by the PC's rule or the phone's dropped and counted."""
         out = []
         for row in rows:
+            # a URL as the PC reads the original (a domain with a path, a scheme) drops the row before any rewrite
+            if any(isinstance(v, str) and prof.has_url(v) for v in row.values()):
+                self.dropped += 1
+                continue
             row = {k: device_text(v) if isinstance(v, str) else v for k, v in row.items()}
-            if any(isinstance(v, str) and _device_url(v) for v in row.values()):
+            if any(isinstance(v, str) and device_refuses(v) for v in row.values()):
                 self.dropped += 1
                 continue
             out.append(row)
