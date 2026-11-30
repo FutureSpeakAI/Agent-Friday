@@ -43,6 +43,17 @@ CHECKS: Dict[str, dict] = {
                 "more search and an honest 'I couldn't find that'. Conversation memory stays watching: the check "
                 "was fitted on Library passages, not past chats."),
     },
+    "citation_support": {
+        "head": "evidence.supports",
+        "label": "Say when a cited source doesn't seem to back its sentence",
+        "on_does": ("After a chat reply that cites a web page or a Library passage, Friday checks each cited "
+                    "sentence against the passage it cites and, when one doesn't seem to say it, adds one line "
+                    "asking you to check. The reply's words and its footnotes are never changed."),
+        "recommended": "shadow",
+        "why": ("Recommended: watching. This check's scoring was fitted for questions against passages, not for "
+                "claims against their sources, so for now it only records what it would have flagged. Turn it on "
+                "if you want the line anyway; refit it from what it records before relying on it."),
+    },
 }
 
 PATH_PREFIX = "settings.laya.check."
@@ -210,7 +221,7 @@ def _tool_laya_check(inp) -> str:
 
 TOOLS = [
     {"name": "laya_check",
-     "description": ("Friday's factuality checks (Library evidence). action=status says each check's setting "
+     "description": ("Friday's factuality checks (Library evidence; citation support). action=status says each check's setting "
                      "and the recommended one; action=set with check and mode on|watching|off changes it. "
                      "On raises a card only a press on screen approves."),
      "input_schema": {"type": "object", "properties": {

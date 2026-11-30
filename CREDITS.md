@@ -162,8 +162,11 @@ The Library's typed answers (`services/library/typed_answer.py`) adapt its
 `rag_tutorials/agentic_typed_rag_pydanticai` example: an answer is answered or
 refused, each claim carries the passages it cites, a refusal is decided before
 any model is asked when the evidence is weak, and quoted words are checked
-against the cited passage.
-Both were written clean-room from the project's READMEs; no code from it is used.
+against the cited passage. Friday's citation check in chat
+(`services/citation_heads.py`, when switched on) applies the same idea to chat
+replies: a sentence whose cited source does not seem to say it gets one added
+line, and the reply's own words and footnotes are left as they are.
+All three were written clean-room from the project's READMEs; no code from it is used.
 
 ## Works With
 
