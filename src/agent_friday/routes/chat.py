@@ -3429,12 +3429,20 @@ def chat():
         # Decision models, evidence.supports (shadow): does each footnote's passage
         # support its sentence? Read afterwards on the head's own worker; nothing
         # here waits for it or changes. Not for a turn that began off the record.
+        _cite_marks = []
         if not _turn_off_record:
             try:
                 from agent_friday.services import citation_heads as _cite_head
                 _cite_head.shadow_reply(reply, tool_trace, surface="chat", start=_cite_start)
             except Exception:
                 pass
+            # With the citation check ON (build plan F3, Stephen's press only): one line is ADDED when a cited
+            # source doesn't seem to say its sentence; the reply's words and footnotes stay as they are.
+            try:
+                from agent_friday.services import citation_heads as _cite_head
+                reply, _cite_marks = _cite_head.annotate(reply, tool_trace)
+            except Exception:
+                _cite_marks = []
 
         # ── Fact-check: flag low-trust news citations. ──
         # When Friday cites a news outlet, consult its Source Trust Graph score
@@ -3506,6 +3514,8 @@ def chat():
         }
         if _web_sources:
             friday_msg['web_sources'] = _web_sources
+        if _cite_marks:                                  # the citation check is on and flagged a footnote (F3)
+            friday_msg['citation_marks'] = _cite_marks
         if _lib_turn:
             _library_cite.remember_library_reply(reply)
         if _seat_notice:
@@ -4347,12 +4357,20 @@ def chat_send():
         # Decision models, evidence.supports (shadow): does each footnote's passage
         # support its sentence? Read afterwards on the head's own worker; nothing
         # here waits for it or changes. Not for a turn that began off the record.
+        _cite_marks = []
         if not _turn_off_record:
             try:
                 from agent_friday.services import citation_heads as _cite_head
                 _cite_head.shadow_reply(reply, tool_trace, surface="chat_send", start=_cite_start)
             except Exception:
                 pass
+            # With the citation check ON (build plan F3, Stephen's press only): one line is ADDED when a cited
+            # source doesn't seem to say its sentence; the reply's words and footnotes stay as they are.
+            try:
+                from agent_friday.services import citation_heads as _cite_head
+                reply, _cite_marks = _cite_head.annotate(reply, tool_trace)
+            except Exception:
+                _cite_marks = []
         _lib_turn = _library_cite.turn_used_library(tool_trace, _conversation_id)
         _web_sources = _turn_web_sources(tool_trace, _conversation_id, settings)
         friday_msg = {
@@ -4369,6 +4387,8 @@ def chat_send():
         }
         if _web_sources:
             friday_msg['web_sources'] = _web_sources
+        if _cite_marks:                                  # the citation check is on and flagged a footnote (F3)
+            friday_msg['citation_marks'] = _cite_marks
         if _lib_turn:
             _library_cite.remember_library_reply(reply)
         if _fallback_chain:

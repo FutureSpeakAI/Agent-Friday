@@ -214,6 +214,11 @@ def pairs(reply: str, tool_trace) -> List[Tuple[str, str, str]]:
     is the sentence that carries the footnote, with every footnote taken out.
     A footnote the trace cannot back (no passage) is left out: provenance
     already marks those."""
+    return [(k, c, p) for k, c, p, _r in pairs_with_refs(reply, tool_trace)]
+
+
+def pairs_with_refs(reply: str, tool_trace) -> List[Tuple[str, str, str, str]]:
+    """``pairs`` with each footnote's own reference (the URL, or lib:doc#block) as a fourth item."""
     if not reply or len(reply) > MAX_REPLY or ("[web:" not in reply and "[lib:" not in reply):
         return []
     # Sentences, with footnotes written after a full stop moved back onto the
@@ -227,7 +232,7 @@ def pairs(reply: str, tool_trace) -> List[Tuple[str, str, str]]:
         if part.strip():
             sentences.append(part)
     lib = None
-    out: List[Tuple[str, str, str]] = []
+    out: List[Tuple[str, str, str, str]] = []
     seen: set = set()
     for sentence in sentences:
         cites = [("web", m.group(1), m.end()) for m in WEB_RE.finditer(sentence)]
@@ -247,7 +252,7 @@ def pairs(reply: str, tool_trace) -> List[Tuple[str, str, str]]:
                 passage = lib.get(ref)
             passage = _clip(passage, CLIP_PASSAGE * MAX_WINDOWS)
             if passage:
-                out.append((kind, claim, passage))
+                out.append((kind, claim, passage, ref))
             if len(out) >= MAX_PAIRS:
                 return out
     return out
@@ -410,6 +415,41 @@ def shadow_reply(reply: str, tool_trace: Sequence[dict], *, surface: str = "chat
             laya.persist_receipt(r.get("receipt_id"))
         _counters["read"] += 1
     return _submit(job)
+
+
+# --------------------------------------------------------------------------
+#  act: one added line, only after Stephen's press (build plan F3)
+# --------------------------------------------------------------------------
+
+NOTE_ONE = "(Check this: the source cited for one sentence doesn't seem to say it.)"
+NOTE_MANY = "(Check this: the sources cited for %d sentences don't seem to say them.)"
+
+
+def marks(reply: str, tool_trace: Sequence[dict]) -> List[dict]:
+    """In act mode only: the footnotes whose cited passage does not address their sentence, as
+    ``{"ref", "kind", "claim"}``. Empty in off and shadow, off the record, or with no reading. Series One never
+    says "contradicts", so a mark only ever means "the source doesn't seem to say this"."""
+    if mode() != "act" or _off_record():
+        return []
+    out: List[dict] = []
+    for kind, claim, passage, ref in pairs_with_refs(reply, tool_trace):
+        p = score(claim, passage, shadow=False)
+        if p is None:
+            return []                                    # no reading: say nothing rather than half
+        if label(p) == "does_not_address":
+            out.append({"ref": ref, "kind": kind, "claim": claim[:160]})
+    return out
+
+
+def annotate(reply: str, tool_trace: Sequence[dict]) -> Tuple[str, List[dict]]:
+    """(reply, marks). With marks, one line is ADDED at the end; every word of the reply before it, and every
+    footnote, stays exactly as it was. Off and shadow return the reply object itself and no marks."""
+    found = marks(reply, tool_trace)
+    if not found:
+        return reply, []
+    claims = {m["claim"] for m in found}
+    note = NOTE_ONE if len(claims) == 1 else NOTE_MANY % len(claims)
+    return str(reply).rstrip() + "\n\n" + note, found
 
 
 def drain(timeout: float = 5.0) -> bool:
