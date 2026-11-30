@@ -83,7 +83,7 @@ def test_attachment_sentences_are_removed_and_counted():
     # ordinary instructions the first patterns dropped
     "Don't let me leave a draft unsaved.",
     "Be sad when the story's hero has to go.",
-    "Don't let me go to bed without checking the calendar.",
+    "Don't let me go to bed before the calendar is set.",
     "Be upset on my behalf when a vendor is rude.",
     "Remind me to call my friends.",
 ])
