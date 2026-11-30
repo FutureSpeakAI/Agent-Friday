@@ -9,8 +9,8 @@ hold, on the PC where the text is made:
 * a source whose link label is only an opaque id reads as words.
 Synthetic data only.
 """
-import copy
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -23,6 +23,11 @@ NOW = datetime(2026, 11, 29, 15, 0, 0, tzinfo=timezone.utc)
 #: friday-phone core/src/main/java/ai/futurespeak/friday/a2ui/A2uiProfile.java PHONE_URL, verbatim in Python form.
 PHONE_URL = re.compile(r"(?<![\w])(?:(?:sms|content)\s*:|[a-z0-9-]+\.(?:com|org|net|io|ai|dev|app|co|me|xyz|ru|cn|info|biz|gov|edu|tv|us|uk)(?![\w]))",
                        re.I)
+
+
+def phone_refuses(text: str) -> bool:
+    """The phone's own test: PHONE_URL on the text and on its NFKC form (A2uiProfile.hasUrl)."""
+    return bool(PHONE_URL.search(text) or PHONE_URL.search(unicodedata.normalize("NFKC", text)))
 
 
 def iso(delta: timedelta) -> str:
@@ -70,7 +75,33 @@ def test_a_bare_domain_becomes_its_name_and_nothing_the_phone_refuses_is_sent(mo
     rows = got["data"]["code"]["repos"]
     assert [r["title"] for r in rows] == ["garden", "sample-site", "kite"]
     assert rows[0]["detail"] == "outlet sample · main" and rows[1]["detail"] == "deploy at sample-site"
-    assert not [s for s in strings(got["data"]) if PHONE_URL.search(s)]
+    assert not [s for s in strings(got["data"]) if phone_refuses(s)]
+
+
+# The critic's probes (#1182 round 1): kept by the PC, refused by the phone, because the phone also checks the NFKC form.
+COMPAT = ["ｅｖｉｌ．ｃｏｍ", "evil．com", "ｓｍｓ: 555", "sms：555",
+          "content：//x", "evil․com", "ⓔⓥⓘⓛ.com", "evil.ⓒⓞⓜ"]
+
+
+@pytest.mark.parametrize("text", COMPAT)
+def test_compatibility_forms_the_phone_reads_as_a_url_never_reach_it(monkeypatch, text):
+    monkeypatch.setattr(ws_code, "pages", lambda s: [repo("garden", "outlet " + text), repo("kite", "plain")])
+    got = broker.resolve(rows_doc("code", "repos"), sensitivity="personal")
+    assert not [s for s in strings(got["data"]) if phone_refuses(s)], text
+    assert "kite" in [r["title"] for r in got["data"]["code"]["repos"]], "the clean row is still sent"
+
+
+def test_a_fullwidth_domain_is_written_as_its_name_not_dropped(monkeypatch):
+    monkeypatch.setattr(ws_code, "pages", lambda s: [repo("garden", "outlet ｅｖｉｌ．ｃｏｍ")])
+    (row,) = broker.resolve(rows_doc("code", "repos"), sensitivity="personal")["data"]["code"]["repos"]
+    assert row["detail"] == "outlet evil"
+
+
+def test_a_domain_with_a_path_is_still_dropped_not_rewritten(monkeypatch):
+    monkeypatch.setattr(ws_code, "pages", lambda s: [repo("garden", "see x.ai/blog"), repo("kite", "plain")])
+    got = broker.resolve(rows_doc("code", "repos"), sensitivity="personal")
+    assert [r["title"] for r in got["data"]["code"]["repos"]] == ["kite"]
+    assert got["dropped"] == 1
 
 
 def test_an_sms_or_content_address_drops_its_row(monkeypatch):
@@ -85,7 +116,7 @@ def test_the_designed_knowledge_view_is_cleaned_the_same_way(monkeypatch):
     monkeypatch.setattr(ws_knowledge, "pages", lambda s: [page("Notes from sample.com", iso(-timedelta(hours=3)))])
     got = broker.resolve(aws.builtin("knowledge"), sensitivity="personal")
     assert got["data"]["knowledge"]["recent"][0]["title"] == "Notes from sample"
-    assert not [s for s in strings(got["data"]) if PHONE_URL.search(s)]
+    assert not [s for s in strings(got["data"]) if phone_refuses(s)]
 
 
 # ── times in words ─────────────────────────────────────────────────────────
@@ -101,6 +132,8 @@ def test_the_designed_knowledge_view_is_cleaned_the_same_way(monkeypatch):
     (iso(timedelta(minutes=40)), "in 40 min"),
     (iso(timedelta(hours=5)), "in 5 h"),
     (iso(timedelta(hours=30)), "tomorrow"),
+    (iso(timedelta(hours=46)), "in 2 days"),
+    (iso(-timedelta(hours=46)), "2 days ago"),
     (iso(timedelta(days=3)), "in 3 days"),
     ("2026-11-29", "today"),
     ("2026-11-28", "yesterday"),
