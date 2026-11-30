@@ -1397,6 +1397,14 @@
   "text_scale": {
    "type": "number"
   },
+  "tool_adapter": {
+   "properties": {
+    "mode": {
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
   "tool_hooks": {
    "properties": {
     "audit_log": {
@@ -1604,6 +1612,9 @@
   },
   "turn_queue_tool_release_s": {
    "type": "number"
+  },
+  "tv_memory_access": {
+   "type": "string"
   },
   "unattended_send_undo_s": {
    "maximum": 600,

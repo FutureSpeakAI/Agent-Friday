@@ -24,7 +24,7 @@ from typing import Optional, Tuple
 
 from flask import Flask, Response, current_app, g, jsonify, request
 
-from agent_friday.tv_gateway import ws_device
+from agent_friday.tv_gateway import links, ws_device
 
 from agent_friday.tv_gateway.pc_common import ID_PATTERN, allowed, hide_host_paths, refuse as _refuse
 
@@ -37,7 +37,7 @@ MAX_FILE_CHUNK = 8 * 1024 * 1024
 _RANGE = re.compile(r"^bytes=(\d{0,19})-(\d{0,19})$")
 AUDIT_EVERY_S = 3600.0
 _MEDIA_ARGS = ("view", "q", "kind", "type", "project", "status", "tag", "source", "from", "to", "limit",
-               "offset", "sort", "collection")
+               "offset", "sort", "collection", "made_by")
 _AUDITED: dict = {}
 _LOCK = threading.Lock()
 
@@ -188,6 +188,14 @@ def _int(name: str, default: int, hi: int) -> int:
         return default
 
 
+def _with_links(message: dict) -> dict:
+    """An assistant message with the checked links of its text (tv_gateway/links.py; tests/unit/test_tv_links.py)."""
+    if message.get("role") not in ("assistant", "friday"):          # the desktop stores her replies as "friday"
+        return message
+    text = message.get("text") if isinstance(message.get("text"), str) else message.get("content")
+    return {**message, "links": links.wire(text if isinstance(text, str) else "")}
+
+
 def register(app: Flask) -> None:
     # ── 1. the chat list ────────────────────────────────────────────────────
     @app.get("/tv/v1/chats")
@@ -247,7 +255,7 @@ def register(app: Flask) -> None:
                                    "chat_messages", "messages")
         if other is not None:
             return other
-        msgs = [m for m in data["messages"] if isinstance(m, dict)]
+        msgs = [_with_links(m) for m in data["messages"] if isinstance(m, dict)]
         if not after:
             return _page_out({"status": "ok", "messages": msgs[-limit:]})
         ids = [m.get("id") for m in msgs]
@@ -517,11 +525,17 @@ def _ws_entry(w: dict) -> dict:
     # which renderer the device uses: "a2ui" only where /view answers (contract draft 3, section 4), so the phone
     # never opens an A2UI view the PC then refuses. tests/unit/test_tv_ws_view.py:
     # test_the_workspace_list_marks_the_a2ui_ones, test_the_list_says_a2ui_only_where_the_view_answers
-    from agent_friday.tv_gateway import ws_content
+    # a private one is marked, and drawn as A2UI after the device unlock opens it (tv_gateway/ws_private.py); its view is
+    # not asked for here, so the list reads nothing of it (test_ws_private.py)
+    from agent_friday.tv_gateway import ws_content, ws_private
+    ws = str(w.get("id") or "")
     try:
-        a2ui = ws_content.view_block(str(w.get("id") or "")) is not None
+        private = ws_private.is_private(ws)
+        a2ui = private or ws_content.view_block(ws) is not None
     except Exception as e:
         _log.warning("workspace list: view of %s unreadable: %s", w.get("id"), type(e).__name__)
-        a2ui = False
+        private = a2ui = False
     out["renderer"] = "a2ui" if a2ui else "legacy"
+    if private:
+        out["private"] = True
     return out

@@ -64,7 +64,7 @@ def test_futurespeak_is_a_builtin_document_with_no_data_of_its_own():
     doc = aws.builtin("futurespeak")
     store._validated(doc, aws.ctx("futurespeak"))          # V1-V14 as authored builtin, or it raises
     assert broker.check_bindings(doc) == [("/futurespeak/projects", "futurespeak.projects", {})]
-    assert broker.sections_read(doc) == {"projects"}
+    assert broker.reads(doc) == {("futurespeak", "projects")}
     assert aws.LABELS["futurespeak"] == "Sites"          # the registry's name for it
 
 
