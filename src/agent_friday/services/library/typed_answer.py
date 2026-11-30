@@ -105,7 +105,9 @@ def build(text: str, evidence: list) -> dict:
             continue
         known = [l for l in labels if l in by_label]
         cited = [str(by_label[l].get("text") or "") for l in known]
-        quotes = [{"quote": q, "found": quote_found(q, cited)} for q in _QUOTE.findall(s)]
+        # A quoted single word ("the "notice" clause") is a name or a scare quote, not a quotation: checked are
+        # spans of two words or more.
+        quotes = [{"quote": q, "found": quote_found(q, cited)} for q in _QUOTE.findall(s) if len(q.split()) >= 2]
         if any(not q["found"] for q in quotes):      # an invented label is cite.finish's to mark
             mismatched += 1
         claims.append({"text": " ".join(_LABEL.sub("", s).split()), "labels": labels,
