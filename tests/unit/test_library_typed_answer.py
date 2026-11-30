@@ -136,3 +136,9 @@ def test_the_route_sends_the_typed_answer_only_when_the_check_is_on():
     from agent_friday.routes import library
     src = inspect.getsource(library)
     assert 'if out.get("answer") is not None' in src
+
+
+def test_a_quoted_single_word_is_a_name_not_a_quotation():
+    from agent_friday.services.library import typed_answer as ta
+    t = ta.build('The "termination" clause covers it [1.1].', [LEASE])
+    assert t["claims"][0]["quotes"] == [] and t["quote_mismatches"] == 0
