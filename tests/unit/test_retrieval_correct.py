@@ -179,6 +179,8 @@ def tool_env(monkeypatch, heads):
 
     monkeypatch.setattr(search, "run", run)
     monkeypatch.setattr(search, "remember", lambda p, ev: None)
+    from agent_friday.services.library import envelope
+    monkeypatch.setattr(envelope, "new_nonce", lambda: "0123456789abcdef")   # the fence nonce is random per call
     return calls
 
 
