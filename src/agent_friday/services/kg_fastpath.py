@@ -20,11 +20,16 @@ envelope) and tests/unit/test_quarantine_gate.py (outside text never picks pages
 """
 from __future__ import annotations
 
+import inspect
+import logging
 import re
 import time
+from collections import Counter
 from typing import Callable, List, Optional, Tuple
 
 from agent_friday.services import wiki_index_search as _wis
+
+_log = logging.getLogger("friday.kg_fastpath")
 
 ENABLED = True
 MAX_PAGES = 2
@@ -40,19 +45,27 @@ HEAD = ("Before this turn, Friday read the page(s) of the owner's wiki that the 
         "directly and say which page; call a tool only for what they do not cover.")
 
 
-def eligible(text: str, session_ctx: Optional[dict]) -> bool:
+def why_not_eligible(text: str, session_ctx: Optional[dict]) -> Optional[str]:
+    """None when this turn may read pages before round 1, else why not: "not_chat" (a background job,
+    or not a person's chat turn), "untrusted" (outside text rides with it), "too_long", "not_a_question"."""
     ctx = session_ctx or {}
     # Only a person's chat turn: the chat routes mark theirs (routes/chat.py, "interactive_chat").
     if not ENABLED or ctx.get("is_background_task") or not ctx.get("interactive_chat"):
-        return False
+        return "not_chat"
     # A turn carrying text from outside (an app on the phone, routes/chat.py "untrusted_turn") never
     # chooses pages to read before the model is asked: only the owner's own words do.
     if ctx.get("untrusted_turn"):
-        return False
+        return "untrusted"
     t = str(text or "").strip()
-    if not t or len(t) > MAX_QUESTION_CHARS:
-        return False
-    return t.endswith("?") or bool(_ASKS.match(t))
+    if len(t) > MAX_QUESTION_CHARS:
+        return "too_long"
+    if not t or not (t.endswith("?") or _ASKS.match(t)):
+        return "not_a_question"
+    return None
+
+
+def eligible(text: str, session_ctx: Optional[dict]) -> bool:
+    return why_not_eligible(text, session_ctx) is None
 
 
 def last_user_text(convo) -> str:
@@ -66,25 +79,57 @@ def last_user_text(convo) -> str:
     return ""
 
 
-def prefetch(text: str, read: Callable[[str], Optional[str]]) -> List[Tuple[str, str]]:
-    """[(page, content as the gates returned it)] for the pages the question names. Never raises."""
+def _takes_why(read) -> bool:
+    try:
+        return len(inspect.signature(read).parameters) >= 2
+    except (TypeError, ValueError):
+        return False
+
+
+def prefetch(text: str, read: Callable[..., Optional[str]], why: Optional[list] = None) -> List[Tuple[str, str]]:
+    """[(page, content as the gates returned it)] for the pages the question names. Never raises.
+
+    `why`, when given, collects a reason code for every way this ends with no page: "no_title",
+    "budget", "error", and per page whatever `read(rel, why)` records ("refused", "own_words",
+    "not_found", ...) or "empty". A `read(rel)` of one argument records nothing itself."""
+    why = why if why is not None else []
     out: List[Tuple[str, str]] = []
     deadline = time.monotonic() + BUDGET_S
+    two = _takes_why(read)
     try:
-        for rel in _wis.strong_pages(text, MAX_PAGES):
+        pages = _wis.strong_pages(text, MAX_PAGES)
+        if not pages:
+            why.append("no_title")
+        for rel in pages:
             if time.monotonic() >= deadline:
+                why.append("budget")
                 break
+            before = len(why)
             try:
-                got = read(rel)
+                got = read(rel, why) if two else read(rel)
             except Exception:
                 got = None
+                why.append("error")
             if got:
                 # `read` cut the page to MAX_CHARS_PER_PAGE BEFORE its envelope: never cut here,
                 # or the envelope's close marker is lost (untrusted_input).
                 out.append((rel, str(got)))
+            elif len(why) == before:
+                why.append("empty")
     except Exception:
+        why.append("error")
         return out
     return out
+
+
+def log_outcome(pages, why) -> None:
+    """One INFO line: how many pages were read, or why none were (codes and counts only: never the
+    question, never a page). Held by tests/unit/test_kg_fastpath_says_why.py."""
+    if pages:
+        _log.info("kg fast path: %d page(s) read before round 1", len(pages))
+        return
+    counts = Counter(why or ["empty"])
+    _log.info("kg fast path read nothing: %s", " ".join("%s=%d" % (k, counts[k]) for k in sorted(counts)))
 
 
 def with_pages(convo: list, pages: List[Tuple[str, str]]) -> list:
