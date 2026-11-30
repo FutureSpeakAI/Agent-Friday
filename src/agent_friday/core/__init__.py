@@ -2676,6 +2676,9 @@ DEFAULT_SETTINGS = {
     # A tap shorter than this is replayed to the focused window, so Alt+T keeps
     # working in applications that wanted it.
     "push_to_transcribe_hold_ms": 150,
+    # Programs in which the key never opens the microphone (a password manager, say). Empty by default; the
+    # owner adds names in Settings. A password field anywhere is never typed into, list or no list.
+    "push_to_transcribe_denylist": [],
     "local_voice_tts_voice": "en_US-amy-medium",  # Tier-1 Piper voice id
     # Which synthesizer local voice speaks with. Piper is the default: it is
     # what the CPU tier installs (voice-local-lite), so a fresh machine speaks.

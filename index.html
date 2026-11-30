@@ -59138,6 +59138,24 @@ function VoiceStackRow({ stage, st, onProve, contract }) {
 // the keyboard hook does, because detecting a HELD key requires a low-level
 // hook and such a hook is necessarily handed every key in the system. A
 // promise the user cannot check is worth less than a mechanism they can.
+function PushToTranscribeDenyRow({ s, save }) {
+  const list = Array.isArray(s.push_to_transcribe_denylist) ? s.push_to_transcribe_denylist : [];
+  const [draft, setDraft] = useState(null);
+  return /*#__PURE__*/React.createElement(StRow, {
+    label: "Never listen in",
+    desc: "Programs where the key is left to the program and the microphone never opens, e.g. a password manager. Separate names with commas."
+  }, /*#__PURE__*/React.createElement("input", {
+    className: "input",
+    style: { width: '100%', fontFamily: 'JetBrains Mono', fontSize: 12 },
+    value: draft === null ? list.join(', ') : draft,
+    placeholder: "keepass.exe, 1password.exe",
+    onChange: e => setDraft(e.target.value),
+    onBlur: () => {
+      if (draft !== null) save({ push_to_transcribe_denylist: draft.split(',').map(x => x.trim()).filter(Boolean) });
+      setDraft(null);
+    }
+  }));
+}
 function PushToTranscribeRows({ s, save }) {
   const [draft, setDraft] = useState(null);
   const on = s.push_to_transcribe !== false;
@@ -59198,6 +59216,7 @@ function PushToTranscribeRows({ s, save }) {
           style: { fontSize: 11, padding: '5px 10px' },
           onClick: () => save({ push_to_transcribe_hold_ms: v })
         }, l)))),
+    on && /*#__PURE__*/React.createElement(PushToTranscribeDenyRow, { s: s, save: save }),
     on && /*#__PURE__*/React.createElement(StRow, {
       label: "What the keyboard hook sees"
     }, /*#__PURE__*/React.createElement("div", {
@@ -59209,6 +59228,7 @@ function PushToTranscribeRows({ s, save }) {
         /*#__PURE__*/React.createElement("li", null, "Nothing is written to a file, a log, or any buffer that outlives the keypress. There is no keystroke history here."),
         /*#__PURE__*/React.createElement("li", null, "Your speech is transcribed by a model on this machine. No audio and no transcript is sent anywhere."),
         /*#__PURE__*/React.createElement("li", null, "The recording is discarded as soon as it has been transcribed."),
+        /*#__PURE__*/React.createElement("li", null, "It never types into a password field, and the words are not left on the clipboard there."),
         /*#__PURE__*/React.createElement("li", null, "Turning Push-to-Transcribe off removes the hook entirely.")))));
 }
 const KOKORO_VOICE_LABELS = [['af_heart', 'Heart — US English (female)'], ['af_bella', 'Bella — US English (female)'], ['af_nicole', 'Nicole — US English (female)'], ['am_michael', 'Michael — US English (male)'], ['am_puck', 'Puck — US English (male)'], ['bf_emma', 'Emma — UK English (female)'], ['bm_george', 'George — UK English (male)']];

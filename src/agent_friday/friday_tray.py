@@ -425,6 +425,7 @@ class PushToTranscribe:
         want = bool(s.get("push_to_transcribe", True))
         hotkey = str(s.get("push_to_transcribe_hotkey") or "alt+t")
         hold_ms = int(s.get("push_to_transcribe_hold_ms") or 150)
+        denylist = [str(x) for x in (s.get("push_to_transcribe_denylist") or []) if str(x).strip()]
 
         if not want:
             self.stop()
@@ -451,6 +452,7 @@ class PushToTranscribe:
             try:
                 self.service.set_hotkey(hotkey)
                 self.service.hold_ms = hold_ms
+                self.service.set_denylist(denylist)
                 self.detail = ptt.describe_hotkey(hotkey)
             except Exception as e:
                 self.detail = "could not rebind: %s" % e
@@ -466,7 +468,7 @@ class PushToTranscribe:
 
         self.service = ptt.PushToTalk(
             hotkey=hotkey, hold_ms=hold_ms, transcribe=self._transcribe,
-            indicator=self.indicator)
+            indicator=self.indicator, denylist=denylist)
         if self.service.start():
             self.detail = ptt.describe_hotkey(hotkey)
             log.info("push-to-transcribe active: hold %s anywhere", self.detail)
