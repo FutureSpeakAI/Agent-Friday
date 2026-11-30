@@ -16,6 +16,11 @@ ledger.
 from __future__ import annotations
 
 import json
+import logging
+import math
+import os
+import shutil
+import stat
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -32,6 +37,9 @@ SYNTHESIZING = "synthesizing"
 VERIFYING = "verifying"
 DELIVERED = "delivered"
 FAILED = "failed"
+TERMINAL = frozenset({DELIVERED, FAILED})
+
+_log = logging.getLogger(__name__)
 
 # Confidence on a finding.
 CONFIRMED = "confirmed"
@@ -159,6 +167,8 @@ class Commission:
         self.styled_path: str | None = None
         self.colophon: dict = {}
         self.failure: str | None = None
+        # When it reached a terminal status (delivered or failed): what retention counts from.
+        self.ended_at: float | None = None
         # Where this commission reports, and the background task that runs it
         # (set when the deep_research tool started it). Persisted, so a run
         # adopted after a restart still reports to the conversation that
@@ -203,6 +213,7 @@ class Commission:
             "plan": self.plan.to_dict() if self.plan else None,
             "report_path": self.report_path, "styled_path": self.styled_path,
             "colophon": self.colophon, "failure": self.failure,
+            "ended_at": self.ended_at,
             "progress": self.progress,
             "conversation_id": self.conversation_id, "task_id": self.task_id,
             "steps": self.steps,
@@ -228,6 +239,7 @@ class Commission:
         c.styled_path = d.get("styled_path")
         c.colophon = d.get("colophon") or {}
         c.failure = d.get("failure")
+        c.ended_at = d.get("ended_at")
         c.progress = d.get("progress") or c.progress
         c.conversation_id = d.get("conversation_id")
         c.task_id = d.get("task_id")
@@ -266,6 +278,8 @@ class Commission:
 
     def set_stage(self, stage: str, **progress) -> None:
         self.status = stage
+        if stage in TERMINAL and self.ended_at is None:
+            self.ended_at = time.time()
         self.progress["stage"] = stage
         self.progress.update(progress)
         self.save()
@@ -371,3 +385,95 @@ def list_commissions(limit: int = 50) -> list[dict]:
                         "created_at": c.created_at,
                         "report_path": c.report_path})
     return out
+
+
+# ── retention (NS-16.4-10) ────────────────────────────────────────────────────
+#
+# How long research is kept is the owner's setting, never an invented threshold, as for the task records
+# (services/task_journal.apply_retention): `research.retention_days` of 0 (the default) keeps everything; a positive
+# number removes commissions that ended (delivered or failed) more than that many days ago, counted from when they
+# ended. A commission still running is never removed.
+#
+# In scope: a commission's own folder under <home>/research/<id>/ (commission.json, findings.jsonl, log.jsonl and
+# the sealed source snapshots). Not in scope: the report a delivered commission landed in the wiki
+# (Research/<title>.md, services/research/deliver.land) and whatever the knowledge graph learned from that page.
+# Those are the owner's wiki pages, kept and deleted through the wiki like any other page; the privacy map says so.
+# Nothing outside a commission folder is touched: the shared `sources` folder, other files and folders, and any
+# link or junction are left alone. tests/unit/test_research_retention.py holds each rule.
+
+RETENTION_MAX_DAYS = 36500
+
+
+def retention_days(settings: dict | None = None) -> int:
+    """The owner's research retention in whole days; 0 (keep everything) for none or for anything unreadable."""
+    if settings is None:
+        from agent_friday.core import _load_settings
+        settings = _load_settings() or {}
+    block = settings.get("research") if isinstance(settings, dict) else None
+    raw = block.get("retention_days") if isinstance(block, dict) else None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw):
+        return 0
+    days = int(raw)
+    return days if 0 < days <= RETENTION_MAX_DAYS and days == raw else 0
+
+
+def _is_link(p: Path) -> bool:
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return True
+    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & reparse)
+
+
+def _ended(c: "Commission") -> float | None:
+    if c.status not in TERMINAL:
+        return None
+    if isinstance(c.ended_at, (int, float)) and not isinstance(c.ended_at, bool):
+        return float(c.ended_at)
+    try:
+        return c.meta_path.stat().st_mtime        # a commission from before ended_at: its last save
+    except OSError:
+        return None
+
+
+def due_for_removal(days: int, now: float | None = None) -> list["Commission"]:
+    """The commissions a retention of `days` would remove now: ended before the cutoff, never running."""
+    if days <= 0:
+        return []
+    cutoff = (now if now is not None else time.time()) - days * 86400
+    root = research_root()
+    out = []
+    try:
+        entries = sorted(root.iterdir())
+    except OSError:
+        return []
+    for d in entries:
+        if d.name == "sources" or _is_link(d) or not d.is_dir():
+            continue
+        try:
+            commission_dir(d.name)
+        except ValueError:
+            continue
+        c = Commission.load(d.name) if (d / "commission.json").is_file() else None
+        if c is None or c.id != d.name:
+            continue
+        ended = _ended(c)
+        if ended is not None and ended < cutoff:
+            out.append(c)
+    return out
+
+
+def apply_retention(now: float | None = None) -> list[str]:
+    """Remove commissions that ended more than research.retention_days ago. 0 (the default) keeps everything.
+    Returns the ids removed. Never raises: a folder that cannot be removed is logged and kept."""
+    gone = []
+    for c in due_for_removal(retention_days(), now):
+        try:
+            shutil.rmtree(c.dir)
+            gone.append(c.id)
+        except OSError as e:
+            _log.warning("research retention: could not remove a commission: %s", type(e).__name__)
+    if gone:
+        _log.info("research retention removed %d finished commission(s)", len(gone))
+    return gone

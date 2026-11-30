@@ -70,6 +70,7 @@ TOOL_OF = {
     "settings.display.dock": "dock_visibility",
     "settings.tv.memory_access": "tv_memory",
     "settings.laya.check": "laya_check",
+    "settings.privacy.research_retention": "research_retention",
 }
 KEYS_OF = {
     "switch_model": ("capability_routing", "orchestrator_model"),
@@ -85,10 +86,13 @@ KEYS_OF = {
     "tv_memory": ("tv_memory_access",),
     # A factuality check's mode lives in its signed decision-head file, not in settings: nothing to snapshot.
     "laya_check": (),
+    "research_retention": ("research",),
 }
 #: Rows whose change the thirty-day Undo cannot put back honestly: turning a factuality check back ON needs
 #: the owner's press on its own card (services/head_switch), never a settings Undo.
-NO_SETTINGS_UNDO = {"laya_check": "Turning a check back on needs your press on its own card: ask for it to be turned on."}
+NO_SETTINGS_UNDO = {"laya_check": "Turning a check back on needs your press on its own card: ask for it to be turned on.",
+                    "research_retention": "Research already removed cannot be brought back: ask for the period "
+                                          "you want from now on, and it waits for your Yes."}
 LABELS = {
     "switch_model": "the chat model",
     "set_workspace_layout": "a workspace's layout",
@@ -102,6 +106,7 @@ LABELS = {
     "dock_visibility": "which workspaces the dock shows",
     "tv_memory": "what the TV may remember",
     "laya_check": "a factuality check",
+    "research_retention": "how long finished research is kept",
 }
 
 
@@ -387,7 +392,8 @@ PATHS = ("settings.models.chat_model", "settings.display.workspace_layout.<works
          "settings.podcasts.format.<show>", "settings.podcasts.length.<show>",
          "settings.podcasts.hosts.<a|b>", "settings.laya.live_reflex", "settings.display.dock.<workspace> (show / hide; op=list lists them)",
          "settings.tv.memory_access (all, shareable or none)",
-         "settings.laya.check.<check> (on, watching or off; no value says the setting and the recommended one)")
+         "settings.laya.check.<check> (on, watching or off; no value says the setting and the recommended one)",
+         "settings.privacy.research_retention (a number of days, or keep; no value says the setting)")
 _LAYOUT_VALUES = ("normal", "fullscreen_chat")
 
 
@@ -578,6 +584,50 @@ def _dock(inp: dict, path: str, value: str) -> str:
 BY_ASKING = "you, by asking"
 
 
+RESEARCH_RETENTION_PATH = "settings.privacy.research_retention"
+_KEEP_WORDS = ("keep", "forever", "always", "off", "0", "never delete", "keep everything")
+
+
+def _retention_words(days: int) -> str:
+    return "kept until you delete it" if days <= 0 else "kept %d day%s" % (days, "" if days == 1 else "s")
+
+
+def _research_retention(inp: dict, value: str) -> str:
+    """How long finished research is kept: say it (no value), set a number of days, or keep everything. A shorter
+    period removes research, so every change waits for the owner's Yes; on the Yes the commissions it covers are
+    removed at once (services/research/objects.apply_retention).
+    tests/unit/test_research_retention_setting.py holds each rule."""
+    from agent_friday.services.research import objects as ro
+    now = ro.retention_days()
+    if not value:
+        return ("RESEARCH_RETENTION: finished research is %s. A report Friday delivered is a page in your wiki and "
+                "stays there until you delete the page." % _retention_words(now))
+    low = value.lower().strip()
+    if low in _KEEP_WORDS:
+        want = 0
+    else:
+        num = low.replace("days", "").replace("day", "").strip()
+        if not num.isdigit() or not 0 < int(num) <= ro.RETENTION_MAX_DAYS:
+            return ("SETTING_FAIL: how long research is kept is a number of days (1 to %d), or keep."
+                    % ro.RETENTION_MAX_DAYS)
+        want = int(num)
+    removed = len(ro.due_for_removal(want))
+    held = hold("research_retention", {"path": RESEARCH_RETENTION_PATH, "value": str(want) if want else "keep"},
+                old=_retention_words(now), new=_retention_words(want), run_as="set_setting",
+                consequence=("On the Yes, %d finished commission%s that ended more than %d days ago %s removed, and "
+                             "the reports in your wiki stay." % (removed, "" if removed == 1 else "s", want,
+                                                                  "is" if removed == 1 else "are"))
+                if want else "Nothing is removed from then on.")
+    if held:
+        return held
+    from agent_friday.core import _save_settings
+    _save_settings({"research": {"retention_days": want}})
+    _tell_pages(RESEARCH_RETENTION_PATH)
+    gone = ro.apply_retention()
+    return "RESEARCH_RETENTION_SET: finished research is %s now; %d commission%s removed." % (
+        _retention_words(want), len(gone), "" if len(gone) == 1 else "s")
+
+
 def _offer_undo(change: dict, label: str, now: str) -> None:
     """A notice with an Undo for a change applied without a card (POST /api/settings/changes/<id>/undo)."""
     try:
@@ -601,6 +651,8 @@ def tool(inp) -> str:
     _p = str(inp.get("path") or "").strip().lower().replace(" ", "_")
     if (_p == DOCK_PATH or _p.startswith(DOCK_PATH + ".")) and str(inp.get("op") or "").strip().lower() != "undo":
         return _dock(inp, _p, str(inp.get("value") if inp.get("value") is not None else "").strip())
+    if _p == RESEARCH_RETENTION_PATH and str(inp.get("op") or "").strip().lower() != "undo":
+        return _research_retention(inp, str(inp.get("value") if inp.get("value") is not None else "").strip())
     if str(inp.get("op") or "").strip().lower() == "undo":
         path = str(inp.get("path") or "").strip().lower().replace(" ", "_")
         if path.startswith(DOCK_PATH + "."):

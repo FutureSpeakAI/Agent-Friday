@@ -3001,6 +3001,9 @@ DEFAULT_SETTINGS = {
         "capture_reasoning": True,
         "encrypt_at_rest": True,
     },
+    # Deep-research commissions (services/research/objects.apply_retention): 0 keeps every finished
+    # commission's folder; a positive number of days the owner chose removes those that ended before it.
+    "research": {"retention_days": 0},
     # Reasoning traces (services/reasoning_trace.py): every model call's
     # reasoning, streamed to the tray and archived encrypted + hash-chained.
     # retention_days 0 keeps everything; the user chooses a threshold.
