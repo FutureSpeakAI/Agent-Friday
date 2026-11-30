@@ -883,14 +883,14 @@ def test_a_link_on_a_plan_site_that_carries_another_address_is_not_followed():
 # ── A health site is offered with the safer reader and no pictures (NS-20.6-3, spec C4/O3) ───
 
 def test_the_plan_card_says_a_new_site_is_a_health_site_and_what_is_suggested():
-    p = wt.build_plan(goal="g", start_url="https://mychart.examplehealth.org/", success=[{"text_present": "x"}])
+    p = wt.build_plan(goal="g", start_url="https://mychart.examplehealth.org/", success=[{"text_present": "Order placed"}])
     text = wt._plan_card_text(p, {"examplehealth.org": None}, ["examplehealth.org"])
     assert "health site" in text and "local" in text.lower() and "pictures" in text.lower()
 
 
 def test_an_approved_health_site_is_added_with_the_local_reader_and_no_pictures(monkeypatch):
     monkeypatch.setattr(wt, "spawn", lambda p, **kw: "tid")
-    p = wt.build_plan(goal="g", start_url="https://mychart.examplehealth.org/", success=[{"text_present": "x"}])
+    p = wt.build_plan(goal="g", start_url="https://mychart.examplehealth.org/", success=[{"text_present": "Order placed"}])
     wt._on_plan_decision({"status": "approved", "kind": wt.PLAN_CARD_NEW_SITES, "decided_by": "owner:ui",
                           "payload": {"plan": p.to_dict(), "new_sites": ["examplehealth.org"]}})
     row = ws.get("examplehealth.org")
@@ -899,7 +899,7 @@ def test_an_approved_health_site_is_added_with_the_local_reader_and_no_pictures(
 
 def test_an_ordinary_new_site_keeps_the_usual_defaults(monkeypatch):
     monkeypatch.setattr(wt, "spawn", lambda p, **kw: "tid")
-    p = wt.build_plan(goal="g", start_url="https://newshop.example.net/", success=[{"text_present": "x"}])
+    p = wt.build_plan(goal="g", start_url="https://newshop.example.net/", success=[{"text_present": "Order placed"}])
     wt._on_plan_decision({"status": "approved", "kind": wt.PLAN_CARD_NEW_SITES, "decided_by": "owner:ui",
                           "payload": {"plan": p.to_dict(), "new_sites": ["example.net"]}})
     assert ws.get("example.net")["readers"] == "routing"
