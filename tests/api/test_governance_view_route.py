@@ -35,7 +35,8 @@ def test_the_desktop_tree_is_the_reference_bind_of_the_governance_document(clien
     want = rend.render(aws.builtin("governance"), aws.ctx("governance"), data={"governance": {
         "recent": [{"when": "2027-01-15T08:00:00Z", "what": "sample-local:7b answered on this PC",
                     "model": "sample-local:7b", "where": "on this PC"}],
-        "models": [{"model": "sample-local:7b", "where": "on this PC", "turns": 1}]}})
+        "models": [{"model": "sample-local:7b", "where": "on this PC", "turns": 1}],
+        "provider_caps": []}})                       # no provider has a cap of its own by default
     assert body["ok"] is True
     assert body["tree"] == want.tree
     assert (body["label"], body["rev"]) == ("Governance", aws.builtin_rev("governance"))

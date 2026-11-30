@@ -652,15 +652,16 @@ def _image_config(types, aspect_ratio: str):
     return types.GenerateContentConfig(**base)
 
 
-def _spend_cap_halt(what: str) -> Optional[Dict[str, Any]]:
-    """The user's hard spending cap (services/spend_guard), checked before
-    any paid creative backend is chosen. Every creative backend here is
-    cloud-billed (Gemini/Veo/Higgsfield/kie/OpenAI), so the check is on
-    the entry point, not per backend. Returns the blocked envelope this
-    module's callers already understand, or None to proceed."""
+def _spend_cap_halt(what: str, provider: str = "creative-cloud") -> Optional[Dict[str, Any]]:
+    """The user's spending caps (services/spend_guard). At the entry point, before any paid creative backend is
+    chosen, `provider` is "creative-cloud": every backend here is cloud-billed, so the global caps hold there. Once
+    a backend is chosen it is checked again under its own name (higgsfield, kie, gemini), so a cap of that
+    provider's own stops it while the others run (tests/unit/test_spend_guard.py:
+    test_a_creative_backend_over_its_cap_is_refused_when_it_is_chosen). Returns the blocked envelope this module's
+    callers already understand, or None to proceed."""
     try:
         from agent_friday.services import spend_guard as _sg
-        _sg.check("creative-cloud", what=what)
+        _sg.check(provider, what=what)
     except ImportError:
         return None
     except Exception as e:
@@ -775,6 +776,9 @@ def generate_image(prompt: str, *, model: Optional[str] = None,
         from agent_friday.services import higgsfield_generate as _hf
         _requested_hf = model or _configured_image_model()
         if _hf.is_higgsfield_model(_requested_hf):
+            halted = _spend_cap_halt("image generation", provider="higgsfield")
+            if halted:
+                return halted
             return _hf.generate("image", prompt, model=_requested_hf,
                                 aspect_ratio=aspect_ratio, n=n)
     except Exception as _hf_err:                 # never break the cloud path
@@ -789,6 +793,9 @@ def generate_image(prompt: str, *, model: Optional[str] = None,
         from agent_friday.services import kie_generate as _kie
         _requested_kie = model or _configured_image_model()
         if _kie.is_kie_model(_requested_kie):
+            halted = _spend_cap_halt("image generation", provider="kie")
+            if halted:
+                return halted
             return _kie.generate("image", prompt, model=_requested_kie,
                                  aspect_ratio=aspect_ratio, n=n)
     except Exception as _kie_err:                 # never break the cloud path
@@ -810,6 +817,9 @@ def generate_image(prompt: str, *, model: Optional[str] = None,
     full_prompt = _compose_image_prompt(prompt, style, aspect_ratio)
     # Gemini image gen is cloud — gate the user's prompt before it leaves.
     from agent_friday.services import egress_gate as _eg
+    halted = _spend_cap_halt("image generation", provider="gemini")
+    if halted:
+        return halted
     full_prompt = _eg.gate_text(full_prompt, "gemini", "image.prompt")
 
     orb = _orb_start(f"Generating image — {(model or DEFAULT_IMAGE_MODEL)}…",
@@ -1003,6 +1013,9 @@ def generate_video(prompt: str, *, model: Optional[str] = None,
                 # sending it to a model without it is a guess at the API.
                 if "duration" in (_hf.model_constraints(_requested_hf) or {}):
                     _extra["duration"] = int(duration_seconds)
+            halted = _spend_cap_halt("video generation", provider="higgsfield")
+            if halted:
+                return halted
             return _hf.generate("video", prompt, model=_requested_hf,
                                 aspect_ratio=aspect_ratio, extra=_extra)
     except Exception as _hf_err:                 # never break the cloud path
@@ -1016,6 +1029,9 @@ def generate_video(prompt: str, *, model: Optional[str] = None,
             _extra = {}
             if duration_seconds:
                 _extra["duration"] = int(duration_seconds)
+            halted = _spend_cap_halt("video generation", provider="kie")
+            if halted:
+                return halted
             return _kie.generate("video", prompt, model=_requested_kie,
                                  aspect_ratio=aspect_ratio, extra=_extra)
     except Exception as _kie_err:                 # never break the cloud path
@@ -1052,6 +1068,9 @@ def generate_video(prompt: str, *, model: Optional[str] = None,
     # Omni interaction. generate_image gates its prompt at this same point,
     # and the video path must too.
     from agent_friday.services import egress_gate as _eg
+    halted = _spend_cap_halt("video generation", provider="gemini")
+    if halted:
+        return halted
     prompt = _eg.gate_text(prompt, "gemini", "video.prompt")
     if not prompt:
         return {"status": "blocked",

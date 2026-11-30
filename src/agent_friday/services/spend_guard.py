@@ -47,6 +47,13 @@ WHAT "STOP" MEANS AT THE BOUNDARY (decided here, not deferred):
   5. Local providers are never touched. If a local model can do the job,
      Friday keeps working on it.
 
+A CAP FOR EACH PROVIDER (NS-12.9-4). Besides the global caps, a provider may have a daily cap of its own
+(services/spending_caps.provider_daily_caps; none by default). check() compares today's spend for the provider's
+FAMILY (every name it is recorded under: gemini and google-gemini are Google) with that cap, after the global
+check, and the card names the provider. A provider with no cap of its own is never stopped by this; local
+providers are never stopped at all. Creative work names no one provider at its entry (creative-cloud), so each
+backend is checked when it is chosen (creative_engine._spend_cap_halt with its provider).
+
 NEVER SILENT. Every halt writes a row to ~/.friday/spend_halts.jsonl (what
 stopped, why, spend vs limit, attribution) and pushes a HIGH-priority
 notification saying exactly that plus what to do: raise the cap, switch the
@@ -84,17 +91,22 @@ class SpendCapReached(UserFacingError, RuntimeError):
     is written for the user, so routes show it as is (UserFacingError).
     """
 
-    def __init__(self, period: str, spend: float, limit: float, what: str):
+    def __init__(self, period: str, spend: float, limit: float, what: str, provider_label: str = ""):
         self.period, self.spend, self.limit, self.what = period, spend, limit, what
+        self.provider_label = provider_label
         super().__init__(
             f"Paused by your spending cap: ${spend:.2f} of your ${limit:.2f} "
-            f"{_per(period)} cap is spent, so {what} was not sent to the cloud. "
+            f"{_per(period)} cap{_for(provider_label)} is spent, so {what} was not sent to the cloud. "
             f"Nothing done so far is lost. {_resume_hint(period)}"
         )
 
 
 def _per(period: str) -> str:
     return "a day" if period == "daily" else "a month"
+
+
+def _for(provider_label: str) -> str:
+    return f" for {provider_label}" if provider_label else ""
 
 
 #: The one press every spending-cap card carries: to the cap itself.
@@ -136,6 +148,56 @@ def tripped() -> Optional[Dict[str, Any]]:
     return None
 
 
+# ── a daily cap for each provider (NS-12.9-4) ────────────────────────────────
+
+def _provider_caps() -> Dict[str, float]:
+    from agent_friday.services import cost_meter as _cm
+    from agent_friday.services import spending_caps as _sc
+    return _sc.provider_daily_caps(_cm._load_settings() or {})
+
+
+def family_spend_today(family: str, by_provider: Optional[Dict[str, float]] = None) -> float:
+    """What a provider family has spent today: every name the cost meter recorded it under."""
+    from agent_friday.services import cost_meter as _cm
+    from agent_friday.services import spending_caps as _sc
+    rows = _cm.spend_today_by_provider() if by_provider is None else by_provider
+    return round(sum(usd for name, usd in rows.items() if _sc.provider_family(name) == family), 4)
+
+
+def provider_tripped(provider: str) -> Optional[Dict[str, Any]]:
+    """{period, spend, limit, family, label} when the provider's own daily cap is spent, else None. A provider
+    with no cap of its own (the default) is never stopped here; the global caps above still hold.
+    tests/unit/test_spend_guard.py: test_a_provider_over_its_own_cap_is_refused_while_others_run."""
+    from agent_friday.services import seat_policy
+    from agent_friday.services import spending_caps as _sc
+    if seat_policy.is_local_provider_name(provider):
+        return None                      # models on this computer are never capped, whatever a cap names
+    family = _sc.provider_family(provider)
+    cap = _provider_caps().get(family) if family else None
+    if not cap:
+        return None
+    spent = family_spend_today(family)
+    if spent < cap:
+        return None
+    return {"period": "daily", "spend": spent, "limit": cap, "family": family, "label": _sc.family_label(family)}
+
+
+def provider_caps_status() -> list:
+    """Every provider cap with today's spend, for the Governance view and the voice row: most spent first."""
+    from agent_friday.services import cost_meter as _cm
+    from agent_friday.services import spending_caps as _sc
+    caps = _provider_caps()
+    if not caps:
+        return []
+    by_provider = _cm.spend_today_by_provider()
+    rows = []
+    for family, cap in caps.items():
+        spent = family_spend_today(family, by_provider)
+        rows.append({"family": family, "label": _sc.family_label(family), "cap": cap, "spent_today": spent,
+                     "tripped": spent >= cap})
+    return sorted(rows, key=lambda r: (-r["spent_today"], r["label"]))
+
+
 def _is_cloud(provider: str, model: str = "") -> bool:
     try:
         from agent_friday.services.egress_gate import _is_cloud
@@ -172,7 +234,7 @@ def check(provider: str, *, what: Optional[str] = None, model: str = "") -> None
     try:
         if not _is_cloud(provider, model):
             return
-        t = tripped()
+        t = tripped() or provider_tripped(provider)
     except SpendCapReached:
         raise
     except Exception as e:
@@ -184,7 +246,7 @@ def check(provider: str, *, what: Optional[str] = None, model: str = "") -> None
     attr = _attribution()
     desc = _describe(what, provider, attr)
     _record_halt(t, provider, desc, attr)
-    raise SpendCapReached(t["period"], t["spend"], t["limit"], desc)
+    raise SpendCapReached(t["period"], t["spend"], t["limit"], desc, provider_label=t.get("label", ""))
 
 
 # ── the loud part ────────────────────────────────────────────────────────────
@@ -237,6 +299,8 @@ def notify_if_tripped() -> Optional[Dict[str, Any]]:
 def _record_halt(t: Dict[str, Any], provider: str, desc: str, attr: Dict[str, Any]) -> None:
     row = {"ts": time.time(), "period": t["period"], "spend": t["spend"],
            "limit": t["limit"], "provider": provider, "what": desc, **attr}
+    if t.get("family"):
+        row["provider_family"] = t["family"]
     try:
         HALT_LOG.parent.mkdir(parents=True, exist_ok=True)
         with _LOCK:
@@ -250,6 +314,7 @@ def _record_halt(t: Dict[str, Any], provider: str, desc: str, attr: Dict[str, An
         from agent_friday.services import action_ledger
         action_ledger.try_append("spend_halt", {
             "period": t["period"], "spend": t["spend"], "limit": t["limit"], "provider": provider,
+            **({"provider_family": t["family"]} if t.get("family") else {}),
             **{k: str(attr[k])[:80] for k in ("schedule_id", "task_id")
                if isinstance(attr.get(k), str) and _ID_WORD.fullmatch(str(attr[k])[:80])}})
     except Exception:
@@ -259,10 +324,12 @@ def _record_halt(t: Dict[str, Any], provider: str, desc: str, attr: Dict[str, An
     # scheduled job's halt is its own line in the morning, not lost behind
     # the trip notification.
     key_bits = attr.get("schedule_id") or attr.get("task_id") or desc
+    if t.get("family"):
+        key_bits = "%s:%s" % (t["family"], key_bits)
     _push(
         f"Paused by your spending cap: {desc[:80]}",
         f"Not sent to {provider}: {desc}. ${t['spend']:.2f} of your ${t['limit']:.2f} "
-        f"{_per(p)} cap is spent. Nothing was rolled back: work done so far is kept, "
+        f"{_per(p)} cap{_for(t.get('label', ''))} is spent. Nothing was rolled back: work done so far is kept, "
         f"and you can ask for this again. {_resume_hint(p)}",
         dedupe_key=f"spend_halt:{p}:{_stamp(p)}:{key_bits}",
     )
@@ -309,7 +376,12 @@ def status() -> Dict[str, Any]:
         plain = _sc.plain_words()
     except Exception:
         plain = ""
-    return {"hard_stop": hs, "enabled": enabled(), "tripped": t,
+    try:
+        provider_caps = provider_caps_status()
+    except Exception as e:
+        _log.warning("spend guard status (provider caps): %s", e)
+        provider_caps = []
+    return {"hard_stop": hs, "enabled": enabled(), "tripped": t, "provider_caps": provider_caps,
             "recent_halts": recent_halts(),
             "resume": _resume_hint((t or {}).get("period") or "daily"),
             "plain": plain}

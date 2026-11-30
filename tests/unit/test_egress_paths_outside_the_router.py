@@ -141,7 +141,7 @@ def test_veo_video_prompt_is_gated_before_it_leaves(monkeypatch, gate_spy):
     monkeypatch.setattr(core, "GEMINI_API_KEY", "k")
     captured = {}
     monkeypatch.setattr(ce, "_client", lambda: _veo_stub(captured))
-    monkeypatch.setattr(ce, "_spend_cap_halt", lambda what: None)
+    monkeypatch.setattr(ce, "_spend_cap_halt", lambda what, provider="creative-cloud": None)
     monkeypatch.setattr(ce, "_configured_video_model", lambda: "veo-3.0-generate-001")
     for name in ("_orb_start", "_orb_update", "_orb_fail"):
         monkeypatch.setattr(ce, name, lambda *a, **k: None)
@@ -160,7 +160,7 @@ def test_omni_video_prompt_is_gated_before_it_leaves(monkeypatch, gate_spy):
     monkeypatch.setattr(core, "GEMINI_API_KEY", "k")
     captured = {}
     monkeypatch.setattr(ce, "_client", lambda: _veo_stub(captured))
-    monkeypatch.setattr(ce, "_spend_cap_halt", lambda what: None)
+    monkeypatch.setattr(ce, "_spend_cap_halt", lambda what, provider="creative-cloud": None)
     monkeypatch.setattr(ce, "_configured_video_model", lambda: "gemini-omni-flash")
     monkeypatch.setattr(ce, "_is_omni_model", lambda m: True)
     for name in ("_orb_start", "_orb_update", "_orb_fail"):

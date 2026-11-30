@@ -70,6 +70,7 @@ TOOL_OF = {
     "settings.display.dock": "dock_visibility",
     "settings.tv.memory_access": "tv_memory",
     "settings.laya.check": "laya_check",
+    "settings.spending.provider_cap": "provider_cap",
 }
 KEYS_OF = {
     "switch_model": ("capability_routing", "orchestrator_model"),
@@ -85,6 +86,7 @@ KEYS_OF = {
     "tv_memory": ("tv_memory_access",),
     # A factuality check's mode lives in its signed decision-head file, not in settings: nothing to snapshot.
     "laya_check": (),
+    "provider_cap": ("spending_caps",),
 }
 #: Rows whose change the thirty-day Undo cannot put back honestly: turning a factuality check back ON needs
 #: the owner's press on its own card (services/head_switch), never a settings Undo.
@@ -102,6 +104,7 @@ LABELS = {
     "dock_visibility": "which workspaces the dock shows",
     "tv_memory": "what the TV may remember",
     "laya_check": "a factuality check",
+    "provider_cap": "a provider's own daily spending cap",
 }
 
 
@@ -387,7 +390,9 @@ PATHS = ("settings.models.chat_model", "settings.display.workspace_layout.<works
          "settings.podcasts.format.<show>", "settings.podcasts.length.<show>",
          "settings.podcasts.hosts.<a|b>", "settings.laya.live_reflex", "settings.display.dock.<workspace> (show / hide; op=list lists them)",
          "settings.tv.memory_access (all, shareable or none)",
-         "settings.laya.check.<check> (on, watching or off; no value says the setting and the recommended one)")
+         "settings.laya.check.<check> (on, watching or off; no value says the setting and the recommended one)",
+         "settings.spending.provider_cap.<provider> (an amount a day, or off; no value says the cap, today's spend "
+         "and the recommendation)")
 _LAYOUT_VALUES = ("normal", "fullscreen_chat")
 
 
@@ -578,6 +583,73 @@ def _dock(inp: dict, path: str, value: str) -> str:
 BY_ASKING = "you, by asking"
 
 
+PROVIDER_CAP_PATH = "settings.spending.provider_cap"
+_OFF_WORDS = ("off", "none", "no", "remove", "no cap", "0")
+
+
+def _cap_amount(value: str):
+    """A provider cap from what was said: None for off, a float for an amount, or "" when it is neither."""
+    import math
+    low = value.lower().strip()
+    if low in _OFF_WORDS:
+        return None
+    for word in ("$", "dollars", "dollar", "usd", "a day", "per day", "/day", "each day"):
+        low = low.replace(word, " ")
+    try:
+        fig = float(low.strip())
+    except ValueError:
+        return ""
+    from agent_friday.services import spending_caps as sc
+    if not math.isfinite(fig) or fig <= 0 or fig > sc.PROVIDER_CAP_MAX_USD:
+        return ""
+    return round(fig, 2)
+
+
+def _provider_cap(inp: dict, path: str, value: str) -> str:
+    """A provider's own daily spending cap: say it (no value), set it, change it or take it off. Money is never
+    changed by asking alone: every change is a card the owner says Yes to, whatever the dock's by-asking choice.
+    tests/unit/test_provider_cap_setting.py holds each rule."""
+    from agent_friday.services import spend_guard as sg
+    from agent_friday.services import spending_caps as sc
+    word = path[len(PROVIDER_CAP_PATH) + 1:] if path.startswith(PROVIDER_CAP_PATH + ".") else ""
+    names = ", ".join(sorted(sc.family_label(f) for f in sc.PROVIDER_FAMILIES if f not in sc.UNCHECKED_FAMILIES))
+    if not word:
+        return ("SETTING_FAIL: say which provider, e.g. %s.google with an amount a day or off. Providers that can "
+                "have a cap of their own: %s." % (PROVIDER_CAP_PATH, names))
+    word = word.replace("_", "-")
+    from agent_friday.services import seat_policy
+    if seat_policy.is_local_provider_name(word) or not sg._is_cloud(word):
+        return "SETTING_FAIL: %s runs on this computer, and models here are never capped." % word
+    family = sc.provider_family(word)
+    if family is None or family not in sc.PROVIDER_FAMILIES:
+        return "SETTING_FAIL: no one provider is called %r. Providers that can have a cap of their own: %s." % (word, names)
+    label = sc.family_label(family)
+    if family in sc.UNCHECKED_FAMILIES:
+        return ("SETTING_FAIL: a cap on %s could not stop anything yet: its calls do not pass the spending check. "
+                "Your daily cap does not cover it either." % label)
+    from agent_friday.core import _load_settings, _save_settings
+    s = _load_settings() or {}
+    now = sc.provider_daily_caps(s).get(family)
+    if not value:
+        spent = sg.family_spend_today(family)
+        return ("PROVIDER_CAP: %s: %s; spent today $%.2f. %s %s" % (
+            label, sc.provider_cap_words(now), spent, sc.plain_words(s), sc.PROVIDER_CAP_RECOMMENDATION))
+    want = _cap_amount(value)
+    if want == "":
+        return "SETTING_FAIL: a provider's cap is an amount a day in dollars, like 1.50, or off."
+    old, new = sc.provider_cap_words(now), sc.provider_cap_words(want)
+    held = hold("provider_cap", {"path": "%s.%s" % (PROVIDER_CAP_PATH, family), "value": "off" if want is None else str(want)},
+                old=old, new=new, label="%s's own daily spending cap" % label, run_as="set_setting",
+                consequence=("Paid calls to %s pause for the day once it has spent that much; the others keep "
+                             "running." % label) if want is not None else
+                ("%s is then held only by your daily cap, like every other provider." % label))
+    if held:
+        return held
+    _save_settings(sc.provider_daily_delta(s, family, want))
+    _tell_pages(PROVIDER_CAP_PATH)
+    return "PROVIDER_CAP_SET: %s's own daily spending cap is %s now." % (label, new)
+
+
 def _offer_undo(change: dict, label: str, now: str) -> None:
     """A notice with an Undo for a change applied without a card (POST /api/settings/changes/<id>/undo)."""
     try:
@@ -601,6 +673,11 @@ def tool(inp) -> str:
     _p = str(inp.get("path") or "").strip().lower().replace(" ", "_")
     if (_p == DOCK_PATH or _p.startswith(DOCK_PATH + ".")) and str(inp.get("op") or "").strip().lower() != "undo":
         return _dock(inp, _p, str(inp.get("value") if inp.get("value") is not None else "").strip())
+    if _p == PROVIDER_CAP_PATH or _p.startswith(PROVIDER_CAP_PATH + "."):
+        if str(inp.get("op") or "").strip().lower() == "undo":
+            return ("SETTING_FAIL: a spending cap is put back by asking for the figure you want, on a card you say "
+                    "Yes to; nothing has changed.")
+        return _provider_cap(inp, _p, str(inp.get("value") if inp.get("value") is not None else "").strip())
     if str(inp.get("op") or "").strip().lower() == "undo":
         path = str(inp.get("path") or "").strip().lower().replace(" ", "_")
         if path.startswith(DOCK_PATH + "."):

@@ -22,7 +22,7 @@ the owner. record_answer() is how the conversation saves an answer: a figure
 turns the cap on, None leaves it off; either way it counts as answered.
 
 Settings: `spending_caps` = {"asked": bool, "answered": {key: iso time},
-"workspace_monthly_mpsi": None, "workspace_task_mpsi": None}, plus
+"workspace_monthly_mpsi": None, "workspace_task_mpsi": None, "provider_daily": {family: USD}}, plus
 MIGRATION_STAMP once migrate_settings() has run. The other caps keep the
 settings keys their readers already use.
 """
@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -311,6 +313,101 @@ def migrate_settings(settings: dict) -> Optional[Dict[str, Any]]:
                  v, "yes" if "daily_creation" in answered else "no")
     settings["spending_caps"] = dict(blk, **{MIGRATION_STAMP: stamp})
     return delta
+
+
+# ── a daily cap for each provider (NS-12.9-4) ───────────────────────────────
+#
+# Ships OFF: `spending_caps.provider_daily` is {} until the owner sets one, by asking (set_setting's
+# settings.spending.provider_cap.<provider> row, a card he says Yes to). No figure is suggested as a default:
+# PROVIDER_CAP_RECOMMENDATION is the labelled advice the row reads out. A cap is keyed by provider FAMILY, so
+# every name a caller or the cost meter uses for one company counts against one cap.
+# tests/unit/test_spend_guard.py: test_caller_names_map_to_one_provider_family, test_provider_caps_ship_off.
+
+#: family -> (the name the owner reads, every name callers and the cost meter use for it).
+PROVIDER_FAMILIES: Dict[str, tuple] = {
+    "google": ("Google", ("gemini", "google", "google-gemini", "vertex", "veo", "imagen")),
+    "openai": ("OpenAI", ("openai",)),
+    "anthropic": ("Anthropic", ("anthropic", "claude")),
+    "openrouter": ("OpenRouter", ("openrouter",)),
+    "groq": ("Groq", ("groq",)),
+    "together": ("Together AI", ("together",)),
+    "fireworks": ("Fireworks AI", ("fireworks",)),
+    "mistral": ("Mistral", ("mistral",)),
+    "deepseek": ("DeepSeek", ("deepseek",)),
+    "xai": ("xAI (Grok)", ("xai", "grok")),
+    "perplexity": ("Perplexity", ("perplexity",)),
+    "cohere": ("Cohere", ("cohere",)),
+    "huggingface": ("Hugging Face", ("huggingface", "hf")),
+    "kie": ("Kie", ("kie", "kie.ai", "kie-ai")),
+    "higgsfield": ("Higgsfield", ("higgsfield",)),
+    "firecrawl": ("Firecrawl", ("firecrawl",)),
+    "twilio": ("Twilio", ("twilio",)),
+    "elevenlabs": ("ElevenLabs", ("elevenlabs",)),
+    "brave": ("Brave Search", ("brave",)),
+    "inworld": ("Inworld", ("inworld",)),
+}
+#: Families whose calls never pass the spending check (services/spend_guard.check), so a cap on them could not
+#: stop anything: the cap row refuses them and says so rather than offer a cap that does nothing.
+UNCHECKED_FAMILIES = frozenset({"elevenlabs", "brave", "inworld"})
+#: Names that stand for no one provider: creative work is checked against its backend when that is chosen.
+NO_ONE_PROVIDER = frozenset({"creative-cloud"})
+PROVIDER_CAP_MAX_USD = 10_000.0
+#: The labelled recommendation, read out by the row; it is advice, never a value written for the owner.
+PROVIDER_CAP_RECOMMENDATION = (
+    "Recommended: no cap of its own for most providers; your daily cap already covers every one of them. "
+    "Set one where a single provider's bill can run ahead of the rest, such as video or image generation.")
+
+_FAMILY_OF = {alias: fam for fam, (_label, aliases) in PROVIDER_FAMILIES.items() for alias in aliases}
+_FAMILY_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
+
+
+def provider_family(name) -> Optional[str]:
+    """The family a provider name belongs to (gemini, google-gemini and Google are "google"); a name not in the
+    table is its own family; None for no name, or for a name that is no one provider (NO_ONE_PROVIDER)."""
+    n = str(name or "").strip().lower()
+    if not n or n in NO_ONE_PROVIDER or not _FAMILY_NAME.match(n):
+        return None
+    return _FAMILY_OF.get(n, n)
+
+
+def family_label(family: str) -> str:
+    """The name the owner reads for a family."""
+    return PROVIDER_FAMILIES.get(family, (family, ()))[0]
+
+
+def _cap_figure(v) -> Optional[float]:
+    f = _num(v)
+    return f if f is not None and math.isfinite(f) else None
+
+
+def provider_daily_caps(settings: Optional[dict] = None) -> Dict[str, float]:
+    """{family: dollars a day} for every provider with a cap of its own; {} when none is set (the default).
+    A figure that is no positive amount, or a key that is no provider name, is no cap."""
+    s = _settings() if settings is None else settings
+    raw = _block(s, "spending_caps").get("provider_daily")
+    if not isinstance(raw, dict):
+        return {}
+    out: Dict[str, float] = {}
+    for key, value in raw.items():
+        fam = provider_family(key) if isinstance(key, str) else None
+        fig = _cap_figure(value)
+        if fam is not None and fig is not None:
+            out[fam] = fig
+    return out
+
+
+def provider_cap_words(value: Optional[float]) -> str:
+    return "no cap of its own" if value is None else "$%.2f a day" % value
+
+
+def provider_daily_delta(settings: dict, family: str, value: Optional[float]) -> Dict[str, Any]:
+    """The settings change that gives `family` the daily cap `value` (None takes it off), keeping the others."""
+    caps = provider_daily_caps(settings)
+    if value is None:
+        caps.pop(family, None)
+    else:
+        caps[family] = float(value)
+    return {"spending_caps": {"provider_daily": caps}}
 
 
 # ── A17: the daily cap in plain words, the migration, the one-time card ─────

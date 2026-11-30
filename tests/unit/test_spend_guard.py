@@ -210,3 +210,109 @@ def test_budget_settings_round_trip_the_hard_stop_keys(monkeypatch):
     assert saved["cost_budget"]["hard_stop_monthly"] == 20
     assert saved["cost_budget"]["monthly"] == 50.0, "the alert cap is untouched"
     assert b["hard_stop_monthly_enabled"] is True
+
+
+# ── a daily cap for each provider (NS-12.9-4) ────────────────────────────────
+
+def _provider_caps(monkeypatch, caps, **cost_budget):
+    monkeypatch.setattr(cm, "_load_settings",
+                        lambda: {"cost_budget": cost_budget, "spending_caps": {"provider_daily": caps}})
+
+
+def _spend_with(provider: str, usd: float):
+    cm.record(provider, "sample-model", 100, 50, cost_usd=usd)
+
+
+def test_a_provider_over_its_own_cap_is_refused_while_others_run(monkeypatch):
+    _provider_caps(monkeypatch, {"google": 0.50})
+    _spend_with("gemini", 0.30)
+    _spend_with("google-gemini", 0.25)          # both are Google: 0.55 of its 0.50
+    _spend_with("anthropic", 5.00)              # another provider's spend never counts against Google
+    with pytest.raises(sg.SpendCapReached):
+        sg.check("gemini", what="a Gemini Live voice session")
+    with pytest.raises(sg.SpendCapReached):
+        sg.check("google-gemini", what="google-gemini model call", model="gemini-2.5-pro")
+    sg.check("anthropic", what="anthropic model call")       # no cap of its own, global cap off
+    sg.check("openai", what="OpenAI voice")
+
+
+def test_provider_caps_ship_off(monkeypatch):
+    from agent_friday.core import DEFAULT_SETTINGS
+    from agent_friday.services import spending_caps as sc
+    assert sc.provider_daily_caps(DEFAULT_SETTINGS) == {}
+    assert sc.provider_daily_caps({}) == {}
+    monkeypatch.setattr(cm, "_load_settings", lambda: dict(DEFAULT_SETTINGS))
+    _spend_with("gemini", 500.0)
+    _spend_with("openai", 500.0)
+    sg.check("gemini", what="x")                                 # nothing per provider is on by default
+    sg.check("openai", what="x")
+
+
+def test_local_providers_ignore_provider_caps(monkeypatch):
+    _provider_caps(monkeypatch, {"ollama-local": 0.01, "local-comfyui": 0.01, "llama-cpp-local": 0.01})
+    for p in ("ollama-local", "local-comfyui", "llama-cpp-local"):
+        _spend_with(p, 1.0)
+        sg.check(p, what="a local call")                         # never raises: local work costs nothing
+
+
+def test_the_halt_card_names_the_provider(monkeypatch, _fresh):
+    _provider_caps(monkeypatch, {"kie": 1.00})
+    _spend_with("kie", 1.20)
+    with pytest.raises(sg.SpendCapReached) as ei:
+        sg.check("kie", what="image generation")
+    msg = str(ei.value)
+    assert "for Kie" in msg and "$1.20" in msg and "$1.00" in msg and "a day" in msg
+    assert "Models on this computer keep working" in msg
+    card = next(p for p in _fresh if p["title"].startswith("Paused by your spending cap"))
+    assert "for Kie" in card["body"] and card["actions"] == sg.CAP_ACTIONS
+    rows = sg.recent_halts()
+    assert rows and rows[0]["provider_family"] == "kie" and rows[0]["period"] == "daily"
+
+
+def test_caller_names_map_to_one_provider_family():
+    from agent_friday.services import spending_caps as sc
+    want = {
+        # the direct callers of spend_guard.check
+        "twilio": "twilio", "gemini": "google", "firecrawl": "firecrawl", "openai": "openai",
+        # model_router / egress_gate pass the registry name, the same name cost_meter records spend under
+        "anthropic": "anthropic", "google-gemini": "google", "openrouter": "openrouter", "groq": "groq",
+        "together": "together", "fireworks": "fireworks", "mistral": "mistral", "deepseek": "deepseek",
+        "xai": "xai", "perplexity": "perplexity", "cohere": "cohere", "huggingface": "huggingface",
+        # creative backends, and the other metered names
+        "kie": "kie", "higgsfield": "higgsfield", "elevenlabs": "elevenlabs", "brave": "brave",
+        # spelling a caller might use for the same family
+        "Google": "google", "GEMINI": "google", " openai ": "openai", "kie.ai": "kie",
+    }
+    for name, family in want.items():
+        assert sc.provider_family(name) == family, name
+    # creative-cloud names no one provider: its backend is checked when it is chosen
+    assert sc.provider_family("creative-cloud") is None
+    assert sc.provider_family("") is None and sc.provider_family(None) is None
+    # every family has a plain label to show and say
+    assert all(sc.family_label(f) for f in set(want.values()))
+
+
+def test_a_creative_backend_over_its_cap_is_refused_when_it_is_chosen(monkeypatch):
+    from agent_friday.services import creative_engine as ce
+    _provider_caps(monkeypatch, {"kie": 0.10})
+    _spend_with("kie", 0.20)
+    assert ce._spend_cap_halt("image generation") is None                # the entry check: no family yet
+    halted = ce._spend_cap_halt("image generation", provider="kie")
+    assert halted and halted["status"] == "blocked" and halted["spend_cap"] is True
+    assert ce._spend_cap_halt("image generation", provider="higgsfield") is None
+
+
+def test_a_bad_cap_figure_is_no_cap(monkeypatch):
+    from agent_friday.services import spending_caps as sc
+    assert sc.provider_daily_caps({"spending_caps": {"provider_daily": {
+        "google": "two", "kie": -1, "openai": 0, "anthropic": 1.5, "nonsense!": 1, 3: 4}}}) == {"anthropic": 1.5}
+    assert sc.provider_daily_caps({"spending_caps": {"provider_daily": ["google"]}}) == {}
+
+
+def test_status_lists_each_provider_cap_with_todays_spend(monkeypatch):
+    _provider_caps(monkeypatch, {"google": 1.00, "kie": 0.50})
+    _spend_with("gemini", 0.40)
+    _spend_with("kie", 0.60)
+    rows = {r["family"]: r for r in sg.status()["provider_caps"]}
+    assert rows["google"]["spent_today"] == pytest.approx(0.40) and rows["google"]["tripped"] is False
+    assert rows["kie"]["tripped"] is True and rows["kie"]["label"] == "Kie"

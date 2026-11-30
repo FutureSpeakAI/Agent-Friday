@@ -20,6 +20,7 @@
     '[data-governance-ws]{padding:18px 22px;overflow:auto;color:var(--fr-text);font-family:var(--fr-font-body)}',
     '[data-governance-ws] h2{font-family:var(--fr-font-display);font-size:var(--fr-text-xl);letter-spacing:var(--fr-track-label);color:var(--fr-cyan);margin:0 0 6px}',
     '[data-governance-ws] p[data-style="body"]{color:var(--fr-dim);margin:0 0 12px}',
+    '[data-governance-ws] p[data-style="caption"]{color:var(--fr-dim);font-size:var(--fr-text-sm);margin:0 0 8px}',
     '[data-governance-ws] section[data-a2ui="status_block"]{background:var(--fr-glass);border:1px solid var(--fr-glass-edge);border-radius:12px;padding:12px 14px;margin:12px 0;overflow-x:auto}',
     '[data-governance-ws] [data-a2ui-title]{font-family:var(--fr-font-display);font-size:var(--fr-text-2xs);letter-spacing:var(--fr-track-label);color:var(--fr-label);text-transform:uppercase;margin:0 0 8px}',
     '[data-governance-ws] table{width:100%;min-width:520px;border-collapse:collapse;font-size:var(--fr-text-sm)}',
