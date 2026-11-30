@@ -69,6 +69,7 @@ TOOL_OF = {
     "settings.laya.live_reflex": "live_laya",
     "settings.display.dock": "dock_visibility",
     "settings.tv.memory_access": "tv_memory",
+    "settings.laya.check": "laya_check",
 }
 KEYS_OF = {
     "switch_model": ("capability_routing", "orchestrator_model"),
@@ -82,7 +83,12 @@ KEYS_OF = {
     "live_laya": ("voice_live_reflex",),
     "dock_visibility": ("dock_custom",),
     "tv_memory": ("tv_memory_access",),
+    # A factuality check's mode lives in its signed decision-head file, not in settings: nothing to snapshot.
+    "laya_check": (),
 }
+#: Rows whose change the thirty-day Undo cannot put back honestly: turning a factuality check back ON needs
+#: the owner's press on its own card (services/head_switch), never a settings Undo.
+NO_SETTINGS_UNDO = {"laya_check": "Turning a check back on needs your press on its own card: ask for it to be turned on."}
 LABELS = {
     "switch_model": "the chat model",
     "set_workspace_layout": "a workspace's layout",
@@ -95,6 +101,7 @@ LABELS = {
     "live_laya": "Laya acting on her own during cloud calls",
     "dock_visibility": "which workspaces the dock shows",
     "tv_memory": "what the TV may remember",
+    "laya_check": "a factuality check",
 }
 
 
@@ -172,7 +179,8 @@ def changes(path: str = "", limit: int = 20) -> list:
         if path and r.get("path") != path:
             continue
         out.append({k: r.get(k) for k in ("id", "path", "label", "old", "new", "by", "at", "undone")}
-                   | {"undoable": (not r.get("undone")) and now - float(r.get("at") or 0) <= UNDO_DAYS * 86400})
+                   | {"undoable": (not r.get("undone")) and r.get("tool") not in NO_SETTINGS_UNDO
+                      and now - float(r.get("at") or 0) <= UNDO_DAYS * 86400})
         if len(out) >= limit:
             break
     return out
@@ -198,6 +206,8 @@ def undo(change_id: str = "", path: str = "") -> dict:
             return {"ok": False, "text": "There is no change to undo."}
         if target.get("undone"):
             return {"ok": False, "text": "That change was already undone."}
+        if target.get("tool") in NO_SETTINGS_UNDO:
+            return {"ok": False, "text": NO_SETTINGS_UNDO[target.get("tool")]}
         if time.time() - float(target.get("at") or 0) > UNDO_DAYS * 86400:
             return {"ok": False, "text": "That change is more than %d days old, so it can no longer be undone." % UNDO_DAYS}
         later = [r for r in rows if r.get("path") == target.get("path") and r.get("at", 0) > target.get("at", 0) and not r.get("undone")]
@@ -598,6 +608,8 @@ def tool(inp) -> str:
         row = next((r for r in reversed(_read()) if not r.get("undone") and (not path or r.get("path") == path)), None)
         if row is None:
             return "SETTING_FAIL: There is no change to undo."
+        if row.get("tool") in NO_SETTINGS_UNDO:
+            return "SETTING_FAIL: " + NO_SETTINGS_UNDO[row.get("tool")]
         if row.get("path") == DOCK_PATH and row.get("by") == BY_ASKING:
             # A dock change made because the owner asked is taken back the same way.
             res = undo(change_id=row.get("id"))

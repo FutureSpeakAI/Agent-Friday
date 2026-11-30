@@ -31,8 +31,9 @@ from typing import Callable, Dict, List, Optional
 
 _log = logging.getLogger("friday.retrieval_correct")
 
-#: At most this many passages a second search may add.
+#: At most this many passages, and this many characters of them, a second search may add.
 EXTRA_MAX = 4
+EXTRA_CHARS = 4000
 SURFACE = "library"
 
 _lock = threading.Lock()
@@ -105,10 +106,12 @@ def _added(first: List[dict], second: List[dict]) -> List[dict]:
             if tail.isdigit():
                 per_doc[e.get("doc_id")] = max(per_doc.get(e.get("doc_id"), 0), int(tail))
     next_doc = max(doc_n.values(), default=0)
-    out = []
+    out, chars = [], 0
     for e in second:
         if len(out) >= EXTRA_MAX:
             break
+        if out and chars + len(str(e.get("text") or "")) > EXTRA_CHARS:
+            continue
         if _key(e) in seen or str(e.get("text") or "") in seen_text:
             continue
         d = e.get("doc_id")
@@ -117,6 +120,7 @@ def _added(first: List[dict], second: List[dict]) -> List[dict]:
             doc_n[d] = next_doc
         per_doc[d] = per_doc.get(d, 0) + 1
         out.append(dict(e, label="%d.%d" % (doc_n[d], per_doc[d])))
+        chars += len(str(e.get("text") or ""))
         seen.add(_key(e))
     return out
 

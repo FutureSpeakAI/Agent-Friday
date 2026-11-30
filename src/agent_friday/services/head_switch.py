@@ -2,16 +2,19 @@
 
 Build plan F1-F3 (ftv/program/reference/awesome_llm_apps_gap_audit_2026-11-29_BUILD_PLAN.md). Each check is one
 decision head (services/decision_heads). Every check ships WATCHING: it reads and records, and changes nothing
-anyone sees. This module is the one place the owner turns a check on or off, by chat, by voice (the
-``set_setting`` row ``settings.laya.check.<name>``) or from Settings, and it says what Friday recommends and
-why. It is not a Laya module: Laya never promotes herself (decision_heads A4).
+anyone sees. This module is the one place a check is turned on or off, by chat or by voice (the
+``set_setting`` row ``settings.laya.check.<name>``; there is no Settings page row yet), and it says what Friday
+recommends and why. It is not a Laya module: Laya never promotes herself (decision_heads A4).
 
 The rules, which are decision_heads' own:
   * ON (bolder) only by Stephen's PRESS on screen: this raises a ``laya_threshold`` card whose payload is
     exactly ``decision_heads.card_payload`` for the change and whose title is ``card_text``; a spoken or typed
     yes never approves it (approvals.SCREEN_ONLY_KINDS). The card's decision hook applies it, once.
-  * WATCHING from ON, and OFF, are stricter, so they need no card: back to shipped is ``undo``; off is
-    ``tighten``.
+  * WATCHING from ON, and OFF, are stricter, but Friday still never changes a setting on her own word: asked
+    by a model (the tool), they go through ``setting_proposals.hold`` like every other settings tool, one card
+    waiting for the owner's Yes, and are carried out only on that Yes, recorded as ``owner:setting_card``.
+    Back to shipped is ``undo``; off is ``tighten``. OFF back to WATCHING is bolder: a press, like ON.
+  * The actor is always said truthfully; nothing here defaults to the owner.
 """
 from __future__ import annotations
 
@@ -120,8 +123,10 @@ def _request_back(c: dict) -> dict:
                      "changes it." % c["label"])}
 
 
-def set_mode(name: str, word: str, *, actor: str = "owner") -> dict:
-    """Turn a check on (raises the card), to watching, or off."""
+def set_mode(name: str, word: str, *, actor: str) -> dict:
+    """Turn a check on (raises the press card), to watching, or off. ``actor`` is who asks: ``"model"`` for a tool
+    call, whose stricter change waits for the owner's Yes on a setting card; an ``owner...`` actor only for a path
+    the owner took themselves."""
     c = check_of(name)
     if not c:
         return {"ok": False, "text": "There is no check called %r. The checks: %s." % (name, ", ".join(CHECKS))}
@@ -137,6 +142,15 @@ def set_mode(name: str, word: str, *, actor: str = "owner") -> dict:
     hid = c["head"]
     if have in dh.MODES and dh.MODES.index(want) > dh.MODES.index(have):
         return _request_back(c)                      # off -> watching is bolder: a press, like on
+    if not str(actor or "").startswith("owner"):
+        from agent_friday.services import setting_proposals as sp
+        then = ("record what it would do and change nothing you see" if want == "shadow" else "do nothing at all")
+        held = sp.hold("laya_check", {"action": "set", "check": name, "mode": str(word)},
+                       old=SAID[have], new=SAID[want], label="the check '%s'" % c["label"],
+                       consequence="It would then %s." % then)
+        if held:
+            return {"ok": False, "text": held}
+        actor = "owner:setting_card"                 # carried out on the owner's approved setting card
     try:
         eff = dh.effective(hid) or {}
         if eff.get("source") == "override":
@@ -162,7 +176,7 @@ def _on_decision(record: dict) -> None:
         return
     try:
         if p.get("undo"):
-            dh.undo(hid, actor="owner", card_id=record.get("approval_id"))
+            dh.undo(hid, actor="owner:ui", card_id=record.get("approval_id"))
         else:
             dh.apply_owner_change(hid, p.get("change") or {}, card_id=record.get("approval_id"),
                                   reason="the owner turned the check on")
@@ -189,7 +203,7 @@ def _tool_laya_check(inp) -> str:
         key = name.lower().replace(" ", "_").replace("-", "_")
         rs = [r for r in rows() if r["check"] == key] or rows()
         return " ".join("%s: %s. %s" % (r["label"], SAID.get(r["mode"], r["mode"]), r["why"]) for r in rs)
-    return set_mode(name, str(inp.get("mode") or ""))["text"]
+    return set_mode(name, str(inp.get("mode") or ""), actor="model")["text"]
 
 
 TOOLS = [
