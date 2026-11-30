@@ -32,6 +32,9 @@ HANDLER = "setting_change"
 SETTINGS_TOOLS = frozenset({
     "switch_model", "set_workspace_layout", "show_my_day", "big_mode", "hologram_window",
     "call_mode", "live_laya", "podcast_format", "podcast_length", "set_setting", "tv_memory",
+    # Factuality checks (services/head_switch): never holds a setting card; turning a check ON raises its own
+    # laya_threshold card, which only a press on screen approves.
+    "laya_check",
 })
 APPROVAL_KIND = "governed_action"
 UNDO_DAYS = 30
@@ -66,6 +69,7 @@ TOOL_OF = {
     "settings.laya.live_reflex": "live_laya",
     "settings.display.dock": "dock_visibility",
     "settings.tv.memory_access": "tv_memory",
+    "settings.laya.check": "laya_check",
 }
 KEYS_OF = {
     "switch_model": ("capability_routing", "orchestrator_model"),
@@ -79,7 +83,12 @@ KEYS_OF = {
     "live_laya": ("voice_live_reflex",),
     "dock_visibility": ("dock_custom",),
     "tv_memory": ("tv_memory_access",),
+    # A factuality check's mode lives in its signed decision-head file, not in settings: nothing to snapshot.
+    "laya_check": (),
 }
+#: Rows whose change the thirty-day Undo cannot put back honestly: turning a factuality check back ON needs
+#: the owner's press on its own card (services/head_switch), never a settings Undo.
+NO_SETTINGS_UNDO = {"laya_check": "Turning a check back on needs your press on its own card: ask for it to be turned on."}
 LABELS = {
     "switch_model": "the chat model",
     "set_workspace_layout": "a workspace's layout",
@@ -92,6 +101,7 @@ LABELS = {
     "live_laya": "Laya acting on her own during cloud calls",
     "dock_visibility": "which workspaces the dock shows",
     "tv_memory": "what the TV may remember",
+    "laya_check": "a factuality check",
 }
 
 
@@ -169,7 +179,8 @@ def changes(path: str = "", limit: int = 20) -> list:
         if path and r.get("path") != path:
             continue
         out.append({k: r.get(k) for k in ("id", "path", "label", "old", "new", "by", "at", "undone")}
-                   | {"undoable": (not r.get("undone")) and now - float(r.get("at") or 0) <= UNDO_DAYS * 86400})
+                   | {"undoable": (not r.get("undone")) and r.get("tool") not in NO_SETTINGS_UNDO
+                      and now - float(r.get("at") or 0) <= UNDO_DAYS * 86400})
         if len(out) >= limit:
             break
     return out
@@ -195,6 +206,8 @@ def undo(change_id: str = "", path: str = "") -> dict:
             return {"ok": False, "text": "There is no change to undo."}
         if target.get("undone"):
             return {"ok": False, "text": "That change was already undone."}
+        if target.get("tool") in NO_SETTINGS_UNDO:
+            return {"ok": False, "text": NO_SETTINGS_UNDO[target.get("tool")]}
         if time.time() - float(target.get("at") or 0) > UNDO_DAYS * 86400:
             return {"ok": False, "text": "That change is more than %d days old, so it can no longer be undone." % UNDO_DAYS}
         later = [r for r in rows if r.get("path") == target.get("path") and r.get("at", 0) > target.get("at", 0) and not r.get("undone")]
@@ -373,7 +386,8 @@ PATHS = ("settings.models.chat_model", "settings.display.workspace_layout.<works
          "settings.accessibility.big_mode", "settings.hologram.window.<dial>", "settings.calls.stand_back",
          "settings.podcasts.format.<show>", "settings.podcasts.length.<show>",
          "settings.podcasts.hosts.<a|b>", "settings.laya.live_reflex", "settings.display.dock.<workspace> (show / hide; op=list lists them)",
-         "settings.tv.memory_access (all, shareable or none)")
+         "settings.tv.memory_access (all, shareable or none)",
+         "settings.laya.check.<check> (on, watching or off; no value says the setting and the recommended one)")
 _LAYOUT_VALUES = ("normal", "fullscreen_chat")
 
 
@@ -412,6 +426,11 @@ def _route(path: str, value: str):
         return "live_laya", {"action": "reflex", "mode": v.lower()}
     if p == "settings.tv.memory_access":
         return "tv_memory", {"mode": v}
+    if p.startswith("settings.laya.check"):
+        check = p.split(".", 3)[3] if p.count(".") >= 3 else ""
+        if not v:
+            return "laya_check", {"action": "status", "check": check}
+        return "laya_check", {"action": "set", "check": check, "mode": v.lower()}
     if p.startswith("settings.podcasts.hosts"):
         host = p.split(".", 3)[3] if p.count(".") >= 3 else ""
         host = {"main": "a", "her": "a", "co_host": "b", "cohost": "b"}.get(host, host)
@@ -589,6 +608,8 @@ def tool(inp) -> str:
         row = next((r for r in reversed(_read()) if not r.get("undone") and (not path or r.get("path") == path)), None)
         if row is None:
             return "SETTING_FAIL: There is no change to undo."
+        if row.get("tool") in NO_SETTINGS_UNDO:
+            return "SETTING_FAIL: " + NO_SETTINGS_UNDO[row.get("tool")]
         if row.get("path") == DOCK_PATH and row.get("by") == BY_ASKING:
             # A dock change made because the owner asked is taken back the same way.
             res = undo(change_id=row.get("id"))

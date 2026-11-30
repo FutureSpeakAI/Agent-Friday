@@ -71,7 +71,26 @@ def env(monkeypatch, tmp_path):
                         lambda settings, label: "FRONT PROMPT")
     monkeypatch.setattr("agent_friday.services.build_hours.is_active", lambda *a, **k: False)
     monkeypatch.setattr(vf, "_SEAT", None)
+    # routes/voice keeps who holds the voice-call lease in a module-level set; a holder another test in
+    # this worker left behind turned this lifecycle's grant into a renew (CI, 2026-11-30). Each test here
+    # starts with nobody holding it.
+    monkeypatch.setattr(rv, "_VOICE_LEASE_HOLDERS", set())
     return {"loader": loader, "arb": arb, "dir": tmp_path}
+
+
+@pytest.fixture
+def stray_holder():
+    """A voice-call lease holder left behind by an earlier test in the same worker."""
+    rv._VOICE_LEASE_HOLDERS.add("left-by-another-test")
+    yield
+    rv._VOICE_LEASE_HOLDERS.discard("left-by-another-test")
+
+
+def test_a_holder_another_test_left_behind_does_not_change_this_lifecycle(stray_holder, env):
+    _install(env, "qwen3-4b-instruct-2507")
+    f = rv._arm_voice_front({"voice_front_model": "qwen3-4b-instruct-2507"})
+    assert env["arb"].events == [("grant", "voice_call")]
+    rv._release_voice_front(f)
 
 
 def _install(env, model):

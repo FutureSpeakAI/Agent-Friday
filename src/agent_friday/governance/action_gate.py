@@ -390,6 +390,9 @@ INTERNAL_TOOLS = frozenset({
     # Laya beside a cloud call: reads the call's own receipt; the reflex setting
     # only narrows without a card, widening goes through setting_proposals.
     "live_laya",
+    # Friday's factuality checks (services/head_switch): status reads; watching and off only narrow; on
+    # raises a laya_threshold card that only the owner's press on screen approves.
+    "laya_check",
     # File permissions: lists them, removes one (only ever narrowing what
     # leaves), or raises an approval card. It creates no grant: that happens
     # only when the owner approves the card on screen.
