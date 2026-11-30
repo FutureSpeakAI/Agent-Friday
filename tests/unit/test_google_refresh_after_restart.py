@@ -53,6 +53,9 @@ def marks(monkeypatch):
     problems = getattr(G, "_LAST_PROBLEM", None)
     if isinstance(problems, dict):
         problems.clear()
+    refused = getattr(G, "_REFUSED", None)      # a refusal one test records must not short-cut the next
+    if isinstance(refused, dict):
+        refused.clear()
     return out
 
 
