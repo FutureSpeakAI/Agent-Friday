@@ -116,3 +116,42 @@ def test_the_wording_never_calls_a_suspicion_a_compromise(home, monkeypatch):
     assert "compromised" not in st["summary"].lower() and "nothing has been revoked" in st["summary"].lower()
     compromise.confirm(by="owner:ui")
     assert "compromised" in compromise.status()["summary"].lower()
+
+
+def test_a_cleared_false_alarm_does_not_hide_a_later_one(home, monkeypatch):
+    # An update changes the rules (false alarm, cleared), the owner re-pins, and later the rules change again.
+    from agent_friday.services import compromise
+    ev = {"v": "the rules signature does not match"}
+    monkeypatch.setattr(compromise, "_claws_mismatch", lambda: ev["v"])
+    assert compromise.check()["state"] == "suspected"
+    compromise.clear(by="owner:ui")
+    ev["v"] = None                                  # re-pinned: nothing to see
+    assert compromise.check()["state"] == "clear"
+    ev["v"] = "the rules signature does not match"  # the same words again, later
+    assert compromise.check()["state"] == "suspected"
+
+
+def test_the_rules_evidence_names_both_signatures(home, monkeypatch, tmp_path):
+    import json
+    from agent_friday.governance import action_gate as ag
+    from agent_friday.services import compromise
+    monkeypatch.undo()
+    monkeypatch.setenv("FRIDAY_HOME", str(home))
+    monkeypatch.setattr(ag, "_gov_dir", lambda: tmp_path)
+    (tmp_path / "claws.pin.json").write_text(json.dumps({"claws_hmac": "a1b2c3d4e5f6" + "0" * 52}), encoding="utf-8")
+    monkeypatch.setattr(ag, "claws_hmac", lambda *a, **k: "f6e5d4c3b2a1" + "9" * 52)
+    ev = compromise._claws_mismatch()
+    assert "a1b2c3d4e5f6" in ev and "f6e5d4c3b2a1" in ev
+
+
+def test_confirming_sets_safe_mode_even_when_taking_back_authority_fails(home, monkeypatch):
+    from agent_friday.services import authority, compromise, safe_mode
+    monkeypatch.setattr(compromise, "_ledger_break", lambda: "a break")
+    compromise.check()
+
+    def boom(by):
+        raise authority.AuthorityError("could not write")
+    monkeypatch.setattr(authority, "revoke_all", boom)
+    out = compromise.confirm(by="owner:ui")
+    assert safe_mode.marker_reason() == "compromise_confirmed"
+    assert out["state"] == "confirmed" and "could not write" in out.get("authority_error", "")
