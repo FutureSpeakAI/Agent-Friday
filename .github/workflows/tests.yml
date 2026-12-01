@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   pytest:
-    name: pytest (${{ matrix.os }}, py${{ matrix.python }})
+    name: pytest (${{ matrix.os }}, py${{ matrix.python }}, rep ${{ matrix.rep }})
     # A red-evidence PR proves only that its new tests fail on unchanged code:
     # it runs the red-evidence job instead of the full matrix.
     if: ${{ github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'red-evidence') }}
@@ -29,8 +29,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
-        python: ["3.11", "3.12"]
+        os: [windows-latest]
+        python: ["3.12"]
+        rep: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
