@@ -126,6 +126,15 @@
   <p id="sched-note" role="status"></p>
 </section>
 
+<section id="compromise" aria-labelledby="compromise-h">
+  <h2 id="compromise-h">Suspected compromise</h2>
+  <p>Friday watches for signs that this PC or her data was tampered with: a break in the action ledger, or rules that no longer match their signature here. A suspicion only tells you; nothing is revoked until you confirm it. Confirming takes back all action authority and starts Friday in safe mode next time. Clearing dismisses a false alarm, such as a move to another PC.</p>
+  <p id="compromise-state" role="status"></p>
+  <button id="compromise-confirm" type="button" hidden>Confirm: Friday is compromised</button>
+  <button id="compromise-clear" type="button" hidden>Clear: this is a false alarm</button>
+  <p id="compromise-note" role="status"></p>
+</section>
+
 <section id="authority" aria-labelledby="auth-h">
   <h2 id="auth-h">Revoke all action authority</h2>
   <p>Take back everything Friday may do on your behalf, at once: every waiting approval is withdrawn, every standing permission (pre-approved sends, file and folder grants, desktop control, websites she may act on) is taken back, scheduled jobs are paused and remote channels stopped. Until you restore it, nothing leaves this PC and nothing is read at your connected services. Restoring lifts the hold only; you give permissions back one by one.</p>
@@ -740,6 +749,23 @@
   $('w-send').addEventListener('click', () => wpost('send', { sha256: wSha }));
   $('w-skip').addEventListener('click', () => wpost('skip'));
   $('w-stop').addEventListener('click', () => wpost('answer', { choice: 'never' }));
+  function compromiseState() {
+    api('/api/security/compromise').then(({ d }) => {
+      if (!d) return;
+      text($('compromise-state'), d.summary || '');
+      $('compromise-confirm').hidden = d.state !== 'suspected';
+      $('compromise-clear').hidden = d.state === 'clear';
+    });
+  }
+  $('compromise-confirm').addEventListener('click', () => {
+    if (!confirm('Confirm that Friday is compromised? All action authority is taken back and she starts in safe mode next time.')) return;
+    api('/api/security/compromise/confirm', { method: 'POST', body: '{}' }).then(({ ok, d }) => {
+      text($('compromise-note'), ok ? (d.summary || 'Confirmed.') : (d.error || 'Not done.'));
+      compromiseState(); authState();
+    });
+  });
+  $('compromise-clear').addEventListener('click', () => api('/api/security/compromise/clear', { method: 'POST', body: '{}' })
+    .then(({ ok, d }) => { text($('compromise-note'), ok ? 'Cleared.' : (d.error || 'Not done.')); compromiseState(); }));
   function authState() {
     api('/api/authority').then(({ d }) => {
       text($('auth-state'), d.unreadable
@@ -758,6 +784,7 @@
   });
   $('auth-restore').addEventListener('click', () => api('/api/authority/restore', { method: 'POST', body: '{}' })
     .then(({ ok, d }) => { text($('auth-note'), ok ? 'Restored. Give back the permissions you want, one by one.' + (d.note ? ' ' + d.note : '') : (d.error || 'Not done.')); authState(); }));
+  compromiseState();
   authState();
   weekly();
   caps(); reliability();

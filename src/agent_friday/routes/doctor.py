@@ -806,6 +806,44 @@ def doctor_weekly_act(what):
         return api_error(e, "That could not be done.")
 
 
+# ── Suspicion is not a confirmed compromise (NS-26.25-2; services/compromise.py) ──
+
+@doctor_bp.route("/api/security/compromise", methods=["GET"])
+@login_required
+def compromise_status():
+    from agent_friday.services import compromise
+    try:
+        return jsonify({"status": "ok", **compromise.check()})
+    except compromise.CompromiseError as e:
+        return api_error(e, "The compromise state could not be read.", 500)
+
+
+@doctor_bp.route("/api/security/compromise/confirm", methods=["POST"])
+@login_required
+def compromise_confirm():
+    if not _press_here():
+        return jsonify({"status": "error", "code": "press_required",
+                        "error": "Confirm a compromise on Friday's own page, on this PC."}), 403
+    from agent_friday.services import compromise
+    try:
+        return jsonify({"status": "ok", **compromise.confirm("owner:ui")})
+    except compromise.CompromiseError as e:
+        return api_error(e, "That could not be done.", 500)
+
+
+@doctor_bp.route("/api/security/compromise/clear", methods=["POST"])
+@login_required
+def compromise_clear():
+    if not _press_here():
+        return jsonify({"status": "error", "code": "press_required",
+                        "error": "Clear this on Friday's own page, on this PC."}), 403
+    from agent_friday.services import compromise
+    try:
+        return jsonify({"status": "ok", **compromise.clear("owner:ui")})
+    except compromise.CompromiseError as e:
+        return api_error(e, "That could not be done.", 500)
+
+
 # ── Revoke all action authority (north star §18.12; services/authority.py) ──
 
 @doctor_bp.route("/api/authority", methods=["GET"])
