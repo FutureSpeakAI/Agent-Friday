@@ -306,3 +306,90 @@ def test_installer_icon_exists_with_alpha_and_the_usual_sizes():
     # assets/icons/futurespeak.ico; the scripts it drives point at it too.
     for script in ("install.ps1", "autostart.ps1"):
         assert "assets\\icons\\futurespeak.ico" in _read(f"packaging/windows/{script}")
+
+
+# -- one token source, four outputs (NS-45.1-1) ---------------------------------
+# brand.py also writes the interchange JSON (a version and a hash), Compose (FridayTokens.kt) and Android XML
+# (values/friday_tokens.xml). Each carries the JSON's hash, so a copy in the phone or tablet repo that has drifted is
+# caught. Violet #7B61FF and grey #7A8699 are fills and lines only, never text (contrast under 4.5:1).
+
+import json as _json  # noqa: E402
+
+GENERATED = ("docs/brand/generated/friday_tokens.json", "docs/brand/generated/FridayTokens.kt",
+             "docs/brand/generated/friday_tokens.xml")
+
+
+def test_json_tokens_carry_version_and_hash(brand):
+    d = _json.loads(brand.tokens_json())
+    assert d["version"] == brand.TOKENS_VERSION >= 1
+    assert d["tokens"]["cyan"] == brand.CYAN and d["tokens"]["neutral"] == brand.NEUTRAL
+    assert len(d["tokens"]) == len(brand.TOKENS)
+    assert re.fullmatch(r"[0-9a-f]{64}", d["sha256"])
+    assert d["sha256"] == brand.token_hash()
+    # the hash covers the values: change one and it changes
+    import hashlib
+    body = {k: d[k] for k in ("version", "tokens", "not_text")}
+    assert hashlib.sha256(_json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest() == d["sha256"]
+
+
+def test_kotlin_and_xml_outputs_match_the_json_hash(brand):
+    h = brand.token_hash()
+    kt, xml = brand.compose_kotlin(), brand.android_values_xml()
+    assert f'const val HASH = "{h}"' in kt and "object FridayTokens" in kt
+    assert "val Cyan = Color(0xFF00D4FF)" in kt
+    assert "val CyanSoft = Color(0x1F00D4FF)" in kt          # rgba(0,212,255,0.12): alpha 0.12 -> 0x1F
+    assert "val TextSm = 11.sp" in kt and "const val RevealTimeMs = 350" in kt
+    assert f"<!-- sha256 {h} -->" in xml
+    assert '<color name="fr_cyan">#FF00D4FF</color>' in xml
+    assert '<dimen name="fr_text_sm">11sp</dimen>' in xml and '<integer name="fr_reveal_time_ms">350</integer>' in xml
+    # every colour token is in both outputs
+    for name, value in brand.TOKENS.items():
+        if brand._argb(value) is not None:
+            assert f'name="{brand._xml_name(name)}"' in xml, name
+            assert f"val {brand._kt_name(name)} = Color(" in kt, name
+
+
+def test_the_committed_generated_files_are_current(brand):
+    want = dict(zip(GENERATED, (brand.tokens_json(), brand.compose_kotlin(), brand.android_values_xml())))
+    for rel, text in want.items():
+        assert (ROOT / rel).read_bytes().decode("utf-8") == text, rel + " is stale: run scripts/check_brand_tokens.py --write"
+
+
+def test_check_script_fails_on_a_stale_generated_file(guard, brand, tmp_path):
+    guard.write_generated(tmp_path, brand)
+    assert guard._generated_problems(tmp_path, brand) == []
+    p = tmp_path / GENERATED[1]
+    p.write_text(p.read_text(encoding="utf-8").replace("0xFF00D4FF", "0xFF00D4FE"), encoding="utf-8")
+    probs = guard._generated_problems(tmp_path, brand)
+    assert len(probs) == 1 and "FridayTokens.kt" in probs[0] and "--write" in probs[0]
+    (tmp_path / GENERATED[2]).unlink()
+    assert any("friday_tokens.xml" in x and "missing" in x for x in guard._generated_problems(tmp_path, brand))
+
+
+def test_violet_and_neutral_are_not_text_colours(brand, guard):
+    assert {c.lower() for c in brand.NOT_TEXT} == {"#7b61ff", "#7a8699"}
+    assert not brand.text_colour_ok(brand.VIOLET) and not brand.text_colour_ok("#7A8699")
+    assert brand.text_colour_ok(brand.CYAN) and brand.text_colour_ok(brand.TEXT)
+    assert _json.loads(brand.tokens_json())["not_text"] == sorted(c.lower() for c in brand.NOT_TEXT)
+    assert "fills and lines only" in brand.compose_kotlin()
+    # no text token points at either, and the guard says so if one ever does
+    assert guard._text_colour_problems(brand) == []
+
+    class Fake:
+        NOT_TEXT, TOKENS = brand.NOT_TEXT, dict(brand.TOKENS, **{"--fr-text-dim": brand.VIOLET})
+        text_colour_ok = staticmethod(brand.text_colour_ok)
+    assert any("--fr-text-dim" in x for x in guard._text_colour_problems(Fake))
+
+
+def test_the_copy_script_puts_each_file_in_place_with_its_hash(brand, tmp_path):
+    cp = _load(ROOT / "scripts" / "copy_brand_tokens.py", "_copy_under_test")
+    target = tmp_path / "friday-phone"
+    (target / ".git").mkdir(parents=True)
+    written = cp.copy_into(target, write=False)
+    assert written and not any((target / rel).exists() for rel in written), "a dry run writes nothing"
+    written = cp.copy_into(target, write=True)
+    h = brand.token_hash()
+    for rel in written:
+        assert h in (target / rel).read_text(encoding="utf-8"), rel
+    with pytest.raises(ValueError):
+        cp.copy_into(tmp_path / "not-a-repo", write=True)
