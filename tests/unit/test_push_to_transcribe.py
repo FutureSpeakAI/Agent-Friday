@@ -882,6 +882,13 @@ class _FakeCard:
         return text
 
 
+#: friday_tray imports pystray, which pyproject declares for win32 only (the Linux CI runners do not have it).
+TRAY_WINDOWS_ONLY = pytest.mark.skipif(
+    __import__("sys").platform != "win32",
+    reason="friday_tray needs pystray, which is Windows only; Q3 exception, expires 2027-06-01")
+
+
+@TRAY_WINDOWS_ONLY
 @pytest.mark.parametrize("value,wired", [(True, True), (False, False), ("yes", False), (None, False)])
 def test_the_tray_hands_the_card_field_only_when_review_is_on(monkeypatch, value, wired):
     from agent_friday import friday_tray
@@ -894,6 +901,7 @@ def test_the_tray_hands_the_card_field_only_when_review_is_on(monkeypatch, value
     assert (fn == card.review) if wired else fn is None
 
 
+@TRAY_WINDOWS_ONLY
 def test_with_review_on_and_no_card_nothing_unseen_is_typed(monkeypatch):
     from agent_friday import friday_tray
     tray = friday_tray.PushToTranscribe(server_url="http://127.0.0.1:1")
