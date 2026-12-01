@@ -59156,6 +59156,17 @@ function PushToTranscribeDenyRow({ s, save }) {
     }
   }));
 }
+function PushToTranscribeReviewRow({ s, save }) {
+  const on = s.push_to_transcribe_review === true;
+  return /*#__PURE__*/React.createElement(StRow, {
+    label: "Review before typing",
+    desc: "Off: the words are typed as soon as they are heard. On: they first appear in an editable field on the card. Enter types what is there, Esc types nothing and leaves your clipboard alone. The edited words still never go into a password field."
+  }, /*#__PURE__*/React.createElement("button", {
+    className: `settings-btn ${on ? 'active' : ''}`,
+    style: { fontSize: 11, padding: '5px 10px' },
+    onClick: () => save({ push_to_transcribe_review: !on })
+  }, on ? 'On: edit, then Enter' : 'Off'));
+}
 function PushToTranscribeRows({ s, save }) {
   const [draft, setDraft] = useState(null);
   const on = s.push_to_transcribe !== false;
@@ -59217,6 +59228,7 @@ function PushToTranscribeRows({ s, save }) {
           onClick: () => save({ push_to_transcribe_hold_ms: v })
         }, l)))),
     on && /*#__PURE__*/React.createElement(PushToTranscribeDenyRow, { s: s, save: save }),
+    on && /*#__PURE__*/React.createElement(PushToTranscribeReviewRow, { s: s, save: save }),
     on && /*#__PURE__*/React.createElement(StRow, {
       label: "What the keyboard hook sees"
     }, /*#__PURE__*/React.createElement("div", {

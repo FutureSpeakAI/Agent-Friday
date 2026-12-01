@@ -29,7 +29,10 @@ _COLOR = {
     "clipboard": brand.WARN,
     "error": brand.ERROR,
     "idle": brand.NEUTRAL,
+    "review": brand.CYAN,
 }
+#: How long the review field waits for Enter or Esc before it gives up and types nothing.
+REVIEW_TIMEOUT_S = 120
 #: How long a finished card stays up before fading out, per state.
 _LINGER_MS = {"done": 1200, "idle": 1400, "clipboard": 4000, "error": 6000}
 
@@ -51,6 +54,20 @@ class Indicator:
     def level(self, value):
         if self._started.is_set():
             self._q.put(("level", float(value), ""))
+
+    def review(self, text, timeout=REVIEW_TIMEOUT_S):
+        """Show ``text`` in an editable field on the card (NS-22.10-4). Enter returns the edited words, Esc returns
+        None, and so does no answer within ``timeout`` or a card that cannot be drawn: when in doubt, nothing is
+        typed. Called from the dictation worker thread, never the Tk thread."""
+        self._ensure()
+        if self._failed:
+            return None
+        box = {"done": threading.Event(), "value": None}
+        self._q.put(("review", text, box))
+        if not box["done"].wait(timeout):
+            self._q.put(("review_end", "", box))
+            return None
+        return box["value"]
 
     def close(self):
         self._q.put(("quit", "", ""))
@@ -101,7 +118,21 @@ class Indicator:
         bar = meter.create_rectangle(0, 0, 0, 4, fill=_COLOR["recording"],
                                      outline="")
 
-        state = {"hide_after": None}
+        entry = tk.Entry(frame, bg="#18203a", fg="#e8eefc", insertbackground="#e8eefc", relief="flat",
+                         font=("Segoe UI", 10), width=44)
+        state = {"hide_after": None, "review": None}
+
+        def _end_review(value):
+            box, state["review"] = state["review"], None
+            entry.grid_remove()
+            root.withdraw()
+            if box is not None:
+                box["value"] = value
+                box["done"].set()
+
+        entry.bind("<Return>", lambda _e: _end_review(entry.get()))
+        entry.bind("<KP_Enter>", lambda _e: _end_review(entry.get()))
+        entry.bind("<Escape>", lambda _e: _end_review(None))
 
         def _place():
             """Near the cursor, but always fully on the screen."""
@@ -124,6 +155,29 @@ class Indicator:
                     if kind == "quit":
                         root.destroy()
                         return
+                    if kind == "review":
+                        if state["review"] is not None:
+                            _end_review(None)          # an older review still open is cancelled, never typed
+                        state["review"] = b
+                        if state["hide_after"]:
+                            root.after_cancel(state["hide_after"])
+                            state["hide_after"] = None
+                        dot.itemconfig(blob, fill=_COLOR["review"])
+                        label.config(text="Edit, then Enter to type it. Esc types nothing.")
+                        meter.itemconfig(bar, state="hidden")
+                        entry.delete(0, "end")
+                        entry.insert(0, a or "")
+                        entry.grid(row=2, column=0, columnspan=2, sticky="we", pady=(8, 0))
+                        root.deiconify()
+                        _place()
+                        root.focus_force()
+                        entry.focus_set()
+                        entry.icursor("end")
+                        continue
+                    if kind == "review_end":
+                        if state["review"] is b:
+                            _end_review(None)
+                        continue
                     if kind == "level":
                         meter.coords(bar, 0, 0, max(2, int(332 * min(1.0, a))), 4)
                     elif kind == "show":

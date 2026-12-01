@@ -19908,6 +19908,13 @@ function PushToTranscribeDenyRow({s,save}){
       onBlur={()=>{if(draft!==null)save({push_to_transcribe_denylist:draft.split(',').map(x=>x.trim()).filter(Boolean)});setDraft(null);}}/>
   </StRow>;
 }
+function PushToTranscribeReviewRow({s,save}){
+  const on=s.push_to_transcribe_review===true;
+  return <StRow label="Review before typing" desc="Off: the words are typed as soon as they are heard. On: they first appear in an editable field on the card. Enter types what is there, Esc types nothing and leaves your clipboard alone. The edited words still never go into a password field.">
+    <button className={`settings-btn ${on?'active':''}`} style={{fontSize:11,padding:'5px 10px'}}
+      onClick={()=>save({push_to_transcribe_review:!on})}>{on?'On: edit, then Enter':'Off'}</button>
+  </StRow>;
+}
 function PushToTranscribeRows({s,save}){
   const [draft,setDraft]=useState(null);
   const on=s.push_to_transcribe!==false;
@@ -19949,6 +19956,7 @@ function PushToTranscribeRows({s,save}){
       </div>
     </StRow>}
     {on&&<PushToTranscribeDenyRow s={s} save={save}/>}
+    {on&&<PushToTranscribeReviewRow s={s} save={save}/>}
     {on&&<StRow label="What the keyboard hook sees">
       <div style={{fontSize:11,opacity:0.8,lineHeight:1.6}}>
         <div>Noticing that a key is being <i>held</i> needs a low-level keyboard hook, and Windows hands such a hook every key in the system. So rather than claim it cannot see your typing, here is what it does with it:</div>

@@ -1977,6 +1977,20 @@
  {
   "section": "Voice",
   "panel": "Voice & Tracking",
+  "label": "Review before typing",
+  "kind": "toggle",
+  "keys": [
+   "push_to_transcribe_review"
+  ],
+  "route": "POST /api/settings",
+  "reader_file": "src/agent_friday/friday_tray.py",
+  "reader_needle": "review_on = s.get(\"push_to_transcribe_review\") is True",
+  "status": "ok",
+  "note": "Shown only while the feature is on. The tray hands the card's editable field to PushToTalk.set_review; Esc or no answer types nothing (NS-22.10-4)."
+ },
+ {
+  "section": "Voice",
+  "panel": "Voice & Tracking",
   "label": "Piper voice",
   "kind": "select (one option)",
   "keys": [

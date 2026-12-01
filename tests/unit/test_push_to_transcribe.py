@@ -861,3 +861,43 @@ def test_set_review_turns_it_on_and_off():
     svc.last_result = None
     _dictate(svc)
     assert spy.inserted == ["edited", "hello there"]
+
+
+class _FakeService:
+    def __init__(self):
+        self.reviews = []
+
+    def set_hotkey(self, spec):
+        pass
+
+    def set_denylist(self, names):
+        pass
+
+    def set_review(self, fn):
+        self.reviews.append(fn)
+
+
+class _FakeCard:
+    def review(self, text):
+        return text
+
+
+@pytest.mark.parametrize("value,wired", [(True, True), (False, False), ("yes", False), (None, False)])
+def test_the_tray_hands_the_card_field_only_when_review_is_on(monkeypatch, value, wired):
+    from agent_friday import friday_tray
+    tray = friday_tray.PushToTranscribe(server_url="http://127.0.0.1:1")
+    card = _FakeCard()
+    tray.service, tray.indicator = _FakeService(), card
+    monkeypatch.setattr(tray, "_settings", lambda: {"push_to_transcribe": True, "push_to_transcribe_review": value})
+    assert tray.apply() == tray.ACTIVE
+    fn = tray.service.reviews[-1]
+    assert (fn == card.review) if wired else fn is None
+
+
+def test_with_review_on_and_no_card_nothing_unseen_is_typed(monkeypatch):
+    from agent_friday import friday_tray
+    tray = friday_tray.PushToTranscribe(server_url="http://127.0.0.1:1")
+    tray.service, tray.indicator = _FakeService(), None
+    monkeypatch.setattr(tray, "_settings", lambda: {"push_to_transcribe": True, "push_to_transcribe_review": True})
+    tray.apply()
+    assert tray.service.reviews[-1]("hello") is None

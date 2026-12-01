@@ -1195,6 +1195,9 @@
   "push_to_transcribe_hotkey": {
    "type": "string"
   },
+  "push_to_transcribe_review": {
+   "type": "boolean"
+  },
   "qa_gates": {
    "properties": {
     "enabled": {

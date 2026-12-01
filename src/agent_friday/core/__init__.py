@@ -2679,6 +2679,9 @@ DEFAULT_SETTINGS = {
     # Programs in which the key never opens the microphone (a password manager, say). Empty by default; the
     # owner adds names in Settings. A password field anywhere is never typed into, list or no list.
     "push_to_transcribe_denylist": [],
+    # Review before typing (NS-22.10-4): the words appear in an editable field on the card first; Enter types them,
+    # Esc types nothing. Off by default, so dictation stays one motion for anyone who never turns it on.
+    "push_to_transcribe_review": False,
     "local_voice_tts_voice": "en_US-amy-medium",  # Tier-1 Piper voice id
     # Which synthesizer local voice speaks with. Piper is the default: it is
     # what the CPU tier installs (voice-local-lite), so a fresh machine speaks.
