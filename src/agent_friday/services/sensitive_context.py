@@ -15,12 +15,14 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-SYSTEM_SETTINGS, INSTALLER, PERMISSION_DIALOG, HEALTH = "system_settings", "installer", "permission_dialog", "health"
+SYSTEM_SETTINGS, INSTALLER, PERMISSION_DIALOG, APP_FRAME, HEALTH = (
+    "system_settings", "installer", "permission_dialog", "app_frame", "health")
 
 LABELS = {
     SYSTEM_SETTINGS: "Windows settings or a system tool",
     INSTALLER: "a software installer",
     PERMISSION_DIALOG: "a permission prompt",
+    APP_FRAME: "a Windows app Friday cannot name from its window (Windows Settings runs this way)",
     HEALTH: "a health site",
 }
 
@@ -29,10 +31,17 @@ _SYSTEM_SETTINGS_APPS = frozenset({
     "useraccountcontrolsettings.exe", "msconfig.exe", "secpol.exe", "compmgmtlauncher.exe", "systempropertiesadvanced.exe",
 })
 _PERMISSION_APPS = frozenset({"consent.exe", "credentialuibroker.exe", "credwiz.exe"})
+# Windows 11 Settings and other store apps draw inside a frame owned by ApplicationFrameHost.exe, so the window names
+# the frame, not the app. Friday cannot tell Settings from Calculator there, so it asks.
+_APP_FRAMES = frozenset({"applicationframehost.exe"})
 _INSTALLER_APP = re.compile(r"^msiexec\.exe$|setup|install|^unins\d+\.exe$")
 
 _HEALTH_WORDS = re.compile(r"health|clinic|hospital|medical|pharmacy|patient|mychart|kaiser")
-_HEALTH_SITES = frozenset({"kp.org"})
+_HEALTH_SITES = frozenset({
+    "kp.org", "myuhc.com", "uhc.com", "aetna.com", "anthem.com", "cigna.com", "humana.com", "bcbs.com",
+    "zocdoc.com", "labcorp.com", "questdiagnostics.com", "nhs.uk", "va.gov", "cvs.com", "walgreens.com",
+    "goodrx.com", "teladoc.com", "onemedical.com",
+})
 
 
 def _app(name) -> str:
@@ -40,12 +49,14 @@ def _app(name) -> str:
 
 
 def desktop_kind(app) -> Optional[str]:
-    """system_settings | installer | permission_dialog | None for a program name or path."""
+    """system_settings | installer | permission_dialog | app_frame | None for a program name or path."""
     a = _app(app)
     if not a:
         return None
     if a in _PERMISSION_APPS:
         return PERMISSION_DIALOG
+    if a in _APP_FRAMES:
+        return APP_FRAME
     if a in _SYSTEM_SETTINGS_APPS:
         return SYSTEM_SETTINGS
     if _INSTALLER_APP.search(a):
