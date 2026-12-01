@@ -44,12 +44,24 @@ def _reads_a_meeting(evidence) -> bool:
 
 def write(question: str, evidence: list[dict], *, model: str | None = None, stamp: dict | None = None,
           receipt: str | None = None) -> dict:
-    """{"ok": True, "text"} with footnote tokens, or {"ok": False, "reason"}."""
+    """{"ok": True, "text"} with footnote tokens, or {"ok": False, "reason"}. With the Library evidence check
+    on (services/library/typed_answer, build plan F2) it also carries ``answer``, the typed answer, and may be a
+    refusal written without asking any model; off and watching return exactly what they always did."""
+    from agent_friday.services.library import typed_answer
+    m = typed_answer.mode()
+    checking = m == "act"
+    if checking and evidence:
+        why = typed_answer.refusal(question, evidence)
+        if why:                                         # decided before any model is asked
+            return {"ok": True, "text": typed_answer.REFUSAL_TEXT, "model": None, "stamp": stamp,
+                    "answer": typed_answer.refused(why)}
     model = model or seat_model()
     if not model:
         return {"ok": False, "reason": "no local model is loaded to write it"}
     if not evidence:
         return {"ok": False, "reason": "nothing to answer from"}
+    if m == "shadow":                                   # off reads nothing at all
+        _watch(question, evidence)
     if _reads_a_meeting(evidence):
         from agent_friday.services.local_only_guard import is_cloud_model_tag
         if is_cloud_model_tag(model):
@@ -66,8 +78,24 @@ def write(question: str, evidence: list[dict], *, model: str | None = None, stam
     trace = [{"name": "search_library", "input": {},
               "result": '{"refs": %s, "stamp": %s, "receipt": %s}\n' % (_json(refs), _json(stamp), _json(receipt))}]
     text = delink(text)
+    typed = typed_answer.build(text, evidence) if checking else None      # labels are still [1.2] here
     text, _flagged = cite.finish(text, trace)
-    return {"ok": True, "text": text, "model": model, "stamp": stamp}
+    out = {"ok": True, "text": text, "model": model, "stamp": stamp}
+    if typed is not None:
+        note = typed_answer.check_note(typed)
+        if note:
+            out["text"] = text.rstrip() + "\n\n" + note      # added, never a word of the answer removed
+        out["answer"] = typed
+    return out
+
+
+def _watch(question: str, evidence: list) -> None:
+    """Watching: queue the evidence check's reading of these passages; it changes nothing."""
+    try:
+        from agent_friday.services import evidence_heads
+        evidence_heads.shadow_memory(question, [str(e.get("text") or "") for e in evidence], surface="library_answer")
+    except Exception:  # noqa: BLE001 - a reading never touches the answer
+        pass
 
 
 _INLINE_LINK = re.compile(r"\[([^\]]{0,200})\]\(\s*(?:<[^>]*>|(?:[^()\s]|\([^()]*\))*)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
