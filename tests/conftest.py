@@ -524,7 +524,7 @@ def _fresh_swr_cache():
 
 
 @pytest.fixture(autouse=True)
-def _own_action_ledger(tmp_path_factory, monkeypatch):
+def _own_action_ledger(tmp_path_factory):
     """Every test writes to an action ledger of its own (services/action_ledger.py).
     Receipts, decisions and activity rows from one test must not show up in the
     next one's reads, and a test that breaks the chain on purpose must not hold
@@ -538,10 +538,21 @@ def _own_action_ledger(tmp_path_factory, monkeypatch):
     name = uuid.uuid4().hex
     d = tmp_path_factory.getbasetemp() / "ledgers" / name[:2] / name
     d.mkdir(parents=True)
-    monkeypatch.setenv("FRIDAY_LEDGER_DIR", str(d))
+    # Switched through action_ledger.use_test_dir, which waits for an append still running from an earlier
+    # test (a background thread left by another file on this worker): a bare environment write let that
+    # append put its record in the old folder and its head in this one, and this test's ledger then read as
+    # changed on disk, holding every outward action (tests/unit/test_ledger_switch_waits_for_an_append.py).
+    before = os.environ.get("FRIDAY_LEDGER_DIR")
     try:
-        from agent_friday.services import action_ledger, action_journal
-        action_ledger.reset_caches()
+        from agent_friday.services import action_ledger
+    except Exception:
+        action_ledger = None
+    if action_ledger is not None:
+        action_ledger.use_test_dir(str(d))
+    else:
+        os.environ["FRIDAY_LEDGER_DIR"] = str(d)
+    try:
+        from agent_friday.services import action_journal
         action_journal.reset()
     except Exception:
         pass
@@ -552,11 +563,13 @@ def _own_action_ledger(tmp_path_factory, monkeypatch):
     except Exception:
         pass
     yield
-    try:
-        from agent_friday.services import action_ledger
-        action_ledger.reset_caches()
-    except Exception:
-        pass
+    # put back what was there, through the same wait (the test may have set its own folder)
+    if action_ledger is not None:
+        action_ledger.use_test_dir(before)
+    elif before is None:
+        os.environ.pop("FRIDAY_LEDGER_DIR", None)
+    else:
+        os.environ["FRIDAY_LEDGER_DIR"] = before
 
 
 class NetworkModelDownload(RuntimeError):

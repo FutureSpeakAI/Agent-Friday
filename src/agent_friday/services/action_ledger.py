@@ -247,6 +247,25 @@ def _check_dir() -> Path:
     return d
 
 
+def use_test_dir(path: Optional[str]) -> Optional[str]:
+    """Tests only: point the ledger at `path` (FRIDAY_LEDGER_DIR; None removes it) and forget the
+    caches. Returns the value it replaced.
+
+    Done under the ledger's own lock, so it waits for an append in flight: one append looks the folder
+    up more than once (its record, then its head), and a background thread left by an earlier test that
+    was still appending would otherwise put its record in the old folder and its head in this one, and
+    this folder's ledger would read as changed on disk (tests/unit/test_ledger_switch_waits_for_an_append.py).
+    The real app never moves its ledger this way (FRIDAY_LEDGER_DIR is read only under FRIDAY_TESTING)."""
+    with _TLOCK:
+        before = os.environ.get("FRIDAY_LEDGER_DIR")
+        if path is None:
+            os.environ.pop("FRIDAY_LEDGER_DIR", None)
+        else:
+            os.environ["FRIDAY_LEDGER_DIR"] = str(path)
+        reset_caches()
+    return before
+
+
 def reset_caches() -> None:
     with _TLOCK:
         _STATE.clear()
