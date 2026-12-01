@@ -247,9 +247,10 @@ def _check_dir() -> Path:
     return d
 
 
-def use_test_dir(path: Optional[str]) -> Optional[str]:
+def use_test_dir(path: Optional[str], setenv: Optional[Callable[[str, str], None]] = None) -> Optional[str]:
     """Tests only: point the ledger at `path` (FRIDAY_LEDGER_DIR; None removes it) and forget the
-    caches. Returns the value it replaced.
+    caches. Returns the value it replaced. `setenv` (a pytest monkeypatch.setenv) makes the write through
+    it, so the test's own undo stack puts the value back in the right order.
 
     Done under the ledger's own lock, so it waits for an append in flight: one append looks the folder
     up more than once (its record, then its head), and a background thread left by an earlier test that
@@ -260,6 +261,8 @@ def use_test_dir(path: Optional[str]) -> Optional[str]:
         before = os.environ.get("FRIDAY_LEDGER_DIR")
         if path is None:
             os.environ.pop("FRIDAY_LEDGER_DIR", None)
+        elif setenv is not None:
+            setenv("FRIDAY_LEDGER_DIR", str(path))
         else:
             os.environ["FRIDAY_LEDGER_DIR"] = str(path)
         reset_caches()

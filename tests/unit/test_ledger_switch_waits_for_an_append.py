@@ -57,11 +57,26 @@ def test_switching_folders_waits_for_an_append_in_flight(tmp_path, monkeypatch):
 
 
 def test_the_root_conftest_switches_through_the_waiting_seam():
-    """The per-test ledger fixture uses use_test_dir, not a bare environment write."""
+    """The per-test ledger fixture switches through use_test_dir (under the ledger lock), writing through
+    monkeypatch so the undo stack puts the earlier value back in order, also after a test that set its
+    own folder with monkeypatch.setenv."""
     import inspect
     from pathlib import Path
     src = (Path(__file__).resolve().parents[1] / "conftest.py").read_text(encoding="utf-8")
     start = src.index("def _own_action_ledger(")
     body = src[start:src.index("\n@pytest.fixture", start)]
-    assert "use_test_dir(" in body and 'setenv("FRIDAY_LEDGER_DIR"' not in body, body
+    assert "use_test_dir(str(d), setenv=monkeypatch.setenv)" in body, body
+    assert 'os.environ["FRIDAY_LEDGER_DIR"]' not in body, body
     assert "_TLOCK" in inspect.getsource(al.use_test_dir)
+
+
+def test_switching_through_monkeypatch_puts_the_earlier_folder_back_in_order(tmp_path, monkeypatch):
+    """A test that sets its own folder: after the undo, the fixture's folder and then the earlier value."""
+    import os
+    fixture_dir = os.environ.get("FRIDAY_LEDGER_DIR")
+    mine = tmp_path / "this_tests_own"
+    mine.mkdir()
+    before = al.use_test_dir(str(mine), setenv=monkeypatch.setenv)
+    assert before == fixture_dir and os.environ["FRIDAY_LEDGER_DIR"] == str(mine)
+    monkeypatch.undo()
+    assert os.environ.get("FRIDAY_LEDGER_DIR") != str(mine)

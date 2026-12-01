@@ -524,7 +524,7 @@ def _fresh_swr_cache():
 
 
 @pytest.fixture(autouse=True)
-def _own_action_ledger(tmp_path_factory):
+def _own_action_ledger(tmp_path_factory, monkeypatch):
     """Every test writes to an action ledger of its own (services/action_ledger.py).
     Receipts, decisions and activity rows from one test must not show up in the
     next one's reads, and a test that breaks the chain on purpose must not hold
@@ -542,15 +542,16 @@ def _own_action_ledger(tmp_path_factory):
     # test (a background thread left by another file on this worker): a bare environment write let that
     # append put its record in the old folder and its head in this one, and this test's ledger then read as
     # changed on disk, holding every outward action (tests/unit/test_ledger_switch_waits_for_an_append.py).
-    before = os.environ.get("FRIDAY_LEDGER_DIR")
+    # The value goes through monkeypatch (under the ledger lock), so the undo stack puts back what was
+    # there in the right order, also for a test that sets its own folder with monkeypatch.setenv.
     try:
         from agent_friday.services import action_ledger
     except Exception:
         action_ledger = None
     if action_ledger is not None:
-        action_ledger.use_test_dir(str(d))
+        action_ledger.use_test_dir(str(d), setenv=monkeypatch.setenv)
     else:
-        os.environ["FRIDAY_LEDGER_DIR"] = str(d)
+        monkeypatch.setenv("FRIDAY_LEDGER_DIR", str(d))
     try:
         from agent_friday.services import action_journal
         action_journal.reset()
@@ -563,13 +564,10 @@ def _own_action_ledger(tmp_path_factory):
     except Exception:
         pass
     yield
-    # put back what was there, through the same wait (the test may have set its own folder)
+    # monkeypatch's undo puts the earlier value back after this; any later switch to a test's folder is
+    # the next test's setup, which waits as above.
     if action_ledger is not None:
-        action_ledger.use_test_dir(before)
-    elif before is None:
-        os.environ.pop("FRIDAY_LEDGER_DIR", None)
-    else:
-        os.environ["FRIDAY_LEDGER_DIR"] = before
+        action_ledger.reset_caches()
 
 
 class NetworkModelDownload(RuntimeError):
