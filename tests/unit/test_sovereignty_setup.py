@@ -134,3 +134,12 @@ def test_marks_survive_a_restart(tmp_path):
     ss.mark("autonomy", "done", by="owner:ui")
     assert (tmp_path / "sovereignty_setup.json").exists()
     assert ss._marks()["autonomy"]["mark"] == "done"
+
+
+def test_both_ui_files_show_the_card_in_the_setup_checklist():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    for page in ("index.html", "ui_parts/app.html"):
+        html = (root / page).read_text(encoding="utf-8")
+        assert "function SovereigntySetupCard()" in html and "/api/sovereignty-setup" in html, page
+        assert html.count("SovereigntySetupCard") >= 2, page + ": defined and used in the checklist"

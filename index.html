@@ -54168,13 +54168,45 @@ function SetupChat({
 
 // ── Settings: the setup checklist and "Your profile" ────────────────────────
 
+// "Complete your sovereignty setup" (NS-37.9-2): the newer first-run steps, for an install that predates them.
+// Each step's state is read by the server from the module that owns it (services/sovereignty_setup.py); a mark
+// needs a press on this PC. Shown only on an existing install, and only while a step still waits.
+function SovereigntySetupCard() {
+  const [v, setV] = React.useState(null);
+  const [msg, setMsg] = React.useState('');
+  const load = () => fetch('/api/sovereignty-setup').then(r => r.json()).then(d => { if (d && d.status === 'ok') setV(d); }).catch(() => {});
+  React.useEffect(() => { load(); }, []);
+  if (!v || !v.applies || !v.waiting) return null;
+  const mark = (step, what) => {
+    setMsg('');
+    fetch('/api/sovereignty-setup', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({step, mark: what})})
+      .then(r => r.json()).then(d => { if (d && d.status === 'ok') setV(d); else setMsg((d && d.error) || 'Could not save that.'); })
+      .catch(() => setMsg('Could not save that.'));
+  };
+  const words = {to_do: 'To do', done: 'Done', skipped: 'Skipped, waiting here', not_available: 'Not available yet', unknown: 'Could not be checked'};
+  const h = React.createElement;
+  return h('div', {className: 'card', 'data-testid': 'sovereignty-setup', style: {marginBottom: 12}},
+    h('div', {style: {fontWeight: 600, fontSize: 13, marginBottom: 4}}, 'Complete your sovereignty setup'),
+    h('div', {style: {fontSize: 11, opacity: 0.8, marginBottom: 8}},
+      'This install predates some setup steps. Each line shows what is true now. ' + v.waiting + ' still waiting.'),
+    (v.steps || []).map(st => h('div', {key: st.id, 'data-step': st.id, style: {padding: '6px 0', borderTop: '1px solid rgba(255,255,255,0.05)'}},
+      h('div', {style: {display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap'}},
+        h('span', {style: {fontSize: 12}}, st.title),
+        h('span', {style: {fontSize: 11, opacity: 0.8}}, words[st.state] || st.state)),
+      h('div', {style: {fontSize: 11, opacity: 0.75, marginTop: 2, overflowWrap: 'anywhere'}}, st.detail || ''),
+      st.state !== 'done' && st.state !== 'not_available' && h('div', {style: {display: 'flex', gap: 6, marginTop: 4}},
+        st.can_mark_done && h('button', {className: 'btn', style: {fontSize: 10}, onClick: () => mark(st.id, 'done')}, 'I have reviewed this'),
+        st.can_skip && st.state !== 'skipped' && h('button', {className: 'btn', style: {fontSize: 10}, onClick: () => mark(st.id, 'skipped')}, 'Skip for now'),
+        st.state === 'skipped' && h('button', {className: 'btn', style: {fontSize: 10}, onClick: () => mark(st.id, 'clear')}, 'Undo skip')))),
+    msg && h('div', {role: 'alert', style: {fontSize: 11, color: '#ffab9f', marginTop: 6}}, msg));
+}
 function SettingsSetupChecklist({
   s
 }) {
   return /*#__PURE__*/React.createElement(StSection, {
     title: "Setup checklist",
     desc: ("Everything " + fridayName() + " can connect to, with exactly what each one asks for. Anything you skipped in the setup chat waits here.")
-  }, /*#__PURE__*/React.createElement(SetupConnectionsPanel, null), /*#__PURE__*/React.createElement(QuietHoursOffer, {
+  }, /*#__PURE__*/React.createElement(SovereigntySetupCard, null), /*#__PURE__*/React.createElement(SetupConnectionsPanel, null), /*#__PURE__*/React.createElement(QuietHoursOffer, {
     s: s
   }));
 }
