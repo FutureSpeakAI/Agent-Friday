@@ -333,3 +333,12 @@ occurrences in `index.html`.
 - **Her name.** Done: the interface reads her name through `fridayName()` (see above). Left by rule: the scene's two lines and the avatar's Evolution section, which belong to the avatar session.
 - **States, headings, shortcuts.** Empty and loading lines have no shared component, section headings mix case, and there is no list of the global shortcuts.
 - **Literals in general.** `#00d4ff`, `rgba(0,212,255,…)`, `#f59e0b`, `#00ff80` and `#ff0080` are still spelled as literals throughout `index.html` and `ui_parts/app.html`. The tokens exist so those can move to `var(--fr-*)` without a value changing.
+
+## The phone and tablet copies (NS-45.1-1)
+
+`brand.py` also writes three copies of the same tokens for the Android apps, in `docs/brand/generated/`:
+`friday_tokens.json` (the interchange copy, with a version and a sha256), `FridayTokens.kt` (Compose) and
+`friday_tokens.xml` (Android resources). Each carries the JSON's hash. `scripts/check_brand_tokens.py --write`
+regenerates them, and the check fails when one is stale. `scripts/copy_brand_tokens.py <worktree> --write` copies
+them into a friday-phone or friday-tablet worktree. Violet `#7B61FF` and grey `#7A8699` are fills and lines only,
+never text (contrast under 4.5:1); the check fails if a text token ever holds one.

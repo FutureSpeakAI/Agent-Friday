@@ -15,7 +15,10 @@ What it enforces:
 4. Orbitron never falls back to a monospace face in a UI source, and every
    Orbitron `font-family` names a fallback.
 5. `.status-dot` has one base definition per UI file.
-6. Decoration never carries a status hue: no `--c-*`, `--lane-*` or `--cat-*`
+6. The generated copies for the phone and the tablet (docs/brand/generated: friday_tokens.json,
+   FridayTokens.kt, friday_tokens.xml) match brand.py, and no text token holds violet or neutral
+   (NS-45.1-1). `--write` writes them. scripts/copy_brand_tokens.py copies them into the other repos.
+7. Decoration never carries a status hue: no `--c-*`, `--lane-*` or `--cat-*`
    custom property points at a status token or hex, `ACCOUNT_PALETTE` holds no
    status hue, and the off-brand values earlier surfaces spelled for
    themselves do not come back.
@@ -119,6 +122,53 @@ def _token_problems(root: Path, brand) -> list:
     for name, value in RESERVED_PINS.items():
         if getattr(brand, name).lower() != value:
             problems.append(f"brand.py: {name} is {getattr(brand, name)}; the shipped reserved value is {value}")
+    return problems
+
+
+#: The generated copies for the phone and the tablet (NS-45.1-1): path -> the brand.py function that writes it.
+GENERATED_FILES = (
+    ("docs/brand/generated/friday_tokens.json", "tokens_json"),
+    ("docs/brand/generated/FridayTokens.kt", "compose_kotlin"),
+    ("docs/brand/generated/friday_tokens.xml", "android_values_xml"),
+)
+
+
+def _lf(text: str) -> str:
+    """A checkout that turned line ends into CRLF is not a stale copy."""
+    return text.replace(chr(13) + chr(10), chr(10))
+
+
+def write_generated(root: Path, brand) -> list:
+    """Write the JSON, Kotlin and XML copies; returns the paths changed."""
+    changed = []
+    for rel, fn in GENERATED_FILES:
+        path = Path(root) / rel
+        want = getattr(brand, fn)()
+        if not path.is_file() or _lf(path.read_bytes().decode("utf-8", "replace")) != want:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(want.encode("utf-8"))
+            changed.append(rel)
+    return changed
+
+
+def _generated_problems(root: Path, brand) -> list:
+    problems = []
+    for rel, fn in GENERATED_FILES:
+        path = Path(root) / rel
+        if not path.is_file():
+            problems.append(f"{rel}: generated file is missing (run scripts/check_brand_tokens.py --write)")
+        elif _lf(path.read_bytes().decode("utf-8", "replace")) != getattr(brand, fn)():
+            problems.append(f"{rel}: stale, it differs from brand.py (run scripts/check_brand_tokens.py --write)")
+    return problems
+
+
+def _text_colour_problems(brand) -> list:
+    """Violet and neutral are fills and lines only: no text token may hold either (contrast under 4.5:1)."""
+    problems = []
+    for name, value in brand.TOKENS.items():
+        is_text = name in getattr(brand, "TEXT_TOKENS", ()) or name.startswith("--fr-text")
+        if is_text and not brand.text_colour_ok(value):
+            problems.append(f"brand.py: {name} is {value}, which is a fill and line colour only, never text")
     return problems
 
 
@@ -258,7 +308,8 @@ def find_problems(root: Path = REPO_ROOT) -> list:
     brand = load_brand(root)
     return (_token_problems(root, brand) + _python_problems(root, brand)
             + _font_problems(root) + _status_dot_problems(root)
-            + _decoration_problems(root, brand) + _page_card_problems(root, brand))
+            + _decoration_problems(root, brand) + _page_card_problems(root, brand)
+            + _generated_problems(root, brand) + _text_colour_problems(brand))
 
 
 def main(argv=None) -> int:
@@ -266,6 +317,8 @@ def main(argv=None) -> int:
     if "--write" in argv:
         for rel in write_blocks():
             print(f"[brand] rewrote the token block in {rel}")
+        for rel in write_generated(REPO_ROOT, load_brand(REPO_ROOT)):
+            print(f"[brand] wrote {rel}")
     problems = find_problems()
     for p in problems:
         print(f"[brand] {p}", file=sys.stderr)

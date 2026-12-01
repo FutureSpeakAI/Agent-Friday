@@ -352,7 +352,8 @@ def test_kotlin_and_xml_outputs_match_the_json_hash(brand):
 def test_the_committed_generated_files_are_current(brand):
     want = dict(zip(GENERATED, (brand.tokens_json(), brand.compose_kotlin(), brand.android_values_xml())))
     for rel, text in want.items():
-        assert (ROOT / rel).read_bytes().decode("utf-8") == text, rel + " is stale: run scripts/check_brand_tokens.py --write"
+        got = (ROOT / rel).read_bytes().decode("utf-8").replace(chr(13) + chr(10), chr(10))
+        assert got == text, rel + " is stale: run scripts/check_brand_tokens.py --write"
 
 
 def test_check_script_fails_on_a_stale_generated_file(guard, brand, tmp_path):
