@@ -124,13 +124,15 @@ def _approved(post_id, decided_hours_ago):
     finally:
         ag.authorize_external = real
     cards = _cards(post_id)
-    assert len(cards) == 1, {
+    assert len(cards) == 1, "DIAG verdicts=%r hold=%r stop=%r decided=%r threads=%r REST=%s" % (
+        seen, ag.outward_hold(), _core.GLOBAL_STOP.is_set(), ag.owner_decision(),
+        sorted(t.name for t in threading.enumerate()), {
         "DIAG": True, "rpa": rpa, "status_before": before,
         "status_after": cpl.get_post(post_id)["post"]["targets"][0]["status"],
         "verdicts": seen, "hold": ag.outward_hold(), "stop": _core.GLOBAL_STOP.is_set(),
         "decided": ag.owner_decision(), "auth": pub._auth_get(cpl.get_post(post_id)["post"]["targets"][0]["id"]),
         "threads": sorted(t.name for t in threading.enumerate()),
-        "store_cards": len(ap.list_approvals()), "now": time.time()}
+        "store_cards": len(ap.list_approvals()), "now": time.time()})
     aid = cards[0]["approval_id"]
     ap.decide(aid, "approve", decided_by="owner")
     recs = ap._read_store()
