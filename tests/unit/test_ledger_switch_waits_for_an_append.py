@@ -70,13 +70,20 @@ def test_the_root_conftest_switches_through_the_waiting_seam():
     assert "_TLOCK" in inspect.getsource(al.use_test_dir)
 
 
-def test_switching_through_monkeypatch_puts_the_earlier_folder_back_in_order(tmp_path, monkeypatch):
-    """A test that sets its own folder: after the undo, the fixture's folder and then the earlier value."""
+def test_switching_through_monkeypatch_puts_the_earlier_folder_back_in_order(tmp_path):
+    """A switch written through a monkeypatch is undone by it: the folder before the switch comes back exactly."""
     import os
+
+    import pytest as _pytest
     fixture_dir = os.environ.get("FRIDAY_LEDGER_DIR")
+    assert fixture_dir, "the root conftest gives this test a folder of its own"
     mine = tmp_path / "this_tests_own"
     mine.mkdir()
-    before = al.use_test_dir(str(mine), setenv=monkeypatch.setenv)
-    assert before == fixture_dir and os.environ["FRIDAY_LEDGER_DIR"] == str(mine)
-    monkeypatch.undo()
-    assert os.environ.get("FRIDAY_LEDGER_DIR") != str(mine)
+    mp = _pytest.MonkeyPatch()
+    try:
+        before = al.use_test_dir(str(mine), setenv=mp.setenv)
+        assert before == fixture_dir and os.environ["FRIDAY_LEDGER_DIR"] == str(mine)
+        assert al.ledger_dir() == mine
+    finally:
+        mp.undo()
+    assert os.environ.get("FRIDAY_LEDGER_DIR") == fixture_dir
