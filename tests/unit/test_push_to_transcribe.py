@@ -748,3 +748,116 @@ def test_the_settings_copy_promises_only_what_the_code_does():
         html = (root / page).read_text(encoding="utf-8")
         assert "a password field that Windows can recognise as one" in html, page
         assert "It never types into a password field, and" not in html, page
+
+
+# ── Review before typing (NS-22.10-4) ───────────────────────────────────────────────────────────
+
+class Reviewer:
+    """Stands in for the card's editable field: records what it was shown, answers with `answer`."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.shown = []
+
+    def __call__(self, text):
+        self.shown.append(text)
+        return self.answer(text) if callable(self.answer) else self.answer
+
+
+def _review_svc(spy, review, insert=None):
+    return ptt.PushToTalk(
+        hotkey="alt+t", hold_ms=30, transcribe=lambda pcm: "hello there",
+        insert=insert or spy.insert, indicator=spy, replay=spy.replay, recorder_factory=FakeRecorder,
+        modifiers_held=lambda mods: True, review=review)
+
+
+def _dictate(svc):
+    svc.on_key_event(VK_T, True)
+    time.sleep(0.12)
+    svc.on_key_event(VK_T, False)
+    _settle(svc)
+
+
+def test_review_mode_inserts_the_edited_text_not_the_raw_text():
+    spy, rev = Spy(), Reviewer(lambda t: "Hello there, Sam.")
+    svc = _review_svc(spy, rev)
+    _dictate(svc)
+    assert rev.shown == ["hello there"], "the field opens with what was heard"
+    assert spy.inserted == ["Hello there, Sam."]
+    assert spy.target is svc._target, "the edited words go to the window chosen at key-down"
+
+
+def test_review_cancel_inserts_nothing_and_leaves_clipboard_alone():
+    spy, clip, sent = Spy(), FakeClip("old"), []
+
+    def real_insert(text, target=None):
+        return ptt.insert_text(text, send_input=lambda: sent.append(1), clipboard=clip, probe=FakeProbe())
+
+    svc = _review_svc(spy, Reviewer(None), insert=real_insert)
+    _dictate(svc)
+    assert sent == [] and clip.history == [] and clip.value == "old"
+    assert svc.last_result["ok"] is False and svc.last_result["text"] == ""
+    assert any(state == "idle" and "nothing was typed" in msg.lower() for state, msg in spy.notes)
+
+
+def test_an_edit_cleared_to_nothing_types_nothing():
+    spy = Spy()
+    svc = _review_svc(spy, Reviewer("   "))
+    _dictate(svc)
+    assert spy.inserted == []
+
+
+def test_review_off_by_default_keeps_todays_flow():
+    from agent_friday.core import DEFAULT_SETTINGS
+    assert DEFAULT_SETTINGS["push_to_transcribe_review"] is False
+    spy = Spy()
+    svc = _svc(spy, hold_ms=30)
+    assert svc._review is None
+    _dictate(svc)
+    assert spy.inserted == ["hello there"]
+
+
+def test_review_still_refuses_password_fields():
+    spy, clip, sent = Spy(), FakeClip("old"), []
+
+    def real_insert(text, target=None):
+        return ptt.insert_text(text, send_input=lambda: sent.append(1), clipboard=clip,
+                               probe=FakeProbe(password=True))
+
+    svc = _review_svc(spy, Reviewer("my edited words"), insert=real_insert)
+    _dictate(svc)
+    assert sent == [] and "my edited words" not in clip.history
+    assert "password" in svc.last_result["note"]
+
+
+def test_the_key_does_not_open_the_microphone_while_a_review_is_open():
+    spy, gate, seen = Spy(), threading.Event(), threading.Event()
+
+    def slow_review(text):
+        seen.set()
+        gate.wait(2.0)
+        return text
+
+    svc = _review_svc(spy, slow_review)
+    svc.on_key_event(VK_T, True)
+    time.sleep(0.12)
+    svc.on_key_event(VK_T, False)
+    assert seen.wait(2.0)
+    before = len(FakeRecorder.instances)
+    assert svc.on_key_event(VK_T, True) == ptt.PASS_THROUGH, "Alt+T while editing belongs to the edit field"
+    assert len(FakeRecorder.instances) == before
+    gate.set()
+    _settle(svc)
+    assert spy.inserted == ["hello there"]
+
+
+def test_set_review_turns_it_on_and_off():
+    spy = Spy()
+    svc = _svc(spy, hold_ms=30)
+    svc.set_review(lambda t: "edited")
+    _dictate(svc)
+    assert spy.inserted == ["edited"]
+    svc.set_review(None)
+    svc.last_result = None
+    _dictate(svc)
+    assert spy.inserted == ["edited", "hello there"]
