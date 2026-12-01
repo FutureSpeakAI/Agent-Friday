@@ -262,6 +262,10 @@ def _indexable(m: dict) -> bool:
         return False
     if m.get("off_record") or meta.get("off_record"):
         return False
+    # A line copied into a branch (conversations.branch): the original is already searchable and remembered, so
+    # the copy is neither, and a turn the owner forgot never comes back under a copy's new id (NS-21.4-5).
+    if meta.get("copied_from"):
+        return False
     return meta.get("kind") in (None, "turn")
 
 

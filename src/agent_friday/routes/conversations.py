@@ -21,6 +21,7 @@ CONTRACT, taken from what the UI actually sends rather than from a design doc:
     GET    /api/conversations/<cid>/messages -> {status, messages}
     GET    /api/conversations/search?q=    -> {status, results}   (full-text, every conversation)
     DELETE /api/conversations/<cid>/messages/<mid> -> {status, deleted}  (every index at once)
+    POST   /api/conversations/<cid>/branch {message_id} -> 201 {status, conversation}  (a transcript copy, no memory)
     GET    /api/projects                   -> {status, projects}
     POST   /api/projects                   -> {status, project}
     GET    /api/projects/<pid>             -> {status, project, conversations}
@@ -474,6 +475,25 @@ def conversation_delete_message(cid, mid):
     if not res.get("ok"):
         return jsonify({"status": "error", "error": res.get("error")}), 404
     return jsonify({"status": "ok", "deleted": mid})
+
+
+@conversations_bp.route("/api/conversations/<cid>/branch", methods=["POST"])
+def branch_conversation(cid):
+    """A new chat holding this one's lines up to and including `message_id` (NS-21.4-5). The copies are a
+    transcript only, never a second memory: services/conversations.branch says why."""
+    data = request.get_json(silent=True) or {}
+    mid = data.get("message_id")
+    if not isinstance(mid, str) or not mid.strip():
+        return jsonify({"status": "error", "error": "say which message to branch from"}), 404
+    try:
+        conv = _conv.branch(cid, mid)
+    except ValueError:
+        conv = None
+    if conv is None:
+        return jsonify({"status": "error",
+                        "error": "there is no such message in this conversation to branch from"}), 404
+    _log.info("branched conversation %s at a message into %s", cid, conv.get("id"))
+    return jsonify({"status": "ok", "conversation": _summary(conv, _project_seats())}), 201
 
 
 class _SeatSurveyPending(str):
