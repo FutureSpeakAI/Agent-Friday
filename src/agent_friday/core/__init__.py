@@ -3113,6 +3113,8 @@ DEFAULT_SETTINGS = {
         "answered": {},
         "workspace_monthly_mpsi": None,
         "workspace_task_mpsi": None,
+        # A daily cap of its own for a provider, {family: USD}: empty, so off (services/spending_caps).
+        "provider_daily": {},
     },
     # ── Turn budget (advanced) ──
     # A local seat gets the same round budget as a cloud seat: a capable local
@@ -4358,6 +4360,9 @@ _WHOLE_VALUE_PATHS = frozenset({
     "turn_budget.rounds",
     "turn_budget.wall_clock_s",
     "turn_budget.tokens",
+    # Every provider's own daily cap is one map: taking one off must remove it, not leave the old figure
+    # (tests/unit/test_provider_cap_setting.py: test_changing_and_taking_off_a_cap_each_wait_for_the_yes).
+    "spending_caps.provider_daily",
 })
 
 

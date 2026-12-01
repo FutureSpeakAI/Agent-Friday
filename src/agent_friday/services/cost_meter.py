@@ -933,6 +933,19 @@ def _rolling_spend():
     return round(today, 4), round(month, 4)
 
 
+def spend_today_by_provider() -> dict:
+    """{provider name as recorded: USD spent today}, buffered rows included, like _rolling_spend. The names are the
+    ones callers record under; services/spending_caps.provider_family groups them (gemini and google-gemini are
+    both Google)."""
+    flush()
+    conn = _conn()
+    today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    with _CONN_LOCK:
+        rows = conn.execute("SELECT provider, COALESCE(SUM(cost_usd),0) FROM cost_calls WHERE ts>=? "
+                            "GROUP BY provider", (today_start,)).fetchall()
+    return {str(p or ""): round(float(usd or 0), 4) for p, usd in rows}
+
+
 # ── Budget alerts ────────────────────────────────────────────────────────────
 BUDGET_KEYS = ("daily", "monthly", "daily_enabled", "monthly_enabled",
                # the hard stop (services/spend_guard) -- a second, separate cap

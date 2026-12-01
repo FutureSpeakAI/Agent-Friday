@@ -45,8 +45,9 @@ def test_the_builtin_document_passes_the_profile_and_carries_no_data():
 
 def test_its_bindings_are_closed_vocabulary_queries_on_the_receipts_section():
     doc = aws.builtin("governance")
-    assert {q for _p, q, _a in broker.check_bindings(doc)} == {"governance.recent", "governance.models"}
-    assert broker.reads(doc) == frozenset({("governance", "receipts")})
+    assert {q for _p, q, _a in broker.check_bindings(doc)} == {"governance.recent", "governance.models",
+                                                               "governance.provider_caps"}
+    assert broker.reads(doc) == frozenset({("governance", "receipts"), ("governance", "spending")})
 
 
 def test_the_recent_query_reads_the_store_in_plain_words():
@@ -130,3 +131,29 @@ def test_the_governance_view_is_never_served_to_a_device():
     from agent_friday.tv_gateway import ws_content
     assert "governance" in aws.DESKTOP_ONLY
     assert ws_content.view_block("governance") is None
+
+
+def test_the_view_shows_each_provider_cap_with_todays_spend(monkeypatch):
+    """Spending caps for each provider, in plain words: the provider, its own daily cap and what it has spent today.
+    The view only shows them; a cap changes by asking Friday (set_setting), on a card the owner says Yes to."""
+    from agent_friday.services import cost_meter as cm
+    monkeypatch.setattr(cm, "_load_settings", lambda: {"spending_caps": {"provider_daily": {"google": 1.0, "kie": 0.5}}})
+    monkeypatch.setattr(cm, "spend_today_by_provider", lambda: {"gemini": 0.25, "google-gemini": 0.05, "kie": 0.6,
+                                                                "anthropic": 3.0})
+    got = broker.resolve(aws.builtin("governance"), sensitivity="owner")
+    assert got["dropped"] == 0
+    assert got["data"]["governance"]["provider_caps"] == [          # most spent first
+        {"provider": "Kie", "cap": "$0.50 a day", "spent": "$0.60", "state": "paused until tomorrow"},
+        {"provider": "Google", "cap": "$1.00 a day", "spent": "$0.30", "state": "running"}]
+    out = rend.render(aws.builtin("governance"), aws.ctx("governance"), data=got["data"])
+    assert out.ok, out.receipt
+    tree = str(out.tree)
+    assert "Daily caps for each provider" in tree and "paused until tomorrow" in tree
+
+
+def test_with_no_provider_caps_the_view_says_so(monkeypatch):
+    from agent_friday.services import cost_meter as cm
+    monkeypatch.setattr(cm, "_load_settings", lambda: {})
+    monkeypatch.setattr(cm, "spend_today_by_provider", lambda: {"gemini": 1.0})
+    got = broker.resolve(aws.builtin("governance"), sensitivity="owner")
+    assert got["data"]["governance"]["provider_caps"] == []

@@ -1366,6 +1366,9 @@
     "asked": {
      "type": "boolean"
     },
+    "provider_daily": {
+     "type": "object"
+    },
     "workspace_monthly_mpsi": {},
     "workspace_task_mpsi": {}
    },
