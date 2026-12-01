@@ -306,3 +306,19 @@ def test_an_ordinary_app_is_unchanged():
     dg.set_grant("*", "act")
     dg.set_probe(FakeProbe(fg="notepad.exe"))
     assert _klass("click", {"x": 10, "y": 10}) == action_gate.INTERNAL
+
+
+@pytest.mark.parametrize("app", ["credentialuibroker.exe", "systemsettings.exe"])
+def test_typing_into_an_unknown_control_in_a_sensitive_app_stays_refused(app):
+    # the sensitive-screen rule only raises "no decision" to "ask"; it never turns a refusal into an approvable ask
+    dg.set_grant("*", "act")
+    dg.set_probe(FakeProbe(fg=app, focus=Control(False)))
+    assert _klass("type_text", {"text": "hello"}) == "forbidden"
+
+
+def test_a_windows_app_frame_asks_because_settings_runs_inside_one():
+    # Windows 11 Settings is a store app: its window belongs to ApplicationFrameHost.exe, not SystemSettings.exe
+    dg.set_grant("*", "act")
+    dg.set_probe(FakeProbe(fg="applicationframehost.exe"))
+    assert _klass("click", {"x": 10, "y": 10}) == action_gate.OUTWARD
+    assert _klass("press_key", {"key": "tab"}) == action_gate.OUTWARD

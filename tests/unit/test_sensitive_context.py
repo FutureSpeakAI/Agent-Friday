@@ -32,7 +32,10 @@ def test_ordinary_apps_are_not_sensitive(app):
 
 @pytest.mark.parametrize("site", ["mychart.org", "examplehealth.org", "springfieldclinic.com", "stmaryshospital.org",
                                   "medicalportal.example", "mypharmacy.com", "patientgateway.org", "kp.org",
-                                  "mayoclinic.org", "followmyhealth.com", "athenahealth.com"])
+                                  "mayoclinic.org", "followmyhealth.com", "athenahealth.com",
+                                  # major portals with no health word in the name
+                                  "myuhc.com", "aetna.com", "anthem.com", "zocdoc.com", "labcorp.com",
+                                  "questdiagnostics.com", "nhs.uk", "va.gov", "cvs.com", "walgreens.com"])
 def test_health_sites_are_health(site):
     assert sc.web_kind(site) == "health"
 
@@ -45,3 +48,7 @@ def test_ordinary_sites_are_not_health(site):
 def test_a_health_site_is_offered_with_the_local_reader_and_no_pictures():
     assert sc.suggested_site_settings("health") == {"readers": "local_only", "pictures": "never", "keep_sign_in": False}
     assert sc.suggested_site_settings(None) == {}
+
+
+def test_a_windows_app_frame_is_a_screen_that_asks():
+    assert sc.desktop_kind("ApplicationFrameHost.exe") == "app_frame"
