@@ -1272,6 +1272,14 @@
    },
    "type": "object"
   },
+  "research": {
+   "properties": {
+    "retention_days": {
+     "type": "number"
+    }
+   },
+   "type": "object"
+  },
   "response_length": {
    "type": "string"
   },

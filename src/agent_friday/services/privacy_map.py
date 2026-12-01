@@ -116,6 +116,14 @@ def _ret_tasks() -> str:
         return "I couldn't tell how long it is kept."
 
 
+def _ret_research() -> str:
+    try:
+        from agent_friday.services.research import objects as research_objects
+        return _days_words(research_objects.retention_days())
+    except Exception:
+        return "I couldn't tell how long it is kept."
+
+
 def _ret_traces() -> str:
     try:
         from agent_friday.services import reasoning_trace
@@ -472,6 +480,15 @@ def _stores() -> List[dict]:
                            "resolved or forgotten in Goals.", nav={"workspace": "system"}),
                       _ctl("export", "Export outcomes", "A readable file of every outcome record.",
                            href="/api/outcomes?export=1"), _ERASE_ALL]},
+        {"key": "research", "name": "Research",
+         "holds": "Each deep-research commission: the question, its plan, the findings with their sources and a "
+                  "sealed copy of each page it cites, and the text of each web page Friday read for research "
+                  "(kept to the same period). The report it delivers is a page in your wiki and stays there until "
+                  "you delete that page.",
+         "paths": ["research"], "enc": _PLAIN, "ret": _ret_research,
+         "controls": [_ctl("settings", "Research retention", "Choose how long finished research is kept: ask "
+                           "Friday, for example \"keep research for 90 days\".", nav={"workspace": "settings"}),
+                      _EXPORT_ALL]},
         {"key": "traces", "name": "Reasoning traces",
          "holds": "How Friday reasoned through each request, for you to inspect.",
          "paths": ["traces"], "enc": _PLAIN, "ret": _ret_traces,
