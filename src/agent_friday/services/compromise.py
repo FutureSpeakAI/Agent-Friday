@@ -8,11 +8,12 @@ One incident state, read from signed receipts in the action ledger (stream ``com
   and stops nothing: both signals already hold outward actions on their own (action_gate), and a false alarm (a move
   to another PC, an update that changed the rules text) must cost the owner nothing to dismiss.
 * ``confirmed``: only the owner's own press on Friday's page, on this PC, confirms. Confirming writes its receipt
-  first, then takes back all action authority (services/authority.revoke_all) and sets safe mode for the next start
-  (services/safe_mode). Restoring authority stays the owner's separate press on the Doctor page.
+  first, then sets safe mode for the next start (services/safe_mode), then takes back all action authority
+  (services/authority.revoke_all); if that fails part way, the result says so and safe mode still stands. Restoring authority stays the owner's separate press on the Doctor page.
 
-Clearing also needs the press. A suspicion the owner cleared is not raised again for the same evidence; new evidence
-raises it again. Credential-sweep findings (expired or broken sign-ins) are health, not evidence of compromise, so
+Clearing also needs the press. A suspicion the owner cleared is not raised again for the same evidence while that
+evidence lasts; once it is gone a quiet ``resolved`` record is written, so the same evidence coming back is raised
+again. The rules evidence names both signatures, so a different change is different evidence. Credential-sweep findings (expired or broken sign-ins) are health, not evidence of compromise, so
 they do not raise suspicion.
 
 Routes: routes/doctor.py (/api/security/compromise, /confirm, /clear). Tests: tests/unit/test_compromise_state.py,
@@ -49,9 +50,12 @@ def _claws_mismatch() -> Optional[str]:
         if not pin.exists():
             return None
         want = str(json.loads(pin.read_text(encoding="utf-8")).get("claws_hmac") or "")
-        if want and _hmac.compare_digest(want, ag.claws_hmac()):
+        now = ag.claws_hmac()
+        if want and _hmac.compare_digest(want, now):
             return None
-        return "Friday's rules signature does not match the one pinned on this PC"
+        # both signatures, so a later change is new evidence even when an earlier one was cleared
+        return ("Friday's rules signature does not match the one pinned on this PC (pinned %s, now %s)"
+                % (want[:12] or "none", now[:12]))
     except Exception as e:
         return "Friday's rules signature could not be checked (%s)" % type(e).__name__
 
@@ -89,18 +93,26 @@ def _summary(state: str, evidence: List[str]) -> str:
 
 def status() -> dict:
     rec = _newest() or {}
-    event = rec.get("event")
+    event = rec.get("event")  # "resolved" and "cleared" both read as clear
     state = {"suspected": SUSPECTED, "confirmed": CONFIRMED}.get(event, CLEAR)
     evidence = list(rec.get("evidence") or []) if state != CLEAR else []
     return {"state": state, "evidence": evidence, "summary": _summary(state, evidence)}
 
 
 def check() -> dict:
-    """Look at the evidence now. Raises suspicion on new evidence; never revokes anything."""
+    """Look at the evidence now. Raises suspicion on new evidence; never revokes anything.
+
+    When the evidence is gone (the owner re-pinned, the ledger break was acknowledged), a quiet ``resolved`` record
+    ends any earlier suspicion or clearance, so the same evidence coming back later is raised again rather than
+    hidden behind an old clearance. A confirmed compromise is never resolved by a check; only the owner clears it."""
     evidence = _evidence()
     rec = _newest() or {}
-    if evidence and rec.get("event") != CONFIRMED and list(rec.get("evidence") or []) != evidence:
-        _record(SUSPECTED, evidence, "friday:check")
+    last = rec.get("event")
+    if evidence:
+        if last != CONFIRMED and list(rec.get("evidence") or []) != evidence:
+            _record(SUSPECTED, evidence, "friday:check")
+    elif last in (SUSPECTED, "cleared") and rec.get("evidence"):
+        _record("resolved", [], "friday:check")
     return status()
 
 
@@ -110,8 +122,13 @@ def confirm(by: str) -> dict:
         raise CompromiseError("Only your own press on Friday's page, on this PC, can confirm a compromise.")
     _record(CONFIRMED, status().get("evidence") or _evidence(), by)
     from agent_friday.services import authority, safe_mode
-    out = {"authority": authority.revoke_all(by)}
+    # safe mode first: if taking back authority fails part way, the next start is still safe, and the owner is told
     safe_mode.set_next_start(True, reason="compromise_confirmed")
+    out = {}
+    try:
+        out["authority"] = authority.revoke_all(by)
+    except Exception as e:
+        out["authority_error"] = str(e) or type(e).__name__
     out.update(status())
     return out
 
