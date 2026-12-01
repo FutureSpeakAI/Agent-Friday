@@ -646,3 +646,105 @@ def test_a_tap_needs_no_mask_because_the_chord_is_replayed():
     svc.on_key_event(VK_T, False)
     assert spy.replayed, "a tap is replayed"
     assert not masked
+
+
+# ── Never into a password field, never in a denied application (NS-22.10-5, NS-22.10-6) ─────────
+
+from agent_friday.services.desktop_grants import Control  # noqa: E402
+
+
+class FakeProbe:
+    def __init__(self, app=None, password=False, identified=True):
+        self.app = app
+        self.control = Control(identified=identified, is_password=password)
+
+    def foreground_app(self):
+        return self.app
+
+    def focused_control(self):
+        return self.control
+
+
+def test_dictation_is_not_pasted_into_a_password_field():
+    clip, sent = FakeClip("old"), []
+    ok, note = ptt.insert_text("hello", send_input=lambda: sent.append(1), clipboard=clip,
+                               probe=FakeProbe(password=True))
+    assert not ok and sent == []
+    assert "hello" not in clip.history and clip.value == "old", "the words never reach the clipboard either"
+    assert "password" in note
+
+
+def test_an_ordinary_field_still_gets_the_words():
+    clip, sent = FakeClip("old"), []
+    ok, _note = ptt.insert_text("hello", send_input=lambda: sent.append(1), clipboard=clip,
+                                probe=FakeProbe(password=False))
+    assert ok and sent == [1]
+
+
+def test_a_field_that_cannot_be_identified_still_gets_the_words():
+    # Windows cannot always say what has focus; refusing then would break dictation in most apps.
+    clip, sent = FakeClip("old"), []
+    ok, _note = ptt.insert_text("hello", send_input=lambda: sent.append(1), clipboard=clip,
+                                probe=FakeProbe(identified=False))
+    assert ok and sent == [1]
+
+
+def _denying_svc(spy, denylist, app):
+    return ptt.PushToTalk(
+        hotkey="alt+t", hold_ms=40, transcribe=lambda pcm: "hello there",
+        insert=spy.insert, indicator=spy, replay=spy.replay, recorder_factory=FakeRecorder,
+        modifiers_held=lambda mods: True, denylist=denylist, app_probe=FakeProbe(app=app))
+
+
+def test_a_denied_application_never_opens_the_microphone():
+    svc = _denying_svc(Spy(), ["keepass.exe"], "keepass.exe")
+    assert svc.on_key_event(VK_T, True) == ptt.PASS_THROUGH
+    assert FakeRecorder.instances == [] and svc.state == ptt.IDLE
+
+
+def test_denylist_names_are_normalized():
+    svc = _denying_svc(Spy(), ["KeePass.EXE"], "C:\Apps\keepass.exe")
+    assert svc.on_key_event(VK_T, True) == ptt.PASS_THROUGH
+    assert FakeRecorder.instances == []
+
+
+def test_an_application_not_on_the_denylist_still_records():
+    svc = _denying_svc(Spy(), ["keepass.exe"], "notepad.exe")
+    assert svc.on_key_event(VK_T, True) == ptt.SUPPRESS
+    assert len(FakeRecorder.instances) == 1
+
+
+def test_the_denylist_ships_empty():
+    from agent_friday.core import DEFAULT_SETTINGS
+    assert DEFAULT_SETTINGS["push_to_transcribe_denylist"] == []
+
+
+class SwitchingProbe(FakeProbe):
+    """Focus moves into a password field between the first look and the paste."""
+
+    def __init__(self):
+        super().__init__(password=False)
+        self.looks = 0
+
+    def focused_control(self):
+        self.looks += 1
+        return Control(identified=True, is_password=self.looks > 1)
+
+
+def test_focus_that_moves_into_a_password_field_before_the_paste_gets_nothing():
+    clip, sent = FakeClip("old"), []
+    ok, note = ptt.insert_text("hello", send_input=lambda: sent.append(1), clipboard=clip, probe=SwitchingProbe())
+    assert not ok and sent == [] and "password" in note
+    end = time.time() + 2
+    while time.time() < end and clip.value != "old":
+        time.sleep(0.02)
+    assert clip.value == "old", "the words do not stay on the clipboard"
+
+
+def test_the_settings_copy_promises_only_what_the_code_does():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    for page in ("index.html", "ui_parts/app.html"):
+        html = (root / page).read_text(encoding="utf-8")
+        assert "a password field that Windows can recognise as one" in html, page
+        assert "It never types into a password field, and" not in html, page

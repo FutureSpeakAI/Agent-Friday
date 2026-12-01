@@ -1963,6 +1963,20 @@
  {
   "section": "Voice",
   "panel": "Voice & Tracking",
+  "label": "Never listen in: program names, comma separated",
+  "kind": "text-input",
+  "keys": [
+   "push_to_transcribe_denylist"
+  ],
+  "route": "POST /api/settings",
+  "reader_file": "src/agent_friday/friday_tray.py",
+  "reader_needle": "denylist = [str(x) for x in (s.get(\"push_to_transcribe_denylist\") or []) if str(x).strip()]",
+  "status": "ok",
+  "note": "Shown only while the feature is on. The tray hands the list to PushToTalk.set_denylist; names are normalised like computer-control grants (NS-22.10-6)."
+ },
+ {
+  "section": "Voice",
+  "panel": "Voice & Tracking",
   "label": "Piper voice",
   "kind": "select (one option)",
   "keys": [

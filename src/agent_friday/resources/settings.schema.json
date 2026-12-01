@@ -1186,6 +1186,9 @@
   "push_to_transcribe": {
    "type": "boolean"
   },
+  "push_to_transcribe_denylist": {
+   "type": "array"
+  },
   "push_to_transcribe_hold_ms": {
    "type": "number"
   },
