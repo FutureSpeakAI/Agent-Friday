@@ -395,11 +395,17 @@ def list_commissions(limit: int = 50) -> list[dict]:
 # ended. A commission still running is never removed.
 #
 # In scope: a commission's own folder under <home>/research/<id>/ (commission.json, findings.jsonl, log.jsonl and
-# the sealed source snapshots). Not in scope: the report a delivered commission landed in the wiki
+# the sealed source snapshots), and the page cache under <home>/research/sources/ (services/web_fetch: the plain text
+# of each page Friday read), whose pages fetched before the period are removed too, so nothing under research/ outlives
+# the period the privacy map shows. A page fetched since the oldest still-running commission started is kept, because
+# that commission may still verify a finding against it. Not in scope: the report a delivered commission landed in the wiki
 # (Research/<title>.md, services/research/deliver.land) and whatever the knowledge graph learned from that page.
 # Those are the owner's wiki pages, kept and deleted through the wiki like any other page; the privacy map says so.
-# Nothing outside a commission folder is touched: the shared `sources` folder, other files and folders, and any
-# link or junction are left alone. tests/unit/test_research_retention.py holds each rule.
+# Nothing else is touched: other files and folders, and any link or junction, are left alone. Retention is applied
+# when Friday starts and when the owner changes the period, as the task records' is.
+# tests/unit/test_research_retention.py holds each rule. The link rule is held three times (_is_link here,
+# commission_dir's realpath containment, and shutil.rmtree's own refusal of a link), and
+# test_a_link_in_the_research_folder_is_never_followed checks the outcome end to end.
 
 RETENTION_MAX_DAYS = 36500
 
@@ -464,11 +470,72 @@ def due_for_removal(days: int, now: float | None = None) -> list["Commission"]:
     return out
 
 
+def _running_since() -> float | None:
+    """When the oldest commission still running started, or None when none is running."""
+    starts = []
+    try:
+        entries = list(research_root().iterdir())
+    except OSError:
+        return None
+    for d in entries:
+        if d.name == "sources" or _is_link(d) or not (d / "commission.json").is_file():
+            continue
+        c = Commission.load(d.name)
+        if c is not None and c.status not in TERMINAL:
+            starts.append(float(c.created_at))
+    return min(starts) if starts else None
+
+
+def prune_page_cache(days: int, now: float | None = None) -> int:
+    """Remove cached pages (services/web_fetch, research/sources) fetched more than `days` ago, never one fetched
+    since the oldest running commission started. 0 keeps every page. Returns how many pages were removed."""
+    if days <= 0:
+        return 0
+    from agent_friday.services import web_fetch
+    root = web_fetch._store_root()
+    if _is_link(root) or not root.is_dir():
+        return 0
+    cutoff = (now if now is not None else time.time()) - days * 86400
+    running = _running_since()
+    if running is not None:
+        cutoff = min(cutoff, running)
+    removed = 0
+    for meta in root.glob("*.json"):
+        text = meta.with_suffix(".txt")
+        if _is_link(meta) or (text.exists() and _is_link(text)):
+            continue
+        try:
+            fetched = float(json.loads(meta.read_text(encoding="utf-8")).get("fetched_at"))
+        except (OSError, ValueError, TypeError, AttributeError):
+            try:
+                fetched = meta.stat().st_mtime
+            except OSError:
+                continue
+        if not math.isfinite(fetched) or fetched >= cutoff:
+            continue
+        try:
+            text.unlink(missing_ok=True)
+            meta.unlink()
+            removed += 1
+        except OSError as e:
+            _log.warning("research retention: could not remove a cached page: %s", type(e).__name__)
+    return removed
+
+
 def apply_retention(now: float | None = None) -> list[str]:
-    """Remove commissions that ended more than research.retention_days ago. 0 (the default) keeps everything.
-    Returns the ids removed. Never raises: a folder that cannot be removed is logged and kept."""
+    """Remove commissions that ended more than research.retention_days ago, and cached pages fetched before it.
+    0 (the default) keeps everything. Returns the commission ids removed. Never raises: what cannot be removed is
+    logged and kept."""
     gone = []
-    for c in due_for_removal(retention_days(), now):
+    days = retention_days()
+    try:
+        pages = prune_page_cache(days, now)
+    except Exception as e:  # noqa: BLE001 - retention never breaks a start; logged, the cache stays
+        _log.warning("research retention: page cache not pruned: %s", type(e).__name__)
+        pages = 0
+    if pages:
+        _log.info("research retention removed %d cached page(s)", pages)
+    for c in due_for_removal(days, now):
         try:
             shutil.rmtree(c.dir)
             gone.append(c.id)

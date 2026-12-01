@@ -120,6 +120,7 @@ def test_the_setting_is_listed_in_the_privacy_map(home):
     row = next(s for s in pm.stores() if s["key"] == "research")
     assert row["retention_words"] == "Kept until you delete it."
     assert "wiki" in row["holds"]                       # the landed report is named as staying in the wiki
+    assert "page Friday read" in row["holds"]           # and the page cache, which keeps to the same period
     _days(30)
     pm_rows = {s["key"]: s for s in pm.stores()}
     assert pm_rows["research"]["retention_words"] == "Kept 30 days, then deleted."
@@ -129,3 +130,62 @@ def test_the_setting_is_listed_in_the_privacy_map(home):
 def test_the_default_is_listed_and_off():
     from agent_friday.core import DEFAULT_SETTINGS
     assert DEFAULT_SETTINGS["research"] == {"retention_days": 0}
+
+
+# ── the page cache under research/sources (the text of each page Friday read) ─
+
+def _cached_page(root, key: str, fetched_days_ago: float):
+    import json as _json
+    src = root / "sources"
+    src.mkdir(parents=True, exist_ok=True)
+    at = time.time() - fetched_days_ago * DAY
+    (src / f"{key}.json").write_text(_json.dumps({"id": key, "fetched_at": at}), encoding="utf-8")
+    (src / f"{key}.txt").write_text("the text of a sample page", encoding="utf-8")
+    return src / f"{key}.json", src / f"{key}.txt"
+
+
+def test_cached_pages_read_before_the_period_are_removed_too(home, monkeypatch):
+    """The privacy map's Research row covers research/, so the plaintext page cache keeps to the same period."""
+    from agent_friday.services import web_fetch
+    monkeypatch.setattr(web_fetch, "_store_root", lambda: home / "sources")
+    old = _cached_page(home, "oldpage", 45)
+    new = _cached_page(home, "newpage", 3)
+    assert ro.apply_retention() == [] and all(p.is_file() for p in old + new)    # 0 keeps every page
+    _days(30)
+    ro.apply_retention()
+    assert not any(p.exists() for p in old)
+    assert all(p.is_file() for p in new)
+
+
+def test_a_page_a_running_commission_may_still_need_is_kept(home, monkeypatch):
+    from agent_friday.services import web_fetch
+    monkeypatch.setattr(web_fetch, "_store_root", lambda: home / "sources")
+    running = _commission(ro.GRINDING, ended_days_ago=0)
+    running.created_at = time.time() - 10 * DAY
+    running.save()
+    during = _cached_page(home, "readwhilerunning", 5)
+    before = _cached_page(home, "readbeforeitstarted", 20)
+    _days(1)
+    ro.apply_retention()
+    assert all(p.is_file() for p in during)                  # fetched after the running commission started
+    assert not any(p.exists() for p in before)
+
+
+def test_a_link_in_the_research_folder_is_never_followed(home, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "commission.json").write_text('{"id": "linked", "question": "q", "status": "delivered", '
+                                             '"ended_at": 1}', encoding="utf-8")
+    (outside / "keep.txt").write_text("not research", encoding="utf-8")
+    home.mkdir(parents=True, exist_ok=True)
+    try:
+        os.symlink(outside, home / "linked", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        try:
+            import _winapi                                   # Windows: a junction needs no extra right
+            _winapi.CreateJunction(str(outside), str(home / "linked"))
+        except (ImportError, OSError, AttributeError):
+            pytest.skip("this host cannot make a directory link")
+    _days(1)
+    assert ro.apply_retention() == []
+    assert (outside / "keep.txt").is_file() and (outside / "commission.json").is_file()

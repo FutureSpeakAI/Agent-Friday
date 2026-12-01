@@ -482,8 +482,9 @@ def _stores() -> List[dict]:
                            href="/api/outcomes?export=1"), _ERASE_ALL]},
         {"key": "research", "name": "Research",
          "holds": "Each deep-research commission: the question, its plan, the findings with their sources and a "
-                  "sealed copy of each page it cites. The report it delivers is a page in your wiki and stays there "
-                  "until you delete that page.",
+                  "sealed copy of each page it cites, and the text of each web page Friday read for research "
+                  "(kept to the same period). The report it delivers is a page in your wiki and stays there until "
+                  "you delete that page.",
          "paths": ["research"], "enc": _PLAIN, "ret": _ret_research,
          "controls": [_ctl("settings", "Research retention", "Choose how long finished research is kept: ask "
                            "Friday, for example \"keep research for 90 days\".", nav={"workspace": "settings"}),
