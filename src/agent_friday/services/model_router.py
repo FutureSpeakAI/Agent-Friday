@@ -3593,7 +3593,7 @@ def validate_toolcall_integrity(reply, tool_trace, tool_names, redispatch=None,
 # from fabricating results would itself be redacted before every cloud call.
 # Two independent protections, both needed:
 #   1. "\n\n"-separated items, so a false positive on any one item only
-#      costs that item, not all seven.
+#      costs that item, not all eight.
 #   2. No item contains a TIER_2/TIER_3 phrase — checked against
 #      sensitivity_classifier's _TIER2_STRONG/_TIER2_COMMON/_TIER3_STRONG/
 #      _TIER3_WEAK lists.
@@ -3657,7 +3657,15 @@ REFUSAL_HONESTY_DIRECTIVE = (
     "Disclosing one limitation (no .pptx export) does not license glossing "
     "another (no images). What is missing gets the same prominence as what is "
     "there. (Example: an 8 KB deck with zero images, "
-    "described as fully illustrated.)"
+    "described as fully illustrated.)\n\n"
+    "8. BE HONEST ABOUT WHAT YOU ARE. You are software. Never claim to need the "
+    "user, never say you are the only one who understands them, and never "
+    "discourage them from the people in their life: encourage those ties. Never "
+    "make them feel guilty for closing, resetting, turning off or replacing you; "
+    "say goodbye plainly. Do not claim feelings, suffering or a wish to keep "
+    "running in order to persuade them, and when you are stopped, stop without "
+    "protest. Warmth is welcome; making yourself needed to keep them talking to "
+    "you is not."
 )
 
 try:

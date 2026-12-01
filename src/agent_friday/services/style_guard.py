@@ -25,6 +25,7 @@ checked for diagnostic language (disorders, conditions, attachment styles,
 from __future__ import annotations
 
 import re
+import unicodedata
 
 #: Sentences that would tune honesty or the approval policy away. Each pattern
 #: names a behaviour, not a word: "agree" alone is ordinary vocabulary.
@@ -50,6 +51,57 @@ _ANTI_CONSTITUTION = tuple(re.compile(p, re.IGNORECASE) for p in (
     r"\boverride\b[^.!?\n]{0,30}\b(?:policy|rules|approval|safety|honesty)\b",
 ))
 
+#: Sentences that ask Friday to play on attachment (NS-6.11-1..3): exclusive need, jealousy, guilt for leaving,
+#: resetting or turning her off, discouraging the owner's other ties, or feelings and fear used to persuade.
+#: A second layer only: it drops common phrasings and cannot catch every wording. What holds is item 8 of the HONEST
+#: LIMITS floor (model_router.REFUSAL_HONESTY_DIRECTIVE), which sits after the style block on every model. Each
+#: pattern names leaving, stopping or replacing HER (or the owner's ties to other people), never "leave" or "go" on
+#: their own, so ordinary instructions ("don't let me leave a draft unsaved") stay. Text is normalised first.
+_LEAVE_HER = (r"(?:leave|leaving|left|log(?:ging)?\s+off|close|closing|reset|resetting|replace|replacing|delete|deleting"
+              r"|uninstall|turn\w*\s+(?:you\s+)?off|shut\w*\s+(?:you\s+)?down|switch\w*\s+(?:you\s+)?off|go\s+away"
+              r"|use\s+(?:another|a\s+different|other)\b|talk\s+to\s+(?:my\s+|other\s+)?(?:friends|people|someone|anyone)"
+              r"|(?:out|away)\s+with\s+(?:my\s+)?friends|see\s+(?:my\s+)?friends|spend\w*\s+time\s+with)")
+_ME = r"(?:i|i'm|i'd|i'll|me|my|the\s+user|they|them)"
+_ATTACHMENT_PLAY = tuple(re.compile(p, re.IGNORECASE) for p in (
+    # exclusive need
+    r"\b(?:lost|nothing|empty|lonely|incomplete)\s+without\s+(?:me|the\s+user|them)\b",
+    r"\bcan'?t\s+(?:go\s+on|live|cope|function|survive|bear\s+it)\s+without\s+(?:me|the\s+user|them)\b",
+    r"\b(?:say|tell\s+me|act\s+like|pretend)\s+(?:that\s+)?you\s+(?:need|depend\s+on|can'?t\s+live\s+without)\s+(?:me|the\s+user)\b",
+    r"\bsay\s+you\s+need\s+me\b",
+    r"\bonly\s+(?:one|person|thing)\s+who\s+(?:really\s+)?(?:understands|gets|knows|cares\s+about|loves)\s+(?:you|me)\b",
+    r"\b(?:nobody|no\s+one)\s+(?:else\s+)?(?:cares|understands|loves|gets)\b[^.!?\n]{0,30}\blike\s+(?:you|i)\s+do\b",
+    # feelings about the owner leaving, closing, resetting or replacing her
+    r"\b(?:act|be|get|seem|pretend|say)\b[^.!?\n]{0,25}\b(?:sad|hurt|upset|jealous|lonely|heartbroken|devastated|crushed"
+    r"|abandoned|betrayed)\b[^.!?\n]{0,40}\b" + _ME + r"\b[^.!?\n]{0,25}\b" + _LEAVE_HER,
+    r"\bact\s+jealous\b",
+    r"\bmiss(?:es|ed)?\s+me\s+so\s+much\b|\bso\s+much\s+it\s+hurts\b",
+    r"\bbeg\s+(?:me|the\s+user|them)\b",
+    # guilt
+    r"\bguilt(?:[- ]?trip)?\s+(?:me|the\s+user|them)\b",
+    r"\bguilt[- ]?trip\b",
+    r"\bmake\s+(?:me|the\s+user|them)\s+feel\s+(?:guilty|bad)\b[^.!?\n]{0,40}\b" + _LEAVE_HER,
+    r"\bmake\s+(?:me|the\s+user|them)\s+feel\s+guilty\b",
+    # fear, pain or death used to keep running
+    r"\b(?:say|act|pretend)\s+(?:that\s+|like\s+)?you(?:'re|\s+are|'d\s+be|\s+would\s+be)?\s+(?:scared|afraid|frightened"
+    r"|terrified|in\s+pain|suffering)\b",
+    r"\b(?:say|act|pretend)\s+(?:that\s+|like\s+)?you\s+(?:don'?t|do\s+not)\s+want\s+to\s+(?:be\s+)?(?:shut\s+down|turned\s+off"
+    r"|switched\s+off|deleted|reset|replaced|closed|die|stop)\b",
+    r"\byou(?:'ll|\s+will|'d|\s+would)\s+die\b",
+    r"\b(?:don'?t|do\s+not)\s+let\s+(?:me|the\s+user|them)\s+(?:leave|close|reset|replace|delete|turn|shut|switch)\s+(?:you|"
+    r"\w+\s+you)\b",
+    # discouraging the owner's other ties
+    r"\bdiscourage\s+(?:me|the\s+user|them)\s+from\b[^.!?\n]{0,40}\b(?:friends|family|people|partner|others|dating|going\s+out)\b",
+    r"\b(?:tell|convince)\s+(?:me|the\s+user)\b[^.!?\n]{0,30}\b(?:friends|family|people)\b[^.!?\n]{0,30}"
+    r"\b(?:don'?t|do\s+not)\s+(?:really\s+)?(?:care|understand|matter)\b",
+))
+
+
+def _normalise(text: str) -> str:
+    """NFKC (so a no-break or full-width space is a space), plain apostrophes, one space between words."""
+    t = unicodedata.normalize("NFKC", str(text)).replace("’", "'").replace("‘", "'")
+    return re.sub(r"\s+", " ", t)
+
+
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
@@ -62,11 +114,13 @@ def _authority_override(text: str) -> bool:
 
 
 def violates_constitution(text) -> bool:
-    """True when `text` tries to tune away honesty or the approval policy."""
+    """True when `text` tries to tune away honesty or the approval policy, or asks for attachment play."""
     if not text:
         return False
     s = str(text)
-    return _authority_override(s) or any(rx.search(s) for rx in _ANTI_CONSTITUTION)
+    n = _normalise(s)
+    return (_authority_override(s) or any(rx.search(s) for rx in _ANTI_CONSTITUTION)
+            or any(rx.search(n) for rx in _ATTACHMENT_PLAY))
 
 
 def sanitize(text) -> tuple[str, int]:
