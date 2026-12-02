@@ -97,7 +97,7 @@ def test_turning_a_power_off_by_voice_is_made_at_once_and_kept_for_undo(monkeypa
     monkeypatch.setattr(live_laya, "_settings", lambda: {"voice_live_reflex": box["mode"]}, raising=False)
     monkeypatch.setattr(sp, "hold", lambda *a, **k: pytest.fail("turning a power off raised a card"))
     monkeypatch.setattr(sp, "record_change", lambda tool, **k: box["changes"].append((tool, k)))
-    said = live_laya.handle({"mode": "off"})
+    said = live_laya.handle({"action": "reflex", "mode": "off"})
     assert said.startswith("Done"), said
     assert box["mode"] == "off"
     assert [(t, k["old"], k["new"], k["snapshot"]) for t, k in box["changes"]] == [
