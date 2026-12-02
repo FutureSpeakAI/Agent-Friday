@@ -487,6 +487,8 @@ def branch_conversation(cid):
         return jsonify({"status": "error", "error": "say which message to branch from"}), 404
     try:
         conv = _conv.branch(cid, mid)
+    except _conv.BranchError as e:
+        return jsonify({"status": "error", "error": "Could not branch: %s. Try again in a moment." % e}), 503
     except ValueError:
         conv = None
     if conv is None:

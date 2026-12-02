@@ -502,7 +502,8 @@ def _forgotten_ids(rows):
     before rather than the chat failing."""
     try:
         from agent_friday.services import conversation_fts as _fts
-        return _fts.forgotten_ids([m.get('id') for m in rows if m.get('id')])
+        # by its own id or, for a line copied into a branch, the turn it came from (meta.copied_from)
+        return _fts.forgotten_messages(rows)
     except Exception:
         return set()
 

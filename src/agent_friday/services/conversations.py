@@ -475,6 +475,10 @@ def find(cid: str, message_id: str) -> dict | None:
     return None
 
 
+class BranchError(RuntimeError):
+    """A branch was refused because something it must check could not be checked."""
+
+
 def _is_off_record(m: dict) -> bool:
     return bool(m.get("off_record") or (m.get("meta") or {}).get("off_record"))
 
@@ -488,6 +492,14 @@ def branch(cid: str, at_message_id: str) -> dict | None:
     conversation_fts._indexable refuses such a line, so neither the search index nor a vector-memory rebuild from
     the transcripts holds a second copy of what the original already holds; a turn the owner forgot stays out of
     both. Messages written in the branch afterwards go through `append()` like any other turn.
+
+    A TURN THE OWNER FORGOT NEVER ENTERS A BRANCH. Forget-person keeps the transcript and records the message id
+    (conversation_fts.forget_turns); the replay paths hide a forgotten turn by that id. A copy has a new id, so a
+    forgotten turn (by its own id, or, for a line that is itself a copy, by the turn it came from) is left out and is
+    never a branch point, and the forgotten list is read strictly: when it cannot be read the branch is refused
+    (BranchError) rather than risk carrying a forgotten turn out under a new id. A copy of a copy keeps the original
+    turn's ``copied_from``, so a turn forgotten after the branch is still caught by conversation_fts.forgotten_messages
+    in every replay.
 
     Off-the-record lines are never copied and are never a branch point. The branch keeps the source's
     outside-content mark (a pre-approved send is never used in it either), project, seat and codebase. Returns the
@@ -504,13 +516,34 @@ def branch(cid: str, at_message_id: str) -> dict | None:
         cut = next((i for i, m in enumerate(stored) if m.get("id") == at_message_id), None)
         if cut is None or _is_off_record(stored[cut]):
             return None
+        head = stored[:cut + 1]
+
+        def origin(m):
+            src = (m.get("meta") or {}).get("copied_from")
+            if isinstance(src, dict) and src.get("mid"):
+                return {"cid": src.get("cid"), "mid": src.get("mid")}
+            return {"cid": cid, "mid": m.get("id")}
+
+        try:
+            from agent_friday.services import conversation_fts
+            gone = conversation_fts.forgotten_ids_strict(
+                {str(m.get("id")) for m in head if m.get("id")} | {str(origin(m)["mid"]) for m in head})
+        except Exception as e:
+            raise BranchError("the list of forgotten turns could not be read (%s), so nothing was copied"
+                              % type(e).__name__) from e
+
+        def forgotten(m):
+            return str(m.get("id")) in gone or str(origin(m)["mid"]) in gone
+
+        if forgotten(stored[cut]):
+            return None
         copies = []
-        for m in stored[:cut + 1]:
-            if _is_off_record(m):
+        for m in head:
+            if _is_off_record(m) or forgotten(m):
                 continue
             c = json.loads(json.dumps(m))
             c["id"] = secrets.token_hex(8)
-            c["meta"] = dict(c.get("meta") or {}, copied_from={"cid": cid, "mid": m.get("id")})
+            c["meta"] = dict(c.get("meta") or {}, copied_from=origin(m))
             copies.append(c)
         conv = _blank(new_id(), ("Branch of " + str(src.get("title") or "chat"))[:80])
         for k in ("seat", "project", "codebase", "outside_content"):

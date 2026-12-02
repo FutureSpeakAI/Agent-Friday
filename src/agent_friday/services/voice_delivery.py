@@ -304,7 +304,7 @@ def local_history(conversation_id, *, max_chars=6000):
     # the chat uses (conversation_fts.FORGOTTEN_NOTE); fails open.
     try:
         from agent_friday.services import conversation_fts as _fts
-        gone, note = _fts.forgotten_ids([m.get("id") for m in msgs if m.get("id")]), _fts.FORGOTTEN_NOTE
+        gone, note = _fts.forgotten_messages(msgs), _fts.FORGOTTEN_NOTE   # a branch copy too (copied_from)
     except Exception:
         gone, note = set(), ""
     for msg in reversed(msgs):

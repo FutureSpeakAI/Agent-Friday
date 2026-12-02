@@ -983,6 +983,34 @@ def forgotten_ids(mids: Iterable[str]) -> set:
     return (_read_durable(strict=False) & set(want)) | _mirror_ids(want)
 
 
+def forgotten_ids_strict(mids: Iterable[str]) -> set:
+    """`forgotten_ids`, but the durable list is read strictly: ForgottenListUnreadable when it cannot be read. For a
+    path that copies turns somewhere new (conversations.branch), where failing open would carry a forgotten turn
+    out under a new id."""
+    want = [str(m) for m in (mids or ()) if str(m or "").strip()]
+    if not want:
+        return set()
+    return (_read_durable(strict=True) & set(want)) | _mirror_ids(want)
+
+
+def _source_mid(m: Dict[str, Any]) -> str:
+    src = ((m or {}).get("meta") or {}).get("copied_from") or {}
+    return str(src.get("mid") or "") if isinstance(src, dict) else ""
+
+
+def forgotten_messages(msgs: Iterable[Dict[str, Any]]) -> set:
+    """The ids of the messages in `msgs` that forget-person took out: by their own id, or, for a line copied into a
+    branch (conversations.branch, meta.copied_from), by the id of the turn it was copied from. A copy has a new id,
+    so a turn forgotten after the branch is still caught. Fails open like `forgotten_ids` (the live replay paths)."""
+    msgs = [m for m in (msgs or ()) if isinstance(m, dict)]
+    asked = {str(m.get("id")) for m in msgs if m.get("id")} | {s for s in map(_source_mid, msgs) if s}
+    gone = forgotten_ids(asked)
+    if not gone:
+        return set()
+    return {str(m.get("id")) for m in msgs
+            if m.get("id") and (str(m.get("id")) in gone or _source_mid(m) in gone)}
+
+
 def is_forgotten(mid) -> bool:
     """True when forget-person took this message id out (ConversationMemory.index
     refuses it, so a rebuild through it cannot bring the turn back)."""
