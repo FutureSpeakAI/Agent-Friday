@@ -11,9 +11,11 @@ One incident state, read from signed receipts in the action ledger (stream ``com
   first, then sets safe mode for the next start (services/safe_mode), then takes back all action authority
   (services/authority.revoke_all); if that fails part way, the result says so and safe mode still stands. Restoring authority stays the owner's separate press on the Doctor page.
 
-Clearing also needs the press. A suspicion the owner cleared is not raised again for the same evidence while that
-evidence lasts; once it is gone a quiet ``resolved`` record is written, so the same evidence coming back is raised
-again. The rules evidence names both signatures, so a different change is different evidence. Credential-sweep findings (expired or broken sign-ins) are health, not evidence of compromise, so
+Clearing also needs the press. A suspicion the owner never answered stays open when its evidence goes: a change that
+was made and then undone could still have been used in between, so the owner decides, and the summary says the
+evidence is no longer seen. New evidence during a suspicion is added to it, never put in place of it. A suspicion the
+owner cleared is not raised again for the same evidence while that evidence lasts; once it is gone a quiet
+``resolved`` record is written (only after a clear), so the same evidence coming back is raised again. The rules evidence names both signatures, so a different change is different evidence. Credential-sweep findings (expired or broken sign-ins) are health, not evidence of compromise, so
 they do not raise suspicion.
 
 Routes: routes/doctor.py (/api/security/compromise, /confirm, /clear). Tests: tests/unit/test_compromise_state.py,
@@ -102,18 +104,26 @@ def status() -> dict:
 def check() -> dict:
     """Look at the evidence now. Raises suspicion on new evidence; never revokes anything.
 
-    When the evidence is gone (the owner re-pinned, the ledger break was acknowledged), a quiet ``resolved`` record
-    ends any earlier suspicion or clearance, so the same evidence coming back later is raised again rather than
-    hidden behind an old clearance. A confirmed compromise is never resolved by a check; only the owner clears it."""
+    An open suspicion is never closed by a check: when its evidence goes, it stays suspected until the owner clears or
+    confirms it, and new evidence is added to it. After the owner cleared a false alarm, the evidence going away
+    writes a quiet ``resolved``, so the same evidence coming back later is raised again rather than hidden behind an
+    old clearance. A confirmed compromise is never resolved by a check; only the owner clears it."""
     evidence = _evidence()
     rec = _newest() or {}
     last = rec.get("event")
-    if evidence:
-        if last != CONFIRMED and list(rec.get("evidence") or []) != evidence:
-            _record(SUSPECTED, evidence, "friday:check")
-    elif last in (SUSPECTED, "cleared") and rec.get("evidence"):
+    before = list(rec.get("evidence") or [])
+    if evidence and last != CONFIRMED:
+        want = sorted(set(before) | set(evidence)) if last == SUSPECTED else evidence
+        if want != before:
+            _record(SUSPECTED, want, "friday:check")
+    elif not evidence and last == "cleared" and before:
         _record("resolved", [], "friday:check")
-    return status()
+    out = status()
+    out["evidence_now"] = evidence
+    if out["state"] == SUSPECTED and not evidence:
+        out["summary"] += (" What raised it is no longer seen now, but it stays until you clear or confirm it: a "
+                           "change that was undone could still have been used in between.")
+    return out
 
 
 def confirm(by: str) -> dict:
