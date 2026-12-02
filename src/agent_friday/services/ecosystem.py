@@ -110,6 +110,8 @@ RIGHT_NOTES = {
                "workspaces"),
     "pc_approve": ("approve most of my requests, one at a time, signed on the unlocked device (some are "
                    "only ever approved on this PC's own screen)"),
+    "pc_files": ("see and search the names of files in your Creations, Documents, Desktop, Downloads and Projects "
+                 "folders, read-only, never the vault or anything you marked private"),
 }
 
 

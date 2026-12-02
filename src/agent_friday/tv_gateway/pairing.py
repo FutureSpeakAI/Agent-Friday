@@ -73,6 +73,12 @@ RIGHT_CARDS = {
         "finished one again. Each goes through the same checks as the button on this PC, and anything that needs your "
         "yes still raises a card here. It cannot approve a card, change a setting or open anything else. Every use is "
         "listed in the PC's receipts, and removing the device here ends it."),
+    "pc_files": (
+        "Let this phone or tablet see files on this PC?",
+        "The device may list and search the names of files in your Creations, Documents, Desktop, Downloads and Projects "
+        "folders, from home or over your private link. It can only read: it cannot change, move or delete anything. "
+        "Opening a file outside Creations will need the device's own unlock each time. It never sees Friday's own data, "
+        "the vault, hidden files or anything you marked private. Removing the device here ends it."),
     "pc_approve": (
         "Let this phone or tablet approve cards for this PC?",
         "The device may approve one card at a time, from home or over your private link. Each approval is "
