@@ -125,7 +125,7 @@ def test_a_second_file_with_the_same_name_keeps_both(client, folders):
     assert len(inbox_names(folders)) == 2
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Mark-of-the-Web is an NTFS alternate data stream")
+@pytest.mark.skipif(os.name != "nt", reason="Mark-of-the-Web is an NTFS alternate data stream; Q3 exception, expires 2027-06-02")
 def test_a_received_file_is_marked_as_from_the_internet(client, folders):
     name = send(client, device(), "Report.pdf", PDF).get_json()["name"]
     with open(str(folders.inbox / name) + ":Zone.Identifier", encoding="utf-8") as f:
