@@ -242,3 +242,25 @@ def test_every_kind_of_reading_is_receipted(client, monkeypatch):
     dev = device()
     roots_of(client, dev)
     assert ("device_read", "files") in seen
+
+
+# ── Windows junctions (critic round 1, #1206) ──────────────────────────────
+
+def _junction(link, target):
+    import _winapi
+    _winapi.CreateJunction(str(target), str(link))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="directory junctions are a Windows reparse point")
+def test_a_junction_out_of_a_root_or_into_the_vault_is_never_walked(client, tree):
+    outside = tree.base.parent / "outside"
+    outside.mkdir()
+    (outside / "OutsideSecret.txt").write_text("not in any root")
+    docs = tree.roots["documents"]
+    _junction(docs / "Shortcut out", outside)
+    _junction(docs / "Shortcut vault", docs / "vault-store")
+    dev = device()
+    names = {e["name"] for e in listing(client, dev, roots_of(client, dev)["Documents"]["handle"])["entries"]}
+    assert "Shortcut out" not in names and "Shortcut vault" not in names
+    for q in ("OutsideSecret", "keys", "Shortcut"):
+        assert get(client, dev, "/tv/v1/files/search?q=" + q).get_json()["entries"] == [], q
