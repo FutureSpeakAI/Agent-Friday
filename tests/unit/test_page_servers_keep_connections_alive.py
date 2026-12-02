@@ -22,6 +22,7 @@ import socket
 import socketserver
 import threading
 import time
+import warnings
 
 import pytest
 
@@ -136,10 +137,13 @@ def _whole_page_handler_classes():
     for path in sorted((REPO / "tests").rglob("*.py")):
         if path.name == "keepalive_page_server.py":
             continue
-        src = path.read_text(encoding="utf-8", errors="replace")
+        src = path.read_text(encoding="utf-8-sig", errors="replace")   # some test files start with a BOM
         if not ("index.html" in src or "app.html" in src):
             continue
-        for node in ast.walk(ast.parse(src)):
+        with warnings.catch_warnings():   # another file's escape-sequence warning is not this test's business
+            warnings.simplefilter("ignore", SyntaxWarning)
+            tree = ast.parse(src)
+        for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef):
                 bases = {b.attr if isinstance(b, ast.Attribute) else getattr(b, "id", None) for b in node.bases}
                 if bases & {"SimpleHTTPRequestHandler", "KeepAliveHandler"}:
