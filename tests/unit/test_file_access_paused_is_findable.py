@@ -4,13 +4,13 @@ tab whose button lands on Privacy & Data > File access, and the Library's
 paused line links straight there. With permissions working, no banner shows.
 A real browser, the served page, the permissions read stood in."""
 import functools
-import http.server
 import json
 import pathlib
 import socketserver
 import threading
 
 import pytest
+from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 INDEX = REPO / "index.html"
@@ -20,8 +20,7 @@ LIB_STATUS = {"status": "ok", "counts": {}, "scopes": [], "failures": [], "skipp
               "index_encrypted": False, "index_key_protection": "", "empty": True, "kg_learn": ""}
 
 
-class _Handler(http.server.SimpleHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
+class _Handler(KeepAliveHandler):
     def do_GET(self):                                          # noqa: N802
         if self.path.split("?")[0] == "/index.html":
             body = INDEX.read_bytes()

@@ -14,7 +14,6 @@ Fictional names only.
 from __future__ import annotations
 
 import functools
-import http.server
 import json
 import logging
 import re
@@ -29,6 +28,7 @@ import pytest
 from agent_friday import brand
 from agent_friday.services import agent, desktop_bus
 from agent_friday.services import voice_engine as ve
+from tests.keepalive_page_server import KeepAliveHandler
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = ("index.html", "ui_parts/app.html")
@@ -395,8 +395,7 @@ def test_each_change_is_one_line_in_the_servers_log(pages, caplog):
 def browser_page():
     sync_api = pytest.importorskip("playwright.sync_api", reason="playwright is not installed")
 
-    class Quiet(http.server.SimpleHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
+    class Quiet(KeepAliveHandler):
         def log_message(self, *a):
             pass
 

@@ -15,7 +15,6 @@ first pass of P-BRAND-FIDELITY).
 from __future__ import annotations
 
 import functools
-import http.server
 import json
 import re
 import shutil
@@ -28,6 +27,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent_friday import brand
+from tests.keepalive_page_server import KeepAliveHandler
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = ("index.html", "ui_parts/app.html")
@@ -260,9 +260,8 @@ def test_the_creation_page_wears_the_rocket():
 
 # ── in a real browser ────────────────────────────────────────────────────────
 
-class _Handler(http.server.SimpleHTTPRequestHandler):
+class _Handler(KeepAliveHandler):
     """The tree as the server serves it: /w/<id> is index.html with the marker."""
-    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
 
     def log_message(self, *a):
         pass

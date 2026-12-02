@@ -3,12 +3,12 @@ moves it, its thumb never shrinks to a sliver, and a frame Friday builds draws
 the same one. Measured in a real browser with scrollbars SHOWN (Playwright
 hides them unless told not to)."""
 import functools
-import http.server
 import pathlib
 import socketserver
 import threading
 
 import pytest
+from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -25,8 +25,7 @@ PROBE = """size => {
 }"""
 
 
-class _Handler(http.server.SimpleHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
+class _Handler(KeepAliveHandler):
     def log_message(self, *a):
         pass
 

@@ -16,7 +16,6 @@ the same file with the server's one-line marker), with /api answered here.
 from __future__ import annotations
 
 import functools
-import http.server
 import json
 import pathlib
 import re
@@ -24,6 +23,7 @@ import socketserver
 import threading
 
 import pytest
+from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -93,9 +93,8 @@ def test_a_tab_opens_other_workspaces_as_their_own_pages(rel):
 
 # ── in a real browser ─────────────────────────────────────────────────────────
 
-class _Handler(http.server.SimpleHTTPRequestHandler):
+class _Handler(KeepAliveHandler):
     """The tree as the server serves it: /w/<id> is index.html with the marker."""
-    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
 
     def log_message(self, *a):
         pass

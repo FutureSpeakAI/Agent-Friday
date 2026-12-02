@@ -3,13 +3,13 @@ end of the header: at any window size the popup is wholly inside the window,
 never cut off past the right or bottom edge where its choices cannot be read.
 A real browser, the served page, the Library's reads stood in."""
 import functools
-import http.server
 import json
 import pathlib
 import socketserver
 import threading
 
 import pytest
+from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 INDEX = REPO / "index.html"
@@ -28,8 +28,7 @@ FAKE = {
 }
 
 
-class _Handler(http.server.SimpleHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
+class _Handler(KeepAliveHandler):
     def do_GET(self):                                          # noqa: N802
         if self.path.split("?")[0] == "/index.html":
             body = INDEX.read_bytes()

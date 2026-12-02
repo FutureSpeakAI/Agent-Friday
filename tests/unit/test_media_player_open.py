@@ -14,7 +14,6 @@ the player, and a voice engine writing its own state every frame cannot blank it
 A real browser, the served page, stood-in reads, a real WAV.
 """
 import functools
-import http.server
 import io
 import json
 import math
@@ -28,6 +27,7 @@ import urllib.parse
 import wave
 
 import pytest
+from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 INDEX = REPO / "index.html"
@@ -81,8 +81,7 @@ CARDS = [
 ]
 
 
-class _Handler(http.server.SimpleHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
+class _Handler(KeepAliveHandler):
     def do_GET(self):                                          # noqa: N802
         if self.path.split("?")[0] == "/index.html":
             body = INDEX.read_bytes()
