@@ -18358,11 +18358,14 @@ def _kg_fastpath_prefill(convo, session_ctx, model, pii_lookup, tool_trace, orb_
     try:
         from agent_friday.services import kg_fastpath as _kf
         text = _kf.last_user_text(convo)
-        if not _kf.eligible(text, session_ctx):
+        _not = _kf.why_not_eligible(text, session_ctx)
+        if _not is not None:
+            # Not a person's chat turn is the common case (every background loop): not worth a line.
+            (_log.debug if _not == "not_chat" else _log.info)("kg fast path not tried: %s", _not)
             return convo
         provider = (session_ctx or {}).get("provider", "cloud")
 
-        def read(rel):
+        def read(rel, why):
             _t = _time.time()
             args = {"path": rel}
             ctx = session_ctx
@@ -18374,11 +18377,21 @@ def _kg_fastpath_prefill(convo, session_ctx, model, pii_lookup, tool_trace, orb_
                     taint_key=_taint_mod.ledger_key(session_ctx),
                     author_provider=_LOOP_PROVIDER.get() or provider, author_model=str(model or ""))
                 if not ok:
+                    why.append("refused")
                     return None
                 ctx = _cloud_send_ctx(session_ctx, detail)
             result = _execute_tool("read_wiki", args, pii_lookup=pii_lookup, session_ctx=ctx)
-            if (not isinstance(result, str) or isinstance(result, _untrusted.FridaysWords)
-                    or result.startswith(("Wiki file not found", "Read error", "Path escapes"))):
+            if isinstance(result, _untrusted.FridaysWords):
+                why.append("own_words")         # a gate in _execute_tool held or refused the read
+                return None
+            if not isinstance(result, str) or not result.strip():
+                why.append("empty")
+                return None
+            if result.startswith(("Wiki file not found", "Path escapes")):
+                why.append("not_found")
+                return None
+            if result.startswith("Read error"):
+                why.append("error")
                 return None
             _ms = int((_time.time() - _t) * 1000)
             tool_trace.append({"name": "read_wiki", "input": args, "result": clip(result, 2000), "prefetched": True})
@@ -18387,12 +18400,12 @@ def _kg_fastpath_prefill(convo, session_ctx, model, pii_lookup, tool_trace, orb_
             page = str(result)[:_kf.MAX_CHARS_PER_PAGE]
             return _untrusted.wrap(_qgate.read_through("read_wiki", args, page, session_ctx))
 
-        pages = _kf.prefetch(text, read)
-        if pages:
-            _log.info("kg fast path: %d page(s) read before round 1", len(pages))
+        why = []
+        pages = _kf.prefetch(text, read, why=why)
+        _kf.log_outcome(pages, why)
         return _kf.with_pages(convo, pages)
     except Exception as e:  # noqa: BLE001  fail open: the fast path is optional, so any error leaves the turn exactly as before (until 2027-02-28; approval asked of the release lead 2026-11-29)
-        _log.debug("kg fast path skipped: %s", e)
+        _log.info("kg fast path read nothing: error (%s)", type(e).__name__)
         return convo
 
 
