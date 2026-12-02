@@ -56,8 +56,14 @@ def device(send=True, member="stephen", kind="phone"):
     return dev
 
 
+_SESSIONS: dict = {}
+
+
 def send(client, dev, name, body):
-    headers = shared.auth(shared.open_session(client, dev))
+    # one session per device, as a phone keeps one: opening a session per file would meet the gateway's own limit
+    if dev.id not in _SESSIONS:
+        _SESSIONS[dev.id] = shared.auth(shared.open_session(client, dev))
+    headers = dict(_SESSIONS[dev.id])
     headers["Content-Type"] = "application/octet-stream"
     q = "" if name is None else "?name=" + name
     return client.post("/tv/v1/files/inbox" + q, data=body, headers=headers)
@@ -232,3 +238,22 @@ def test_each_file_is_recorded_with_where_it_came_from_and_never_its_name(client
 def test_a_refused_kind_is_recorded_too(client, folders):
     send(client, device(), "setup.exe", PDF)
     assert [(k, f["outcome"]) for k, f in folders.rows if k == "file_received"] == [("file_received", "refused")]
+
+
+def test_a_chunked_upload_with_no_length_is_still_capped(client, folders):
+    # no Content-Length to refuse early: the read itself stops at the cap
+    dev = device()
+    headers = dict(shared.auth(shared.open_session(client, dev)))
+    headers.update({"Content-Type": "application/octet-stream", "Transfer-Encoding": "chunked"})
+    big = io.BytesIO(PDF + b"\x00" * (pc_inbox.MAX_BYTES + 10))
+    r = client.post("/tv/v1/files/inbox?name=big.pdf", input_stream=big, headers=headers,
+                    environ_base={"wsgi.input_terminated": True})      # what a server sets for a chunked body
+    assert r.status_code == 413
+    assert inbox_names(folders) == [] and staged(folders) == []
+
+
+@pytest.mark.parametrize("name,ends", [(r"C:\Windows\evil.pdf", " evil.pdf"), ("../../up/evil.pdf", " evil.pdf"),
+                                       (r"folder/sub\Report.pdf", " Report.pdf")])
+def test_only_the_base_name_is_kept(client, folders, name, ends):
+    saved = send(client, device(), name, PDF).get_json()["name"]
+    assert saved.endswith(ends) and saved.count(" ") == ends.count(" ") + 1, saved

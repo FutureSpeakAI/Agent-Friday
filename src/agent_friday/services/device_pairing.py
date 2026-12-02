@@ -57,7 +57,7 @@ RECONFIRM_ASK_EVERY_S = 6 * 3600     # a card the owner left or declined is rais
 RIGHTS = ("chat_read", "tv_brain", "studio", "tv_channels")
 # The owner's phone/tablet control rights (Mobile v3, Addendum B). They are NOT part of the pairing bundle above:
 # each is its own screen-only press at the PC, never preselected.
-PC_RIGHTS = ("pc_read", "pc_approve", "pc_act", "pc_files")
+PC_RIGHTS = ("pc_read", "pc_approve", "pc_act", "pc_files", "pc_send")
 ALL_RIGHTS = RIGHTS + PC_RIGHTS
 BASE_RIGHT = "chat_read"
 SESSION_CONTEXT = b"friday-tv-session-v1|"

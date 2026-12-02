@@ -112,6 +112,8 @@ RIGHT_NOTES = {
                    "only ever approved on this PC's own screen)"),
     "pc_files": ("see and search the names of files in your Creations, Documents, Desktop, Downloads and Projects "
                  "folders, read-only, never the vault or anything you marked private"),
+    "pc_send": ("send you files one at a time into the Friday Inbox folder, each size-checked, type-checked and "
+                "virus-scanned first, never opened or run"),
 }
 
 
