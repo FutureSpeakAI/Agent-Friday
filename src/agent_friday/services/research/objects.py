@@ -39,6 +39,11 @@ DELIVERED = "delivered"
 FAILED = "failed"
 TERMINAL = frozenset({DELIVERED, FAILED})
 
+# What two findings disagree about (NS-16.10-3). EMPIRICAL: what happened or what is measured; more evidence could
+# settle it. VALUE: what matters or what should be done; evidence alone cannot settle it. UNCLEAR: not said which.
+EMPIRICAL, VALUE, UNCLEAR = "empirical", "value", "unclear"
+DISAGREEMENT_KINDS = (EMPIRICAL, VALUE, UNCLEAR)
+
 _log = logging.getLogger(__name__)
 
 # Confidence on a finding.
@@ -146,6 +151,8 @@ class Finding:
     confidence: str = SINGLE_SOURCE
     contradicts: list[str] = field(default_factory=list)
     struck_reason: str = ""          # set by verification when a receipt fails
+    # other finding id -> what the disagreement with it is about (EMPIRICAL, VALUE, UNCLEAR); harness.link_disagreements
+    disagreement_kinds: dict[str, str] = field(default_factory=dict)
 
 
 class Commission:
@@ -167,6 +174,8 @@ class Commission:
         self.styled_path: str | None = None
         self.colophon: dict = {}
         self.failure: str | None = None
+        # [{a, b, kind, why}]: the findings that disagree and about what (harness.link_disagreements, NS-16.10-3)
+        self.disagreements: list[dict] = []
         # When it reached a terminal status (delivered or failed): what retention counts from.
         self.ended_at: float | None = None
         # Where this commission reports, and the background task that runs it
@@ -213,6 +222,7 @@ class Commission:
             "plan": self.plan.to_dict() if self.plan else None,
             "report_path": self.report_path, "styled_path": self.styled_path,
             "colophon": self.colophon, "failure": self.failure,
+            "disagreements": self.disagreements,
             "ended_at": self.ended_at,
             "progress": self.progress,
             "conversation_id": self.conversation_id, "task_id": self.task_id,
@@ -239,6 +249,7 @@ class Commission:
         c.styled_path = d.get("styled_path")
         c.colophon = d.get("colophon") or {}
         c.failure = d.get("failure")
+        c.disagreements = list(d.get("disagreements") or [])
         c.ended_at = d.get("ended_at")
         c.progress = d.get("progress") or c.progress
         c.conversation_id = d.get("conversation_id")
@@ -330,6 +341,12 @@ class Commission:
         tmp.replace(self.findings_path)
         self.progress["findings"] = len(keep)
         return dropped
+
+    def rewrite_findings(self, findings: list[Finding]) -> None:
+        """Write the findings back whole (atomic), for a pass that links them; the claims and quotes never change."""
+        tmp = self.findings_path.with_suffix(".jsonl.tmp")
+        tmp.write_text("".join(json.dumps(asdict(f)) + "\n" for f in findings), encoding="utf-8")
+        tmp.replace(self.findings_path)
 
     # ── findings: append-only ──
     def add_finding(self, f: Finding) -> None:

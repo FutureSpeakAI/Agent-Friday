@@ -83,7 +83,7 @@ def test_a_model_failure_links_nothing_and_says_so(monkeypatch):
     monkeypatch.setattr(harness, "_json_local", _model(None))
     assert harness.link_disagreements(c, c.findings(), harness.BRAIN) == []
     assert all(not f.contradicts for f in Commission.load(c.id).findings())
-    assert any("disagree" in (r.get("message") or "") for r in c.read_log())
+    assert any("disagree" in (r.get("msg") or "") for r in c.read_log())
 
 
 def test_section_prompt_requires_naming_the_kind():
