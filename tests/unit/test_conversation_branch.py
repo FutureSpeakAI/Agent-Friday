@@ -113,3 +113,68 @@ def test_a_deleted_conversation_cannot_be_branched(store):
     cid, ids = _thread(store)
     store._DELETED.add(cid)
     assert store.branch(cid, ids[0]) is None
+
+
+# -- a forgotten turn never enters a branch or any model context (MOBILE-PARITY FAIL on 200871fcf) -----------------
+# Forget-person keeps the transcript and records the message id (conversation_fts.forget_turns); the live paths hide
+# a forgotten turn by that id. A copy has a new id, so the branch must leave forgotten turns out, and the checks must
+# also see a copy of a turn forgotten after the branch, through meta.copied_from.
+
+import json as _json  # noqa: E402
+
+
+@pytest.fixture
+def forgotten(tmp_path, monkeypatch):
+    from agent_friday.services import conversation_fts
+    path = tmp_path / "forgotten-turns.json"
+    monkeypatch.setattr(conversation_fts, "_durable_path", lambda: path)
+
+    def forget(*mids):
+        have = _json.loads(path.read_text(encoding="utf-8"))["ids"] if path.exists() else []
+        path.write_text(_json.dumps({"ids": have + list(mids)}), encoding="utf-8")
+    forget.path = path
+    return forget
+
+
+def test_a_forgotten_turn_is_never_copied_into_a_branch(store, forgotten):
+    cid, ids = _thread(store)
+    forgotten(ids[1])
+    conv = store.branch(cid, ids[3])
+    copies = store.messages(conv["id"])
+    assert [m["text"] for m in copies] == ["one", "three", "four"]
+    assert ids[1] not in [m["meta"]["copied_from"]["mid"] for m in copies]
+
+
+def test_a_forgotten_turn_is_never_a_branch_point(store, forgotten):
+    cid, ids = _thread(store)
+    forgotten(ids[2])
+    assert store.branch(cid, ids[2]) is None
+
+
+def test_an_unreadable_forgotten_list_refuses_the_branch(store, forgotten):
+    cid, ids = _thread(store)
+    forgotten.path.write_text("{not json", encoding="utf-8")
+    with pytest.raises(store.BranchError):
+        store.branch(cid, ids[3])
+    assert len(store.list_all()) == 1, "nothing was created"
+
+
+def test_a_copy_of_a_turn_forgotten_after_the_branch_is_forgotten_too(store, forgotten):
+    from agent_friday.services import conversation_fts
+    cid, ids = _thread(store)
+    conv = store.branch(cid, ids[3])
+    copies = store.messages(conv["id"])
+    forgotten(ids[1])                                   # forget-person by id, after the branch
+    assert conversation_fts.forgotten_messages(copies) == {copies[1]["id"]}
+    assert conversation_fts.forgotten_messages(store.messages(cid)) == {ids[1]}
+
+
+def test_the_model_never_gets_a_forgotten_turn_from_a_branch(store, forgotten):
+    from agent_friday.routes import chat as chat_mod
+    cid, ids = _thread(store, texts=("plan the trip", "Dana's address is 4 Elm Row", "book the boat", "done"))
+    conv = store.branch(cid, ids[3])
+    forgotten(ids[1])
+    said = [m["content"] for m in chat_mod._conv_context(conv["id"])]
+    assert "Dana's address is 4 Elm Row" not in said
+    assert chat_mod._FORGOTTEN_NOTE in said
+    assert "plan the trip" in said and "book the boat" in said
