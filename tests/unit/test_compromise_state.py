@@ -155,3 +155,50 @@ def test_confirming_sets_safe_mode_even_when_taking_back_authority_fails(home, m
     out = compromise.confirm(by="owner:ui")
     assert safe_mode.marker_reason() == "compromise_confirmed"
     assert out["state"] == "confirmed" and "could not write" in out.get("authority_error", "")
+
+
+# -- a suspicion the owner never answered stays open (follow-up to #1193, MOBILE-PARITY round 2) ------------------
+
+def test_a_suspicion_the_owner_never_cleared_stays_open_when_its_evidence_goes(home, monkeypatch):
+    # Tamper, then put it back: the change could have been used in between, so the owner still decides.
+    from agent_friday.services import compromise
+    ev = {"v": "Friday's rules signature does not match the one pinned on this PC (pinned aaa, now bbb)"}
+    monkeypatch.setattr(compromise, "_claws_mismatch", lambda: ev["v"])
+    assert compromise.check()["state"] == "suspected"
+    ev["v"] = None
+    st = compromise.check()
+    assert st["state"] == "suspected"
+    assert any("pinned aaa" in e for e in st["evidence"]), "the evidence it was raised on is still shown"
+    assert st["evidence_now"] == []
+    assert "no longer seen" in st["summary"] and "until you clear or confirm it" in st["summary"]
+    assert "resolved" not in _events()
+    # the owner's clear closes it; the evidence is already gone, so there is nothing left for a resolved to end
+    compromise.clear(by="owner:ui")
+    assert compromise.check()["state"] == "clear"
+    assert _events()[-1] == "cleared" and "resolved" not in _events()
+    # and the same evidence coming back later is raised again
+    ev["v"] = "Friday's rules signature does not match the one pinned on this PC (pinned aaa, now bbb)"
+    assert compromise.check()["state"] == "suspected"
+
+
+def test_new_evidence_during_a_suspicion_keeps_the_earlier_evidence(home, monkeypatch):
+    from agent_friday.services import compromise
+    ev = {"b": "the action ledger has a gap at entry 41", "c": None}
+    monkeypatch.setattr(compromise, "_ledger_break", lambda: ev["b"])
+    monkeypatch.setattr(compromise, "_claws_mismatch", lambda: ev["c"])
+    compromise.check()
+    ev["b"], ev["c"] = None, "the rules signature does not match"
+    st = compromise.check()
+    assert st["state"] == "suspected"
+    assert any("gap at entry 41" in e for e in st["evidence"]) and any("signature" in e for e in st["evidence"])
+    # nothing new: not recorded again
+    n = len(_events())
+    compromise.check()
+    assert len(_events()) == n
+
+
+def test_a_live_suspicion_says_its_evidence_is_still_there(home, monkeypatch):
+    from agent_friday.services import compromise
+    monkeypatch.setattr(compromise, "_ledger_break", lambda: "a break")
+    st = compromise.check()
+    assert st["evidence_now"] == ["a break"] and "no longer seen" not in st["summary"]
