@@ -28,6 +28,7 @@ from collections import Counter
 from typing import Callable, List, Optional, Tuple
 
 from agent_friday.services import wiki_index_search as _wis
+from agent_friday.services.turn_context import without_turn_context
 
 _log = logging.getLogger("friday.kg_fastpath")
 
@@ -69,13 +70,17 @@ def eligible(text: str, session_ctx: Optional[dict]) -> bool:
 
 
 def last_user_text(convo) -> str:
+    """The owner's own words in the newest user turn, without the per-turn context the chat route
+    puts ahead of them (services/turn_context), so a real turn is judged and searched as asked."""
     if not convo or not isinstance(convo[-1], dict) or convo[-1].get("role") != "user":
         return ""
     c = convo[-1].get("content")
     if isinstance(c, str):
-        return c
+        return without_turn_context(c)
     if isinstance(c, list):
-        return " ".join(str(b.get("text") or "") for b in c if isinstance(b, dict) and b.get("type") == "text")
+        parts = (without_turn_context(str(b.get("text") or ""))
+                 for b in c if isinstance(b, dict) and b.get("type") == "text")
+        return " ".join(p for p in parts if p)
     return ""
 
 
