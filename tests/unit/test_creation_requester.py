@@ -88,3 +88,10 @@ def test_creation_card_shows_who_asked_and_from_where():
     card = [c for c in mi.query(view="all")["cards"] if c["source_ref"] == "friday-image-req-card.png"][0]
     assert card["extra"]["requested"] == {"member": "owner", "device": {"kind": "pc"}, "surface": "chat",
                                           "conversation_id": "conv-card"}
+
+
+def test_the_librarys_provenance_panel_shows_who_asked():
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[2] / "static" / "media_ws.js").read_text(encoding="utf-8")
+    assert "function askedWords(r)" in js and "'data-asked': '1'" in js
+    assert "c.extra.requested" in js

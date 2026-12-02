@@ -87,6 +87,16 @@
       word == null ? (KIND_WORD[kind] || kind) : word);
   }
   function pill(cls, word) { return h('span', { className: 'md-pill ' + cls }, word); }
+  // Who asked for a creation and from where, from its signed receipt (provenance.requested, NS-42.1-2). Ids stay out.
+  function askedWords(r) {
+    const who = r.member === 'owner' ? 'You' : (r.member === 'unknown' ? 'A paired device' : r.member);
+    const s = String(r.surface || '');
+    const how = s === 'chat' ? 'in chat' : s.indexOf('voice') === 0 ? 'by voice' : s === 'background' ? 'in a background run'
+      : s === 'page' ? "on Friday's page" : s === 'tv_gateway' ? 'from a paired device' : r.origin === 'phone' ? 'by phone'
+      : r.origin === 'channel' ? 'by message' : '';
+    const where = (r.device && r.device.kind && r.device.kind !== 'pc') ? ('on the ' + r.device.kind) : 'on this PC';
+    return [who, how, where].filter(Boolean).join(', ');
+  }
   function fmtBytes(n) {
     if (n == null) return '';
     if (n < 1024) return n + ' B';
@@ -1305,6 +1315,7 @@
           h('dl', { className: 'md-kv' },
             h('dt', null, 'Made by'), h('dd', null, c.maker || 'You'),
             h('dt', null, 'From'), h('dd', null, (c.sources || []).join(', ') || 'Nothing yet'),
+            (c.extra && c.extra.requested) ? [h('dt', { key: 'ak' }, 'Asked'), h('dd', { key: 'av', 'data-asked': '1' }, askedWords(c.extra.requested))] : null,
             h('dt', null, 'Credentials'), h('dd', null, c.signed ? [pill('md-pill-ok', 'Signed'), ' ', h('span', { className: 'md-count', style: { fontFamily: 'var(--fr-font-mono)' } }, (c.hash || '').slice(0, 10))] : [pill('md-pill-neutral', 'Unsigned'), ' signed when it leaves']),
             h('dt', null, 'Versions'), h('dd', null, (data.relations || []).filter(r => r.how === 'version_of').length ? (data.relations.filter(r => r.how === 'version_of').map(r => r.title).join(' · ')) : 'This one'))),
         h('div', { className: 'card' }, h('h3', null, 'Privacy and where it is'),
