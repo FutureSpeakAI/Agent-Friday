@@ -2643,6 +2643,22 @@ function ChatSurface({mode,convId,chatEpoch,openConversation,refreshConvs,traySi
     owner.alive = true;
     return () => { owner.alive = false; owner.revision += 1; };
   }, []);
+  // "Branch from here" (NS-21.4-5): a new chat with this one's lines up to this message. The copies are a
+  // transcript only: the server never indexes or remembers them twice (services/conversations.branch).
+  const branchFrom = async (m) => {
+    if (!m || !m.id || !convId) return;
+    try {
+      const r = await apiFetch('/api/conversations/' + encodeURIComponent(convId) + '/branch', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message_id:m.id})});
+      const d = await r.json();
+      const id = d && d.conversation && d.conversation.id;
+      if (!r.ok || d.status !== 'ok' || typeof id !== 'string' || !id) throw new Error((d && d.error) || 'not confirmed');
+      openConversation(id);
+      refreshConvs();
+    } catch (e) {
+      setChatMsgs(p => [...p, {role:'system', kind:'notice', text:'Could not branch from that message: ' + ((e && e.message) || 'try again') + '. This conversation is unchanged.'}]);
+    }
+  };
   const createNewChat = async () => {
     if (newChatRequest.current) return;
     const owner = newChatOwner.current;
@@ -2731,6 +2747,7 @@ function ChatSurface({mode,convId,chatEpoch,openConversation,refreshConvs,traySi
                 :m.role==='friday'?fridayTM(m.text):m.text}
             </div>
             {m.role!=='user'&&<SendTo content={m.text} dataType="general" options={[{label:'Copy to Clipboard',dest:'clipboard',ico:'📋'}]}/>}
+            {m.id&&!m.streaming&&mode!=='code'&&<button type="button" data-testid="branch-from-here" onClick={()=>branchFrom(m)} title="Branch from here: a new chat with this conversation up to this message. Nothing is remembered twice." aria-label="Branch from here" style={{background:'none',border:'none',color:'#9fb4c8',cursor:'pointer',fontSize:12,lineHeight:1,padding:'2px 4px'}}>{'⑂'}</button>}
           </div>
           {/* local_only refused (no local seat available) rather than
              silently answering from the cloud — offer the explicit choice

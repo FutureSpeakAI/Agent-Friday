@@ -16327,6 +16327,22 @@ function ChatSurface(props) {
     owner.alive = true;
     return () => { owner.alive = false; owner.revision += 1; };
   }, []);
+  // "Branch from here" (NS-21.4-5): a new chat with this one's lines up to this message. The copies are a
+  // transcript only: the server never indexes or remembers them twice (services/conversations.branch).
+  const branchFrom = async (m) => {
+    if (!m || !m.id || !convId) return;
+    try {
+      const r = await apiFetch('/api/conversations/' + encodeURIComponent(convId) + '/branch', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message_id:m.id})});
+      const d = await r.json();
+      const id = d && d.conversation && d.conversation.id;
+      if (!r.ok || d.status !== 'ok' || typeof id !== 'string' || !id) throw new Error((d && d.error) || 'not confirmed');
+      openConversation(id);
+      refreshConvs();
+    } catch (e) {
+      setChatMsgs(p => [...p, {role:'system', kind:'notice', text:'Could not branch from that message: ' + ((e && e.message) || 'try again') + '. This conversation is unchanged.'}]);
+    }
+  };
   const createNewChat = async () => {
     if (newChatRequest.current) return;
     const owner = newChatOwner.current;
@@ -16656,7 +16672,14 @@ function ChatSurface(props) {
       dest: 'clipboard',
       ico: '📋'
     }]
-  }), m.role === 'friday' && m.laya && m.laya.laya && /*#__PURE__*/React.createElement("span", {
+  }), m.id && !m.streaming && mode !== 'code' && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    "data-testid": "branch-from-here",
+    onClick: () => branchFrom(m),
+    title: "Branch from here: a new chat with this conversation up to this message. Nothing is remembered twice.",
+    "aria-label": "Branch from here",
+    style: { background: 'none', border: 'none', color: '#9fb4c8', cursor: 'pointer', fontSize: 12, lineHeight: 1, padding: '2px 4px' }
+  }, '⑂'), m.role === 'friday' && m.laya && m.laya.laya && /*#__PURE__*/React.createElement("span", {
     className: "laya-chip",
     title: 'Laya wrote this line (' + (m.laya.kind || 'fixed') + '). It is a fixed phrase, not a model answer.',
     style: { marginTop: 6, marginRight: 6, display: 'inline-block', fontSize: 10, padding: '1px 6px', border: '1px solid var(--fr-glass-edge)', borderRadius: 8, color: 'var(--fr-dim)' }

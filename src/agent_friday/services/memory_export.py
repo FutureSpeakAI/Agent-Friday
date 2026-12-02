@@ -130,11 +130,12 @@ def _indexable(m: Dict[str, Any]) -> bool:
                 and meta.get("kind") in (None, "turn"))
 
 
-def _forgotten_turns(mids) -> set:
-    """The ids among `mids` that forget-person took out (conversation_fts.forgotten_ids). Raises when that
-    cannot be asked at all, so the caller leaves the conversation out (fail closed)."""
+def _forgotten_turns(msgs) -> set:
+    """The ids of the messages in `msgs` that forget-person took out, by their own id or, for a line copied into a
+    branch, the turn it came from (conversation_fts.forgotten_messages). Raises when that cannot be asked at all,
+    so the caller leaves the conversation out (fail closed)."""
     from agent_friday.services import conversation_fts
-    return {str(x) for x in conversation_fts.forgotten_ids([str(i) for i in mids if i])}
+    return {str(x) for x in conversation_fts.forgotten_messages(msgs)}
 
 
 def _unfenced(text: Any) -> str:
@@ -165,7 +166,7 @@ def _all_conversations(lo, hi, include_superseded, budget, notes) -> List[Dict[s
             msgs = _stored_messages(cid)
             # Turns forget-person took out stay in the transcript but never in search
             # (conversation_fts.forget_turns), so they never reach an export either.
-            gone = _forgotten_turns(m.get("id") for m in msgs)
+            gone = _forgotten_turns(msgs)
         except Exception:
             continue
         for m in msgs:
