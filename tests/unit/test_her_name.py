@@ -243,6 +243,7 @@ def test_her_name_comes_from_settings_and_survives_a_reload():
 # ── in a real browser ────────────────────────────────────────────────────────
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
     def log_message(self, *a):
         pass
 

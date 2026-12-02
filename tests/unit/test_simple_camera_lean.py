@@ -24,6 +24,7 @@ SEED = {"parallax_strength": .1, "depth_strength": .7, "head_smoothing": .7,
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
     def log_message(self, *_args):
         pass
 

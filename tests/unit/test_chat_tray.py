@@ -164,6 +164,7 @@ def test_nothing_changes_without_a_page_and_a_wrong_ask_is_refused(pages):
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
     """The tree as the server serves it: /w/<id> is index.html with the marker."""
+    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
 
     def log_message(self, *a):
         pass

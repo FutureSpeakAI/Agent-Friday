@@ -90,6 +90,7 @@ def test_document_picture_in_picture_is_actually_attempted():
 # ─── behavioural: drive a browser and measure ───────────────────────────────
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
     def log_message(self, *a):
         pass
 

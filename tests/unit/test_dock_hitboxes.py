@@ -169,6 +169,7 @@ tick();
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
     """Serves the repo (so assets/icons/*.svg resolve) plus the fixture page."""
+    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
 
     page = ""
 

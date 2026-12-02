@@ -246,6 +246,7 @@ def test_put_a_workspace_on_the_left_two_thirds(pages, tmp_path, monkeypatch, fr
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
     """The tree as the server serves it: /w/<id> is index.html with the marker."""
+    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
 
     def log_message(self, *a):
         pass

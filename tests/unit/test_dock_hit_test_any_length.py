@@ -64,6 +64,7 @@ def _registry_without(ids):
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
     def log_message(self, *a):
         pass
 

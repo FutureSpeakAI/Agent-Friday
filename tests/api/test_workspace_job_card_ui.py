@@ -112,6 +112,7 @@ def desk(client, tmp_path, monkeypatch):
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
     def do_GET(self):                                          # noqa: N802
         if self.path.split("?")[0] == "/index.html":
             body = (REPO / "index.html").read_bytes()

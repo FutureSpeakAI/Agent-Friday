@@ -95,6 +95,7 @@ def test_a_tab_opens_other_workspaces_as_their_own_pages(rel):
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
     """The tree as the server serves it: /w/<id> is index.html with the marker."""
+    protocol_version = "HTTP/1.1"   # keep-alive: one connection per file used up the host's ports
 
     def log_message(self, *a):
         pass
