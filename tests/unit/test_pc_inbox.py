@@ -257,3 +257,8 @@ def test_a_chunked_upload_with_no_length_is_still_capped(client, folders):
 def test_only_the_base_name_is_kept(client, folders, name, ends):
     saved = send(client, device(), name, PDF).get_json()["name"]
     assert saved.endswith(ends) and saved.count(" ") == ends.count(" ") + 1, saved
+
+def test_reserved_characters_never_reach_the_name():
+    # critic 16:05 M2: dropping the reserved-character rule must fail a test (the route alone may still save on some systems)
+    assert pc_inbox.clean_name('a<b>c:d"e|f?g*h.pdf') == ("abcdefgh", "pdf")
+    assert pc_inbox.clean_name('<>:"|?*.pdf') == ("file", "pdf")
