@@ -392,6 +392,7 @@ def test_step_cards_link_to_the_run_with_step_of(home, monkeypatch):
     mi.reindex()
     runs, steps = _run_cards(mi.query(view="all")["cards"])
     run_id = runs[0]["id"]
+    assert len(steps) == 4, "one card per step that ran"
     for s in steps:
         assert {"id": run_id, "how": "step_of"} in [{"id": r["id"], "how": r["how"]} for r in mi.get(s["id"])["relations"]]
     back = [r for r in mi.get(run_id)["relations"] if r["how"] == "has_step"]
