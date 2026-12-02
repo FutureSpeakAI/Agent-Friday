@@ -23,6 +23,7 @@ from agent_friday.services import cloud_intent as _cloud_intent
 from agent_friday.services import off_record as _off_record_mod
 from agent_friday.services import phone_outside_text as _phone_outside_text
 from agent_friday.services import local_offer as _local_offer
+from agent_friday.services.turn_context import TURN_CONTEXT_CLOSE, TURN_CONTEXT_OPEN
 from agent_friday.services import outage_fallback as _outage_fallback
 import difflib as _difflib
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -278,8 +279,7 @@ except Exception:
 #: The marks around the per-turn context at the top of the newest user turn
 #: (see _prep_for). The opening line says who wrote it, so the clock and the
 #: retrieved notes are read as Friday's context, never as the user's words.
-TURN_CONTEXT_OPEN = "[CONTEXT FOR THIS TURN — retrieved by Friday, not written by the user]"
-TURN_CONTEXT_CLOSE = "[END OF CONTEXT]"
+#: Defined in services/turn_context (imported above), which kg_fastpath also reads.
 
 
 def turn_context_block(tail: str) -> str:
