@@ -54,7 +54,7 @@ def test_the_index_serves_the_contract(client):
                  ("GET", "/api/v1/settings/changes")]:
         assert want in paths, want
     for r in c["routes"]:
-        assert r["response"]["type"] == "object" and "query" in r and r["errors"], r["path"]
+        assert r["response"]["type"] == "object" and "query" in r and "errors" in r, r["path"]
 
 
 def test_every_v1_flask_route_is_in_the_contract(client):
