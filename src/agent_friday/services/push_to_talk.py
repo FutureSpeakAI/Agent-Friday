@@ -564,8 +564,10 @@ class PushToTalk:
     def __init__(self, hotkey=DEFAULT_HOTKEY, hold_ms=DEFAULT_HOLD_MS,
                  transcribe=None, insert=None, indicator=None,
                  recorder_factory=None, modifiers_held=None, replay=None,
-                 clock=None, mask=None, denylist=(), app_probe=None):
+                 clock=None, mask=None, denylist=(), app_probe=None, review=None):
         self.set_hotkey(hotkey)
+        self.set_review(review)
+        self._reviewing = False
         self._app_probe = app_probe
         self.set_denylist(denylist)
         self.hold_ms = int(hold_ms)
@@ -605,6 +607,12 @@ class PushToTalk:
             except Exception as e:
                 log.info("push-to-transcribe cannot see the foreground app: %s", e)
 
+    def set_review(self, review):
+        """Review before typing (NS-22.10-4), off unless the owner turns it on. ``review(text)`` is shown what was
+        heard and returns the words to type, or None (Esc, or no answer in time) to type nothing. The tray passes
+        the card's editable field (ptt_indicator.Indicator.review)."""
+        self._review = review if callable(review) else None
+
     def _denied(self):
         if not self._deny or self._app_probe is None:
             return False
@@ -636,6 +644,8 @@ class PushToTalk:
                     return PASS_THROUGH      # the bare key belongs to the app
                 if self._denied():
                     return PASS_THROUGH      # a denied application: the key is its own, the microphone stays shut
+                if self._reviewing:
+                    return PASS_THROUGH      # the review field is open: the key belongs to it, the microphone stays shut
                 self.state = PENDING
                 # Whose window this sentence belongs to is decided now, while
                 # the person is looking at it — not later, when the transcript
@@ -775,6 +785,24 @@ class PushToTalk:
         if not text:
             self._notify("idle", "Nothing was said")
             return
+        review = self._review
+        if review is not None:
+            # The owner reads and edits the words before anything is typed. Cancelling never reaches insert_text,
+            # so nothing is typed and the clipboard is not touched. The edited words then go through insert_text
+            # like any others: back to the window chosen at key-down, and never into a password field.
+            self._reviewing = True
+            try:
+                edited = review(text)
+            except Exception as e:
+                log.info("push-to-transcribe review failed: %s", type(e).__name__)
+                edited = None
+            finally:
+                self._reviewing = False
+            text = edited.strip() if isinstance(edited, str) else ""
+            if not text:
+                self.last_result = {"text": "", "ok": False, "note": "cancelled"}
+                self._notify("idle", "Cancelled: nothing was typed")
+                return
         ok, note = self._insert(text, target=self._target)
         self.last_result = {"text": text, "ok": bool(ok), "note": note}
         self._notify("done" if ok else "clipboard", note or text)

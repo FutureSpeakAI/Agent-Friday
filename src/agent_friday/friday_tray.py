@@ -426,6 +426,7 @@ class PushToTranscribe:
         hotkey = str(s.get("push_to_transcribe_hotkey") or "alt+t")
         hold_ms = int(s.get("push_to_transcribe_hold_ms") or 150)
         denylist = [str(x) for x in (s.get("push_to_transcribe_denylist") or []) if str(x).strip()]
+        review_on = s.get("push_to_transcribe_review") is True
 
         if not want:
             self.stop()
@@ -453,6 +454,7 @@ class PushToTranscribe:
                 self.service.set_hotkey(hotkey)
                 self.service.hold_ms = hold_ms
                 self.service.set_denylist(denylist)
+                self.service.set_review(self._review_fn() if review_on else None)
                 self.detail = ptt.describe_hotkey(hotkey)
             except Exception as e:
                 self.detail = "could not rebind: %s" % e
@@ -468,7 +470,8 @@ class PushToTranscribe:
 
         self.service = ptt.PushToTalk(
             hotkey=hotkey, hold_ms=hold_ms, transcribe=self._transcribe,
-            indicator=self.indicator, denylist=denylist)
+            indicator=self.indicator, denylist=denylist,
+            review=self._review_fn() if review_on else None)
         if self.service.start():
             self.detail = ptt.describe_hotkey(hotkey)
             log.info("push-to-transcribe active: hold %s anywhere", self.detail)
@@ -476,6 +479,15 @@ class PushToTranscribe:
         self.service = None
         self.detail = "could not install the keyboard hook"
         return self.RETRY
+
+    def _review_fn(self):
+        """The card's editable field, or None when there is no card: no field to edit in means review cannot
+        happen, and typing unseen words the owner asked to see first would be the wrong default, so the service
+        then types nothing (PushToTalk treats a review that answers None as a cancel)."""
+        ind = self.indicator
+        if ind is not None and hasattr(ind, "review"):
+            return ind.review
+        return lambda _text: None
 
     def stop(self) -> None:
         svc, self.service = self.service, None
