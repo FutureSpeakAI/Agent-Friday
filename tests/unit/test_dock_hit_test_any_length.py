@@ -20,6 +20,7 @@ News.
 from __future__ import annotations
 
 import functools
+import http.server
 import json
 import pathlib
 import re
@@ -27,7 +28,6 @@ import socketserver
 import threading
 
 import pytest
-from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 REGISTRY = REPO / "static" / "workspace_registry.js"
@@ -63,7 +63,7 @@ def _registry_without(ids):
     return re.sub(r"\},\n  \]", "}\n  ]", text)
 
 
-class _Handler(KeepAliveHandler):
+class _Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 

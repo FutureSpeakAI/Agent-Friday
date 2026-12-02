@@ -4,6 +4,7 @@ the audio amplitude), taken from the episode's real audio. A co-host's line is
 not her state, and when playback stops both signals go back to rest.
 A real browser, the served page, a two-line episode with a real WAV."""
 import functools
+import http.server
 import io
 import json
 import math
@@ -14,7 +15,6 @@ import threading
 import wave
 
 import pytest
-from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 INDEX = REPO / "index.html"
@@ -48,7 +48,7 @@ EPISODE = {"id": EID, "title": "Test episode", "show": "The Front Page", "status
                      {"speaker": "b", "start": 2.4, "end": 4.8, "text": "Emma's line.", "cites": []}]}
 
 
-class _Handler(KeepAliveHandler):
+class _Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):                                          # noqa: N802
         if self.path.split("?")[0] == "/index.html":
             body = INDEX.read_bytes()

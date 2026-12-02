@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import collections
 import functools
+import http.server
 import json
 import pathlib
 import re
@@ -23,7 +24,6 @@ import subprocess
 import threading
 
 import pytest
-from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 PAGES = ("index.html", "ui_parts/app.html")
@@ -242,7 +242,7 @@ def test_her_name_comes_from_settings_and_survives_a_reload():
 
 # ── in a real browser ────────────────────────────────────────────────────────
 
-class _Handler(KeepAliveHandler):
+class _Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 

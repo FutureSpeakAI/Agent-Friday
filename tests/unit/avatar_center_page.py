@@ -1,6 +1,7 @@
 """Shared pieces for the avatar-centring browser tests: the served page, the
 probe, and the measurements that hold layout conditions constant."""
 import functools
+import http.server
 import json
 import pathlib
 import socketserver
@@ -8,7 +9,6 @@ import threading
 import time
 
 import pytest
-from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -28,7 +28,7 @@ STALL_MS = 160.0
 
 # ── the browser ──────────────────────────────────────────────────────────────
 
-class _Handler(KeepAliveHandler):
+class _Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 

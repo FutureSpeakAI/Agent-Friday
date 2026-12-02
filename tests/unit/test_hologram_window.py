@@ -20,6 +20,7 @@ before and again after a genome step has rebuilt every structure, and that
 the structure stays where it is.
 """
 import functools
+import http.server
 import json
 import pathlib
 import re
@@ -30,7 +31,6 @@ import threading
 import time
 
 import pytest
-from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 INDEX = REPO / "index.html"
@@ -363,7 +363,7 @@ def test_the_mirror_has_no_avatar_that_follows_the_head():
 
 # ── the page in a browser ─────────────────────────────────────────────────────
 
-class _Handler(KeepAliveHandler):
+class _Handler(http.server.SimpleHTTPRequestHandler):
     """Serves the repo, with the page under test at /index.html."""
 
     def do_GET(self):                                          # noqa: N802

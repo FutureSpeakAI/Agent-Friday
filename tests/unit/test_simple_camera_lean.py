@@ -5,6 +5,7 @@ tracking filter, camera/frustum, stage fit and renderer are the real page.
 These regressions are not evidence of a physical camera or user comfort.
 """
 import functools
+import http.server
 import json
 import math
 import os
@@ -14,7 +15,6 @@ import threading
 import time
 
 import pytest
-from tests.keepalive_page_server import KeepAliveHandler
 
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -23,7 +23,7 @@ SEED = {"parallax_strength": .1, "depth_strength": .7, "head_smoothing": .7,
         "zoom_out_max": 1.5, "hand_gain": 3.4}
 
 
-class _Handler(KeepAliveHandler):
+class _Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 

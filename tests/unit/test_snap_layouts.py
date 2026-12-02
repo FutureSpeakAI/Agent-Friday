@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import functools
+import http.server
 import json
 import pathlib
 import re
@@ -28,7 +29,6 @@ import pytest
 
 from agent_friday.services import agent, desktop_bus
 from agent_friday.services import voice_engine as ve
-from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 PAGES = ("index.html", "ui_parts/app.html")
@@ -244,7 +244,7 @@ def test_put_a_workspace_on_the_left_two_thirds(pages, tmp_path, monkeypatch, fr
 
 # ── in a real browser ────────────────────────────────────────────────────────
 
-class _Handler(KeepAliveHandler):
+class _Handler(http.server.SimpleHTTPRequestHandler):
     """The tree as the server serves it: /w/<id> is index.html with the marker."""
 
     def log_message(self, *a):

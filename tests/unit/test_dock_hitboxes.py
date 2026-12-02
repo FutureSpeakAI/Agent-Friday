@@ -24,13 +24,13 @@ index.html, and the workspace list is read out of DOCK_GROUPS, so what is
 exercised is what ships rather than a sample of it.
 """
 import functools
+import http.server
 import pathlib
 import re
 import socketserver
 import threading
 
 import pytest
-from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 INDEX = REPO / "index.html"
@@ -167,7 +167,7 @@ tick();
 </script></body></html>""" % (css, dock, dockjs)
 
 
-class _Handler(KeepAliveHandler):
+class _Handler(http.server.SimpleHTTPRequestHandler):
     """Serves the repo (so assets/icons/*.svg resolve) plus the fixture page."""
 
     page = ""

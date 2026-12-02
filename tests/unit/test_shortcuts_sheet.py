@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import functools
+import http.server
 import json
 import pathlib
 import re
@@ -22,7 +23,6 @@ import subprocess
 import threading
 
 import pytest
-from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 PAGES = ("index.html", "ui_parts/app.html")
@@ -246,7 +246,7 @@ def test_every_key_listener_in_the_page_is_on_the_list_or_named_here():
 
 # ── in a real browser ────────────────────────────────────────────────────────
 
-class _Handler(KeepAliveHandler):
+class _Handler(http.server.SimpleHTTPRequestHandler):
     """The tree as the server serves it: /w/<id> is index.html with the marker."""
 
     def log_message(self, *a):

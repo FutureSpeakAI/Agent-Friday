@@ -9,18 +9,18 @@ with the holder the server reports; a hidden tab releases the camera and a
 visible one takes it back; turning tracking off releases it for good.
 """
 import functools
+import http.server
 import pathlib
 import socketserver
 import threading
 
 import pytest
-from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 INDEX = REPO / "index.html"
 
 
-class _Handler(KeepAliveHandler):
+class _Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):                                          # noqa: N802
         if self.path.split("?")[0] == "/index.html":
             body = INDEX.read_bytes()
