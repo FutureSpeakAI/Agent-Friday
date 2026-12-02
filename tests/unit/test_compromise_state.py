@@ -172,11 +172,13 @@ def test_a_suspicion_the_owner_never_cleared_stays_open_when_its_evidence_goes(h
     assert st["evidence_now"] == []
     assert "no longer seen" in st["summary"] and "until you clear or confirm it" in st["summary"]
     assert "resolved" not in _events()
-    # and the owner's clear then closes it, with a quiet resolved only after that
+    # the owner's clear closes it; the evidence is already gone, so there is nothing left for a resolved to end
     compromise.clear(by="owner:ui")
-    compromise.check()
-    assert _events()[-2:] == ["cleared", "resolved"]
     assert compromise.check()["state"] == "clear"
+    assert _events()[-1] == "cleared" and "resolved" not in _events()
+    # and the same evidence coming back later is raised again
+    ev["v"] = "Friday's rules signature does not match the one pinned on this PC (pinned aaa, now bbb)"
+    assert compromise.check()["state"] == "suspected"
 
 
 def test_new_evidence_during_a_suspicion_keeps_the_earlier_evidence(home, monkeypatch):
