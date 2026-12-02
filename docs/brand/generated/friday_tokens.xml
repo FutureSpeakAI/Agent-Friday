@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GENERATED from friday-desktop src/agent_friday/brand.py. Do not edit. -->
+<!-- sha256 71bea9a0906c905271807883fef5daaa28036944b4da29a8b45de156178ee939 -->
+<resources>
+    <integer name="fr_tokens_version">1</integer>
+    <string name="fr_tokens_hash" translatable="false">71bea9a0906c905271807883fef5daaa28036944b4da29a8b45de156178ee939</string>
+    <color name="fr_cyan">#FF00D4FF</color>
+    <color name="fr_cyan_soft">#1F00D4FF</color>
+    <color name="fr_violet">#FF7B61FF</color> <!-- fills and lines only, never text -->
+    <color name="fr_magenta">#FFFF00FF</color>
+    <color name="fr_violet_soft">#FFA78BFA</color>
+    <color name="fr_cat_teal">#FF2DD4BF</color>
+    <color name="fr_cat_pink">#FFF472B6</color>
+    <color name="fr_cat_blue">#FF60A5FA</color>
+    <color name="fr_cat_sand">#FFD6C7A1</color>
+    <color name="fr_ok">#FF00FF80</color>
+    <color name="fr_warn">#FFF59E0B</color>
+    <color name="fr_deny">#FFFF0080</color>
+    <color name="fr_error">#FFEF4444</color>
+    <color name="fr_neutral">#FF7A8699</color> <!-- fills and lines only, never text -->
+    <color name="fr_wordmark_amber">#FFF59E0B</color>
+    <color name="fr_surface">#FF0A0E1A</color>
+    <color name="fr_glass">#BF0A0E1A</color>
+    <string name="fr_glass_blur" translatable="false">blur(16px) saturate(1.2)</string>
+    <color name="fr_glass_edge">#0FFFFFFF</color>
+    <color name="fr_text">#DBFFFFFF</color>
+    <color name="fr_label">#C7FFFFFF</color>
+    <color name="fr_dim">#75FFFFFF</color>
+    <color name="fr_faint">#4CFFFFFF</color>
+    <string name="fr_font_display" translatable="false">'Orbitron', sans-serif</string>
+    <string name="fr_font_body" translatable="false">'Inter', system-ui, sans-serif</string>
+    <string name="fr_font_mono" translatable="false">'JetBrains Mono', ui-monospace, monospace</string>
+    <dimen name="fr_text_2xs">9sp</dimen>
+    <dimen name="fr_text_xs">10sp</dimen>
+    <dimen name="fr_text_sm">11sp</dimen>
+    <dimen name="fr_text_md">12sp</dimen>
+    <dimen name="fr_text_base">13sp</dimen>
+    <dimen name="fr_text_lg">15sp</dimen>
+    <dimen name="fr_text_xl">18sp</dimen>
+    <dimen name="fr_text_2xl">26sp</dimen>
+    <item name="fr_track_display_em" format="float" type="dimen">0.06</item>
+    <item name="fr_track_label_em" format="float" type="dimen">0.15</item>
+    <string name="fr_reveal" translatable="false">0.35s cubic-bezier(0.2, 0.8, 0.3, 1)</string>
+    <integer name="fr_reveal_time_ms">350</integer>
+</resources>
