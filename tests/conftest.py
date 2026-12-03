@@ -511,6 +511,21 @@ def _no_leftover_machine_input():
 
 
 @pytest.fixture(autouse=True)
+def _no_real_app_index(monkeypatch):
+    """No test reads this machine's installed apps (services/app_index): a test
+    that wants apps gives its own `_read_sources`."""
+    try:
+        from agent_friday.services import app_index
+    except Exception:
+        yield
+        return
+    monkeypatch.setattr(app_index, "_read_sources", lambda: [])
+    app_index.reset()
+    yield
+    app_index.reset()
+
+
+@pytest.fixture(autouse=True)
 def _fresh_swr_cache():
     """Cached panel data must not carry from one test into the next."""
     try:

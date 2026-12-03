@@ -3696,9 +3696,10 @@ _OPEN_SHELL_APPS = {
 }
 
 
-def _open_app(name):
+def _open_app(name, index=True):
     """Launch a known GUI app by friendly name. Returns a confirmation string, or
-    None if the name isn't a recognized app."""
+    None if the name isn't a recognized app. `index` False leaves out the
+    installed-app index (services/app_index.py): only the fixed lists answer."""
     key = re.sub(r'\s+', ' ', (name or '').lower().strip())
     # Kiosk image (FRIDAY_OS_MODE=1): there is no desktop and nothing is
     # installed to launch, even on a machine where sys.platform == 'win32'
@@ -3729,6 +3730,20 @@ def _open_app(name):
             return f"Done — I launched **{name.strip()}** for you."
         except Exception as e:
             return ExceptionText(f"I tried to launch {name.strip()} but hit an error: {e}")
+    # Any other installed app, by its exact name (services/app_index.py). A name
+    # that only resembles one is asked about in _perform_open, after the files.
+    if not index:
+        return None
+    from agent_friday.services import app_index as _apps
+    found = _apps.resolve(name)
+    if found.kind == "refuse":
+        return _apps.AppIndex.answer(found)
+    if found.kind == "launch":
+        try:
+            subprocess.Popen(found.app.command())
+            return f"Done — I launched **{found.app.name}** for you."
+        except Exception as e:
+            return ExceptionText(f"I tried to launch {found.app.name} but hit an error: {e}")
     return None
 
 
@@ -3855,20 +3870,29 @@ def _browser_command():
     return None
 
 
-def _perform_open(target, in_browser=False):
+def _perform_open(target, in_browser=False, *, index_launch=True, index_ask=True):
     """Open an app or a resolved path. Returns a human-facing confirmation, or
     None if nothing concrete could be resolved.
 
     `in_browser` opens the file as a file:// URL in a browser tab (Chrome when
     it is installed) instead of handing it to the OS default application.
+    `index_launch` / `index_ask`: whether an installed app from the index may be
+    launched by its exact name, and whether a near name is asked about. The
+    chat fast path turns them down (see _maybe_handle_open_intent).
     """
     if not target:
         return "open_path error: no path/target provided."
-    app = _open_app(target)
+    app = _open_app(target, index=index_launch)
     if app is not None:
         return app
     resolved = _resolve_open_target(target)
     if not resolved:
+        # No app by that exact name and no file or folder: name the apps it resembles.
+        if index_ask and sys.platform == 'win32':
+            from agent_friday.services import app_index as _apps
+            found = _apps.resolve(target)
+            if found.kind == "ask":
+                return _apps.AppIndex.answer(found)
         return None
     # The target may have been a bare name or alias that only now resolved to a
     # path; key material is refused whatever name found it (services/credential_paths).
@@ -3958,7 +3982,10 @@ def _maybe_handle_open_intent(message):
 
     Deliberately conservative: only fires when the target actually resolves, so
     phrases like 'open the news' or 'show me my calendar' fall through to the
-    model rather than being hijacked."""
+    model rather than being hijacked. The installed-app index is used here only
+    after an explicit "open" or "launch" ("show me the weather" is a question,
+    not the Weather app), and a near name is never asked about here: the model
+    answers it. Held by tests/unit/test_app_index.py."""
     if not message:
         return None
     m = _OPEN_VERB_RE.match(message.strip())
@@ -3978,7 +4005,8 @@ def _maybe_handle_open_intent(message):
                 # handles it through open_path, where the governance
                 # checkpoint asks the owner before anything runs.
                 return None
-    return _perform_open(target)
+    explicit = m.group(1).lower() in ("open", "open up", "launch")
+    return _perform_open(target, index_launch=explicit, index_ask=False)
 
 
 # ── Friday UI workspace navigation (in-app deep-link targets) ──
