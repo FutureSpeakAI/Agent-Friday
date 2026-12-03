@@ -71,6 +71,7 @@ TOOL_OF = {
     "settings.tv.memory_access": "tv_memory",
     "settings.laya.check": "laya_check",
     "settings.privacy.research_retention": "research_retention",
+    "settings.home.priorities": "priority_weights",
 }
 KEYS_OF = {
     "switch_model": ("capability_routing", "orchestrator_model"),
@@ -87,6 +88,7 @@ KEYS_OF = {
     # A factuality check's mode lives in its signed decision-head file, not in settings: nothing to snapshot.
     "laya_check": (),
     "research_retention": ("research",),
+    "priority_weights": ("priority_weights",),
 }
 #: Rows whose change the thirty-day Undo cannot put back honestly: turning a factuality check back ON needs
 #: the owner's press on its own card (services/head_switch), never a settings Undo.
@@ -109,6 +111,8 @@ CLASS_OF = {
     # or keeping everything) takes the press; keeping less may be asked by voice, and because it removes research
     # that cannot be brought back it still waits for the owner's Yes (_research_retention).
     "research_retention": "power",
+    # NS-4.3-3: how Home's cards are ordered. A preference: it gives Friday no power.
+    "priority_weights": "preference",
     "laya_check": "check",
 }
 
@@ -131,6 +135,7 @@ LABELS = {
     "tv_memory": "what the TV may remember",
     "laya_check": "a factuality check",
     "research_retention": "how long finished research is kept",
+    "priority_weights": "what Friday weighs when she orders Home",
 }
 
 
@@ -676,6 +681,33 @@ def _research_retention(inp: dict, value: str) -> str:
         _retention_words(want), len(gone), "" if len(gone) == 1 else "s")
 
 
+PRIORITIES_PATH = "settings.home.priorities"
+_RESET_WORDS = {"recommended", "reset", "default", "defaults", "back"}
+
+
+def _priorities(inp: dict, value: str) -> str:
+    """settings.home.priorities by voice (NS-4.3-3): no value explains what Friday weighs; "recommended" puts the
+    weights back, on the usual setting card. A single weight is changed in Settings, where every weight is shown."""
+    from agent_friday.services import priority_weights as pw
+    if not value:
+        return "PRIORITIES: " + pw.explain()
+    if value.lower() not in _RESET_WORDS:
+        return ("SETTING_FAIL: by voice the priorities can be explained or put back to the recommended weights; "
+                "a single weight is changed in Settings, Appearance.")
+    now = pw.weights()
+    if now == pw.RECOMMENDED:
+        return "SETTING_UNCHANGED: the priorities already use the recommended weights."
+    held = hold("priority_weights", {"path": PRIORITIES_PATH, "value": "recommended"}, old=pw.words(now),
+                new="the recommended weights: " + pw.words(dict(pw.RECOMMENDED)), run_as="set_setting",
+                consequence="Home's cards are then ordered the way Friday recommends.")
+    if held:
+        return held
+    from agent_friday.core import _save_settings
+    _save_settings({"priority_weights": dict(pw.RECOMMENDED)})
+    _tell_pages(PRIORITIES_PATH)
+    return "PRIORITIES_RESET: Home is ordered by the recommended weights again: " + pw.words(dict(pw.RECOMMENDED)) + "."
+
+
 def _offer_undo(change: dict, label: str, now: str) -> None:
     """A notice with an Undo for a change applied without a card (POST /api/settings/changes/<id>/undo)."""
     try:
@@ -699,6 +731,8 @@ def tool(inp) -> str:
     _p = str(inp.get("path") or "").strip().lower().replace(" ", "_")
     if (_p == DOCK_PATH or _p.startswith(DOCK_PATH + ".")) and str(inp.get("op") or "").strip().lower() != "undo":
         return _dock(inp, _p, str(inp.get("value") if inp.get("value") is not None else "").strip())
+    if _p == PRIORITIES_PATH and str(inp.get("op") or "").strip().lower() != "undo":
+        return _priorities(inp, str(inp.get("value") if inp.get("value") is not None else "").strip())
     if _p == RESEARCH_RETENTION_PATH and str(inp.get("op") or "").strip().lower() != "undo":
         return _research_retention(inp, str(inp.get("value") if inp.get("value") is not None else "").strip())
     if str(inp.get("op") or "").strip().lower() == "undo":

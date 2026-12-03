@@ -341,6 +341,14 @@ def snapshot(now):
     return result
 
 
+def _weighted(kind, row, prefix, now):
+    try:
+        from agent_friday.services import priority_weights
+        return priority_weights.adjusted(kind, row, prefix=prefix, now=now)
+    except Exception:
+        return row["priority"]
+
+
 def card_for(kind, source_id, observations, *, prefix="auto", now):
     info = observations.get(kind)
     row = info and info["records"].get(source_id)
@@ -352,7 +360,9 @@ def card_for(kind, source_id, observations, *, prefix="auto", now):
     source.update(id=source_id, status=row.get("state") if row.get("state") in {"stale", "unimplemented"} else "ready",
                   updated_at=row["updated_at"])
     return {"id": automatic_id(kind, source_id, now) if prefix == "auto" else stable_id(prefix, kind, source_id), "title": row["title"], "body": row["body"],
-            "type": kind, "origin": "tracked" if prefix == "track" else "automatic", "priority": row["priority"],
+            "type": kind, "origin": "tracked" if prefix == "track" else "automatic",
+            # today's priority, moved by the owner's weights (services/priority_weights; unchanged at the recommended)
+            "priority": _weighted(kind, row, prefix, now),
             "actions": [{"label": "Open " + ("Activity" if kind in {"task", "activity"} else "Goals" if kind == "goal" else KINDS[kind][0]), **target}],
             "source": source, "created_at": row["updated_at"] or now, "updated_at": row["updated_at"],
             "expires_at": row["expires_at"]}

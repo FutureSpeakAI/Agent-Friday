@@ -2819,6 +2819,9 @@ DEFAULT_SETTINGS = {
     # The vault re-locks after this many minutes without a read; 0 never re-locks. 15 is the recommended default
     # (services/vault_lock, NS-26.6-3; Stephen 2026-12-02).
     "vault_relock_minutes": 15,
+    # What Friday weighs when she orders Home's cards, 0-3 each (services/priority_weights, NS-4.3-3): the
+    # recommended weights, which leave today's order as it is.
+    "priority_weights": {"needs_you": 3, "time": 3, "goals": 2, "from_you": 2, "recent": 1},
     "context_retention_days": 0,           # 0 = keep forever; 30 / 90 / 180 / 365 = prune older
     # Full tool output kept on disk when a result is cut (services/tool_output.py);
     # day folders older than this are deleted. 0 = keep forever.

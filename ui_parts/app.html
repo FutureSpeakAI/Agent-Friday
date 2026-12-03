@@ -27177,6 +27177,76 @@ function SettingsWS() {
     save: save
   }))), settingsShowHeldFeatures() && tab === 'federation' && /*#__PURE__*/React.createElement(SettingsTabFederation, null), settingsShowHeldFeatures() && tab === 'economy' && /*#__PURE__*/React.createElement(SettingsTabEconomy, null), tab === 'about' && /*#__PURE__*/React.createElement(SettingsTabAbout, null))));
 }
+// What Friday weighs when she orders Home's cards (services/priority_weights, NS-4.3-3): shell-owned controls.
+function PriorityWeightsSection({
+  s,
+  save
+}) {
+  const REC = {
+    needs_you: 3,
+    time: 3,
+    goals: 2,
+    from_you: 2,
+    recent: 1
+  };
+  const F = [['needs_you', 'Needs you', 'Something failed, was interrupted or is waiting on you.'], ['time', 'Time', 'Due, starting or running within the next day.'], ['goals', 'Your goals', 'Tied to a goal you set.'], ['from_you', 'Who it is from', 'Something you asked to track ranks above what was noticed on its own.'], ['recent', 'Recent', 'Changed in the last six hours.']];
+  const W = ['Off', 'Low', 'Normal', 'High'];
+  const cur = Object.assign({}, REC, s.priority_weights || {});
+  const set = (k, v) => save({
+    priority_weights: Object.assign({}, cur, {
+      [k]: v
+    })
+  });
+  return /*#__PURE__*/React.createElement(StSection, {
+    title: "What " + fridayName() + " weighs on Home",
+    desc: "How Home's cards are ordered. Each factor has a recommended weight; at the recommended weights the order is the one " + fridayName() + " uses by default."
+  }, F.map(([k, label, means]) => /*#__PURE__*/React.createElement(StRow, {
+    key: k,
+    label: label,
+    desc: means
+  }, /*#__PURE__*/React.createElement("div", {
+    role: "radiogroup",
+    "aria-label": label,
+    style: {
+      display: 'flex',
+      gap: 6,
+      flexWrap: 'wrap'
+    }
+  }, W.map((w, i) => /*#__PURE__*/React.createElement("button", {
+    key: i,
+    type: "button",
+    role: "radio",
+    "aria-checked": cur[k] === i,
+    className: 'settings-btn' + (cur[k] === i ? ' active' : ''),
+    style: {
+      fontSize: 11
+    },
+    onClick: () => set(k, i)
+  }, w + (REC[k] === i ? ' (recommended)' : '')))))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 8,
+      marginTop: 8
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "settings-btn",
+    style: {
+      fontSize: 12
+    },
+    onClick: () => save({
+      priority_weights: Object.assign({}, REC)
+    })
+  }, "Back to recommended"), /*#__PURE__*/React.createElement("a", {
+    href: "/liquid/priorities",
+    target: "_blank",
+    rel: "noopener",
+    className: "settings-btn",
+    style: {
+      fontSize: 12
+    }
+  }, "Open the priorities view")));
+}
 // Appearance: the dock, how far it stands out, and the 3D effects.
 function SettingsTabAppearance({
   s,
@@ -27238,7 +27308,10 @@ function SettingsTabAppearance({
         }
       }));
     }
-  }, FRIDAY_LANDING_MODE_NAMES[v]))))), /*#__PURE__*/React.createElement(StSection, {
+  }, FRIDAY_LANDING_MODE_NAMES[v]))))), /*#__PURE__*/React.createElement(PriorityWeightsSection, {
+    s: s,
+    save: save
+  }), /*#__PURE__*/React.createElement(StSection, {
     title: "Text size"
   }, /*#__PURE__*/React.createElement(StRow, {
     label: "Text size",

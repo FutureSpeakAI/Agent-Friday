@@ -2678,6 +2678,20 @@
  },
  {
   "section": "Appearance",
+  "panel": "What Friday weighs on Home",
+  "label": "Needs you / Time / Your goals / Who it is from / Recent (Off / Low / Normal / High, recommended marked)",
+  "kind": "button group",
+  "keys": [
+   "priority_weights"
+  ],
+  "route": "POST /api/settings",
+  "reader_file": "src/agent_friday/services/priority_weights.py",
+  "reader_needle": "_settings().get(\"priority_weights\")",
+  "status": "ok",
+  "note": "Home's order moves only when a weight differs from the recommended one (NS-4.3-3)."
+ },
+ {
+  "section": "Appearance",
   "panel": "Start screen",
   "label": "Hide a countdown (the x beside each one)",
   "kind": "button (per countdown)",
