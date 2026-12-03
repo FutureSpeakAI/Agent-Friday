@@ -180,12 +180,25 @@ def _classify_made(text: str) -> int:
         return 2
 
 
+def _media_tier(card: dict, text: str) -> int:
+    """A Friday-made or derived work takes the most private tier of anything it was made from (Dispatch 2026-12-02
+    21:55). Only a piece made from words alone (its prompt) whose words are not sensitive is TIER_1. Made from other
+    material (a seed image, another file, a day's activity, a pipeline's inputs), or with no record of what it was made
+    from, it is local-only (TIER_2), whatever its own text says."""
+    srcs = [str(s) for s in (card.get("sources") or []) if s]
+    prompts = [s for s in srcs if s.startswith("prompt: ")]
+    if card.get("source_kind") != "creation" or not prompts or len(prompts) != len(srcs):
+        return 2
+    return _classify_made(text)
+
+
 def _media_chunks() -> Iterable[dict]:
     """What Friday made, as graph sources keyed media:<card id> (NS-42.6-2/-3; Stephen 2026-12-02 20:00).
 
     Only Library cards made by Friday (media_index.made_by_friday) of the kinds she makes; the owner's own items
     are not read here (personal photos come with local indexing, UML M3). The text opens "Made by Friday", then the
-    title, what it was made from (the prompt) and, for text, its words. Never raises: a failure reads nothing."""
+    title, what it was made from (the prompt) and, for text, its words. Its tier is _media_tier's: the most private of
+    what it was made from, local-only when that is unknown. Never raises: a failure reads nothing."""
     try:
         from agent_friday.services import media_index as mi
         cards = mi.query(view="all", limit=100000).get("cards") or []
@@ -205,7 +218,7 @@ def _media_chunks() -> Iterable[dict]:
             if isinstance(body, str) and body.strip():
                 parts.append(body[:6000])
             text = "\n".join(parts)
-            sens = _classify_made(text)
+            sens = _media_tier(c, text)
             for i, part in enumerate(_chunk_text(text)):
                 yield {"id": f"media:{cid}#{i}", "text": part, "sensitivity": sens,
                        "source_path": str(c.get("path") or ("media:" + cid)),
