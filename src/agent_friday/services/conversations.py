@@ -616,6 +616,38 @@ def rewrite(cid: str, fn) -> int:
         return changed
 
 
+def _copied_from(m: dict) -> dict:
+    cf = (m.get("meta") or {}).get("copied_from") if isinstance(m, dict) else None
+    return cf if isinstance(cf, dict) else {}
+
+
+def copies_of(cid: str, mid: str) -> list[tuple[str, str]]:
+    """Every copy of message `mid` of conversation `cid` in a branch, as (branch id, copy id). A copy keeps its
+    original's {cid, mid} through a branch of a branch (branch()), so one look finds them all."""
+    out = []
+    for c in list_all(include_archived=True):
+        bid = c.get("id")
+        if not c.get("branched_from") or not bid or bid == cid:
+            continue
+        for m in _stored_messages(bid):
+            cf = _copied_from(m)
+            if cf.get("cid") == cid and cf.get("mid") == mid and m.get("id"):
+                out.append((bid, str(m["id"])))
+    return out
+
+
+def branches_holding(cid: str) -> list[tuple[dict, int]]:
+    """The branches that hold lines copied from conversation `cid`, with how many: (conversation record, count)."""
+    out = []
+    for c in list_all(include_archived=True):
+        if not c.get("branched_from") or c.get("id") == cid:
+            continue
+        n = sum(1 for m in _stored_messages(c["id"]) if _copied_from(m).get("cid") == cid)
+        if n:
+            out.append((c, n))
+    return out
+
+
 def delete_lines(cid: str, match, on_match=None) -> int:
     """Remove every stored message `match(message)` accepts, atomically.
     `on_match` sees each removed message first. Returns how many went. The
