@@ -144,4 +144,4 @@ def test_the_source_is_on_by_default_and_has_a_switch_in_both_ui_files():
     import agent_friday.services.knowledge_graph as kg
     assert kg.KG_DEFAULT_SETTINGS["index_sources"]["media"] is True
     for f in ("ui_parts/app.html", "index.html"):
-        assert "['media', 'What Friday made']" in (REPO / f).read_text(encoding="utf-8"), f
+        assert "['media', 'What ' + fridayName() + ' made']" in (REPO / f).read_text(encoding="utf-8"), f
