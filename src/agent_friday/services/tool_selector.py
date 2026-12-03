@@ -195,13 +195,28 @@ def _lexical(query: str):
 
 
 def _ranked(tools, query: str, k: int):
-    """Up to `k` names best first, cut at the score floor, or None."""
+    """Up to `k` names best first, or None.
+
+    Laya ranks first (services/laya_tool_ranker, MODEL_TIERS S4: she is in charge of tools). When she has no
+    opinion -- her example index still building, or no encoder -- the hybrid below ranks, as before."""
     if not tools:
         return None
     if not (query or "").strip():
         return None
     if len(tools) <= k + len(CORE_TOOLS):
         return None          # nothing to save; don't risk a wrong cut
+    try:
+        from agent_friday.services import laya_tool_ranker
+        laya = laya_tool_ranker.rank(tools, query)
+    except Exception:
+        laya = None
+    if laya is not None:
+        return list(laya.order[:k])
+    return _hybrid_ranked(tools, query, k)
+
+
+def _hybrid_ranked(tools, query: str, k: int):
+    """The semantic + lexical hybrid: up to `k` names best first, cut at the score floor, or None."""
     if not _ensure_index(tools):
         return None
     try:
@@ -238,7 +253,7 @@ def select(tools, query: str, k: int = _DEFAULT_K):
     picked = _ranked(tools, query, k)
     if picked is None:
         return None
-    names = _STATE["names"] or []
+    names = [(t.get("name") or "") for t in tools]
     for c in CORE_TOOLS:
         if c in names and c not in picked:
             picked.append(c)
