@@ -67,7 +67,7 @@ def wiki_home(tmp_path, monkeypatch):
     monkeypatch.setattr(kg, "_load_settings", lambda: {
         "knowledge_graph": {"index_sources": {
             "wiki": True, "soul": False, "cognitive": False,
-            "conversations": False}}})
+            "conversations": False, "media": False}}})
     return wiki
 
 
@@ -411,7 +411,8 @@ class TestFailFast:
             "knowledge_graph": {
                 "indexing_mode": "cloud",
                 "index_sources": {"wiki": True, "soul": False,
-                                   "cognitive": False, "conversations": False}}})
+                                   "cognitive": False, "conversations": False,
+                                   "media": False}}})
         import agent_friday.services.egress_gate as eg
         monkeypatch.setattr(eg, "gate_operational", lambda: False)
         store = KnowledgeGraphStore(base_dir=tmp_path / "kg")

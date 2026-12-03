@@ -47,7 +47,7 @@ def wiki(tmp_path, monkeypatch):
     import agent_friday.services.knowledge_graph as kg
     monkeypatch.setattr(kg, "_load_settings", lambda: {
         "knowledge_graph": {"index_sources": {"wiki": True, "soul": False, "cognitive": False,
-                                              "conversations": False}}})
+                                              "conversations": False, "media": False}}})
     return WIKI_DIR / "notes"
 
 
