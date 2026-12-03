@@ -95,3 +95,55 @@ def test_the_librarys_provenance_panel_shows_who_asked():
     js = (Path(__file__).resolve().parents[2] / "static" / "media_ws.js").read_text(encoding="utf-8")
     assert "function askedWords(r)" in js and "'data-asked': '1'" in js
     assert "c.extra.requested" in js
+
+
+# -- NS-42.1-2 follow-up: a turn the owner sent from a paired phone or tablet names that device -----------------------
+# tv_gateway/owner_turn runs the phone's turn on this PC's own /api/chat/stream; the device rides on the WSGI environ
+# (friday.device), which only an in-process caller can set, never an HTTP header; chat.py copies it into the tool
+# context, which provenance.requested() reads.
+
+class _Client:
+    def __init__(self, seen):
+        self.seen = seen
+
+    def post(self, path, **k):
+        self.seen.append((path, k))
+        return type("R", (), {"status_code": 200})()
+
+
+def test_the_phone_turn_sends_its_device_on_the_environ(monkeypatch):
+    from agent_friday import core
+    from agent_friday.tv_gateway import owner_turn
+    seen = []
+    monkeypatch.setattr(core.app, "test_client", lambda: _Client(seen))
+    owner_turn._call_desktop("make a poster", None, device={"id": "dev-tab", "kind": "tablet"})
+    path, k = seen[0]
+    assert path == "/api/chat/stream"
+    assert k["environ_base"][owner_turn.DEVICE_ENV] == {"id": "dev-tab", "kind": "tablet"}
+    seen.clear()
+    owner_turn._call_desktop("hello", None)
+    assert owner_turn.DEVICE_ENV not in (seen[0][1].get("environ_base") or {}), "no device, nothing claimed"
+
+
+def test_the_desktop_turn_thread_carries_the_device_set_by_run(monkeypatch):
+    from agent_friday.tv_gateway import owner_turn
+    got = []
+    monkeypatch.setattr(owner_turn, "_call_desktop",
+                        lambda text, cid, *a, device=None: got.append(device) or type("R", (), {"status_code": 500})())
+    owner_turn._CTX.device = {"id": "dev-ph", "kind": "phone"}
+    try:
+        turn = owner_turn._DesktopTurn("hi", None)
+        list(turn.frames(idle_s=0.5))
+    finally:
+        owner_turn._CTX.device = None
+    assert got == [{"id": "dev-ph", "kind": "phone"}]
+
+
+def test_chat_reads_the_device_from_the_environ_only():
+    from agent_friday.routes import chat
+    assert chat._device_from_environ({"friday.device": {"id": "dev-tab", "kind": "tablet"}}) == {
+        "device_id": "dev-tab", "device_kind": "tablet"}
+    assert chat._device_from_environ({"HTTP_X_FRIDAY_DEVICE": "dev-tab"}) == {}, "a header claims nothing"
+    assert chat._device_from_environ({"friday.device": "dev-tab"}) == {}
+    src = (__import__("pathlib").Path(chat.__file__)).read_text(encoding="utf-8")
+    assert "_sess_ctx.update(_device_from_environ(request.environ))" in src

@@ -117,18 +117,29 @@ def _open_fragment(s: str) -> int:
     return len(s.rstrip())
 
 
-def _call_desktop(text: str, conversation_id: Optional[str], outside: Optional[list] = None):
+#: The WSGI environ key that names the paired device a turn came from (routes/chat._device_from_environ). Only an
+#: in-process caller can set an environ key like this one; an HTTP request cannot, whatever headers it sends.
+DEVICE_ENV = "friday.device"
+
+
+def _call_desktop(text: str, conversation_id: Optional[str], outside: Optional[list] = None,
+                  device: Optional[dict] = None):
     """The owner's chat turn on this PC's own app, in process, with this PC's own session token. ``outside`` is
-    text from an app on the phone: it rides beside the owner's message, never in it (services/phone_outside_text)."""
+    text from an app on the phone: it rides beside the owner's message, never in it (services/phone_outside_text).
+    ``device`` ({id, kind}) names the paired phone or tablet the turn came from, for the receipts of what the turn
+    makes (provenance.requested, NS-42.1-2)."""
     from agent_friday import core
     body = {"message": text}
     if conversation_id:
         body["conversation_id"] = conversation_id
     if outside:
         body["outside_context"] = outside
+    extra = {}
+    if isinstance(device, dict) and device.get("id"):
+        extra["environ_base"] = {DEVICE_ENV: {"id": str(device["id"]), "kind": str(device.get("kind") or "")}}
     return core.app.test_client().post(
         "/api/chat/stream", json=body, buffered=False,
-        headers={"X-Friday-Token": core._current_api_token()})
+        headers={"X-Friday-Token": core._current_api_token()}, **extra)
 
 
 _CTX = threading.local()
@@ -160,12 +171,14 @@ class _DesktopTurn:
         self.q: "queue.Queue" = queue.Queue()
         ready = threading.Event()
         act = getattr(_CTX, "activity", None)           # (label, model) set by run(): ONE activity per remote turn
+        dev = getattr(_CTX, "device", None)             # {id, kind} set by run(): the device the turn came from
 
         def work():
             landed = conversation_id
             try:
                 with _activity(act):
-                    r = _call_desktop(text, conversation_id, *([outside] if outside else []))
+                    r = _call_desktop(text, conversation_id, *([outside] if outside else []),
+                                      **({"device": dev} if dev else {}))
                     self.status_code = r.status_code
                     ready.set()
                     if r.status_code == 200:
@@ -652,6 +665,7 @@ def run(dev: dict, body: dict) -> Iterator[str]:
     word = {"tablet": "Tablet", "phone": "Phone", "watch": "Watch"}.get(kind, "Remote")
     shown = requested or (default or {}).get("model") or ""
     _CTX.activity = ("%s %s" % (word, "voice chat" if voice else "chat"), shown)
+    _CTX.device = {"id": str((dev or {}).get("id") or ""), "kind": kind} if (dev or {}).get("id") else None
     # A turn with no model rides the model the chat was bound to; read BEFORE the turn starts so a later switch
     # cannot change what this answer is compared with.
     expected = "" if requested else ((default or {}).get("model") or bound_model(cid))
@@ -662,6 +676,7 @@ def run(dev: dict, body: dict) -> Iterator[str]:
         raise turn.TurnRefused(503, "this computer can't answer that right now", **_made(new_chat and bool(cid), cid))
     finally:
         _CTX.activity = None
+        _CTX.device = None
     if response.status_code != 200:
         # Always 503: a 401/423 from the desktop's own door is the PC's problem, not the phone's session failing.
         raise turn.TurnRefused(503, "this computer did not take the turn", **_made(new_chat and bool(cid), cid))
