@@ -93,7 +93,7 @@ def say_locked(m: Optional[int] = None) -> str:
 def _say(title: str, body: str) -> None:
     try:
         import agent_friday.notifications_engine as ne
-        ne.push(title=title, body=body, priority="medium", kind="info", source="vault", emitter="NS-26.6-3",
+        ne.push(title=title, body=body, priority="medium", kind="warning", source="vault", emitter="VL1",
                 dedupe_key="vault-relocked", target={"workspace": "settings", "tab": "privacy"})
     except Exception:
         pass
