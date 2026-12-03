@@ -174,3 +174,88 @@ def test_the_suite_never_relocks_by_the_clock_unless_a_test_asks(monkeypatch):
     from agent_friday.services import vault_lock
     monkeypatch.delenv("FRIDAY_VAULT_RELOCK_TESTS", raising=False)
     assert vault_lock.minutes() == 0
+
+
+# -- MOBILE-PARITY FAIL at 4dfa3da59: lock the key, not two readers; "Never" never opens a locked vault --------------
+
+KEY = b"k" * 32
+
+
+@pytest.fixture
+def keyed(monkeypatch):
+    from agent_friday.services import agent
+    monkeypatch.setattr(agent, "_get_vault_key", lambda: KEY)
+    return KEY
+
+
+def _lock(vl):
+    _later(vl, 20)
+    assert vl.is_locked()
+
+
+def test_the_library_vault_shelf_is_not_read_while_locked(vl, keyed):
+    from agent_friday.services.library import shelf
+    from agent_friday.services.library.store import VaultLocked as ShelfLocked
+    seal, unseal = shelf.make_sealer(keyed)
+    blob = seal("a private document")
+    assert unseal(blob) == "a private document"
+    _lock(vl)
+    with pytest.raises(ShelfLocked):
+        unseal(blob)
+
+
+def test_laya_personal_store_has_no_key_while_locked(vl, keyed, monkeypatch):
+    from agent_friday.services import laya_personal_store as lps
+    monkeypatch.setattr(lps, "_key_provider", None, raising=False)
+    assert lps.vault_key() == keyed
+    _lock(vl)
+    assert lps.vault_key() is None and lps.vault_open() is False
+
+
+def test_the_sent_text_store_has_no_key_while_locked(vl, keyed):
+    from agent_friday.services import sent_text_store as sts
+    assert sts._vault_key(derive=True) == keyed
+    _lock(vl)
+    assert sts._vault_key(derive=True) is None
+
+
+def test_the_graphs_wiki_reader_reads_encrypted_pages_as_locked(vl, keyed):
+    from agent_friday.services.knowledge_graph import wiki_graph
+    assert wiki_graph._vault_state() is not None
+    _lock(vl)
+    assert wiki_graph._vault_state() is None
+
+
+def test_every_vault_key_caller_is_gated_or_named_infrastructure(vl):
+    """A new reader of the vault key cannot appear without the lock: each call site is gated or named, with why."""
+    import ast
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2] / "src" / "agent_friday"
+    found = set()
+    for p in root.rglob("*.py"):
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+        for fn in ast.walk(tree):
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for node in ast.walk(fn):
+                    if isinstance(node, ast.Call):
+                        name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+                        if name == "_get_vault_key":
+                            found.add("%s:%s" % (p.relative_to(root).as_posix(), fn.name))
+    named = set(vl.GATED_KEY_READERS) | set(vl.INFRASTRUCTURE_KEY_USERS)
+    assert found - named == set(), "a vault key caller is neither gated nor named: %s" % sorted(found - named)
+    assert all(vl.INFRASTRUCTURE_KEY_USERS.values()), "each infrastructure use says why"
+
+
+@pytest.mark.parametrize("minutes", [0, 60, 240])
+def test_choosing_never_or_longer_does_not_open_a_locked_vault(vl, minutes):
+    _lock(vl)
+    vl.settings_box["vault_relock_minutes"] = minutes
+    with pytest.raises(vl.VaultLocked):
+        vl.check_open("x")
+    assert vl.status()["locked"] is True
+
+
+def test_never_still_stops_future_locking(vl):
+    vl.settings_box["vault_relock_minutes"] = 0
+    _later(vl, 600)
+    vl.check_open("x")
