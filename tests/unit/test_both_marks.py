@@ -14,7 +14,6 @@ podcast material, never with ® (neither is registered), and plain in audio.
 from __future__ import annotations
 
 import functools
-import http.server
 import json
 import re
 import socketserver
@@ -24,6 +23,7 @@ from pathlib import Path
 import pytest
 
 from agent_friday import brand
+from tests.keepalive_page_server import KeepAliveHandler
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = ("index.html", "ui_parts/app.html")
@@ -177,7 +177,7 @@ def test_brand_md_records_both_marks():
 def browser_page():
     sync_api = pytest.importorskip("playwright.sync_api", reason="playwright is not installed")
 
-    class Quiet(http.server.SimpleHTTPRequestHandler):
+    class Quiet(KeepAliveHandler):
         def log_message(self, *a):
             pass
 
