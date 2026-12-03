@@ -19939,8 +19939,10 @@ def _oai_agentic_loop_run(convo, oai_tools, send_fn, *, provider, model,
                 _query = ""
                 try:
                     _raw0 = fn.get("arguments")
-                    _a = (json.loads(_raw0) if isinstance(_raw0, str)
-                          else (_raw0 or {}))
+                    # The same reading every other call gets (services/tool_args.py).
+                    _a = _tool_args.parse(_raw0)
+                    if isinstance(_a, _tool_args.ParseFailure):
+                        _a = {}
                     _want = _a.get("names") or []
                     if isinstance(_want, str):
                         _want = [_want]

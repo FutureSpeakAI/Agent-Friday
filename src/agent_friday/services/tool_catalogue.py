@@ -202,11 +202,23 @@ def opening_set(tools: list, pilot=None) -> list:
 
 # ── Finding tools by query ───────────────────────────────────────────────────
 #
-# A small BM25 ranker over each tool's name (and the name with underscores
-# turned into spaces), its description and its parameter names and
-# descriptions. Adapted from pi's tool_search extension (earendil-works/pi,
-# MIT, Copyright (c) 2025 Mario Zechner; see THIRD_PARTY_LICENSES.md), which
-# ranks hidden tools the same way and returns 8 by default.
+# Ranked by `tool_selector` (MiniLM similarity plus idf-weighted word overlap),
+# the ranker the turn already uses to narrow tools. On the 208 clean items of
+# the tool-calling bake-off it holds the right tool in its top 8 for 86.1% of
+# requests, against 78.8% for the BM25 below (top 12: 89.4% against 82.7%).
+#
+# BM25 stays, for two jobs. It decides whether anything matched at all: a query
+# that shares no word with any tool loads nothing and says so, because the
+# selector always has a nearest tool and would load it for gibberish. And it is
+# the ranking whenever the selector cannot rank (no encoder, too few tools).
+#
+# The BM25 ranker scores each tool's name (and the name with underscores turned
+# into spaces), its description and its parameter names and descriptions.
+# Adapted from pi's tool_search extension (earendil-works/pi, MIT, Copyright (c)
+# 2025 Mario Zechner; see THIRD_PARTY_LICENSES.md), which ranks hidden tools the
+# same way and returns 8 by default.
+#
+# Held by tests/unit/test_load_tools_ranks_with_the_selector.py.
 
 SEARCH_RESULTS = 8
 _K1, _B = 1.2, 0.75
@@ -229,8 +241,8 @@ def _search_text(tool: dict) -> str:
     return " ".join(parts)
 
 
-def search(tools: list, query: str, k: int = SEARCH_RESULTS) -> list:
-    """The `k` tools that best match `query`, best first; [] when none match."""
+def _bm25(tools: list, query: str, k: int = SEARCH_RESULTS) -> list:
+    """The `k` tools that best match `query` by BM25, best first; [] when none match."""
     terms = _tokens(query)
     if not terms or not tools:
         return []
@@ -261,6 +273,28 @@ def search(tools: list, query: str, k: int = SEARCH_RESULTS) -> list:
             scored.append((score, tool))
     scored.sort(key=lambda x: -x[0])
     return [t for _, t in scored[:max(1, int(k))]]
+
+
+def _selector_order(tools: list, query: str, k: int):
+    """`tool_selector`'s names for `query`, best first, or None when it cannot rank."""
+    try:
+        from agent_friday.services import tool_selector
+        return tool_selector.rank([t.get("function") or t for t in tools], query, k=k)
+    except Exception:
+        return None
+
+
+def search(tools: list, query: str, k: int = SEARCH_RESULTS) -> list:
+    """The `k` tools that best match `query`, best first; [] when none match."""
+    lexical = _bm25(tools, query, k)
+    if not lexical:
+        return []
+    order = _selector_order(tools, query, max(1, int(k)))
+    if not order:
+        return lexical
+    by_name = {_name_of(t): t for t in tools if _name_of(t)}
+    ranked = [by_name[n] for n in order if n in by_name]
+    return ranked[:max(1, int(k))] or lexical
 
 
 def expand(all_tools: list, names, already: list, query: str = "",

@@ -10,6 +10,12 @@ value received so the model can fix the call on its next turn.
 
 Two steps:
 
+* ``parse`` reads the arguments as JSON, and when that fails, reads what the
+  model plainly meant (``lenient_object``): a code fence around the object is
+  removed, a comma before a closing bracket is dropped, and single quotes or
+  True/False/None are read the way Python writes them, each outside string
+  values only. A value cut off before its close is never completed: that text
+  is not the model's, so it stays a failure.
 * ``repair`` fixes the slips a small local model makes without changing the
   meaning: a JSON object sent as a string, a bare scalar sent for a one-field
   schema, a single item sent where a list was expected, a number spelled as a
@@ -25,7 +31,9 @@ Copyright (c) 2025 Mario Zechner); see THIRD_PARTY_LICENSES.md.
 """
 from __future__ import annotations
 
+import ast
 import json
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 _TYPES = {
@@ -37,6 +45,96 @@ _TYPES = {
     "object": (dict,),
     "null": (type(None),),
 }
+
+
+_FENCE = re.compile(r"^\s*```[a-zA-Z]*\s*\n?(.*?)\n?\s*```\s*$", re.S)
+_PY_CONSTANTS = {"true": "True", "false": "False", "null": "None"}
+
+
+def _outside_strings(text: str):
+    """(spans of `text` outside string literals, whether any string holds a backslash),
+    or None when a string is never closed. Both quote styles are strings, since the
+    Python spelling is one of the slips forgiven."""
+    spans, start, i, quote, escaped = [], 0, 0, None, False
+    while i < len(text):
+        c = text[i]
+        if quote is None:
+            if c in "\"'":
+                spans.append((start, i))
+                quote = c
+        elif c == "\\":
+            escaped = True
+            i += 1
+        elif c == quote:
+            quote = None
+            start = i + 1
+        i += 1
+    if quote is not None:
+        return None
+    spans.append((start, len(text)))
+    return spans, escaped
+
+
+def _structural(text: str, spans, fix):
+    """`text` with `fix` applied to the parts outside string literals only."""
+    out, last = [], 0
+    for a, b in spans:
+        out.append(text[last:a])
+        out.append(fix(text[a:b]))
+        last = b
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _json_shaped(val) -> bool:
+    """True when `val` holds only what JSON can carry: str keys, and str, int, float,
+    bool, None, list and dict values (no tuple, set, bytes or complex)."""
+    if isinstance(val, dict):
+        return all(isinstance(k, str) and _json_shaped(v) for k, v in val.items())
+    if isinstance(val, list):
+        return all(_json_shaped(v) for v in val)
+    return val is None or isinstance(val, (str, bool, int, float))
+
+
+def lenient_object(text: str) -> Optional[Dict[str, Any]]:
+    """`text` as the object the model plainly meant, or None.
+
+    Only spelling is forgiven: a code fence around the object, a comma before a
+    closing bracket, Python's quotes and constants. Each fix is applied outside
+    string literals only, so no character of a string value ever changes, and
+    nothing is added, so a value cut off before its close still fails. The
+    Python reading is used only when no string holds a backslash (its escapes are
+    not JSON's), and its result must be something JSON could have carried.
+
+    Held by tests/unit/test_load_tools_ranks_with_the_selector.py.
+    """
+    text = str(text or "").strip()
+    m = _FENCE.match(text)
+    if m:
+        text = m.group(1).strip()
+    if not text.startswith("{"):
+        return None
+    scan = _outside_strings(text)
+    if scan is None:
+        return None
+    spans, escaped = scan
+    no_commas = _structural(text, spans, lambda part: re.sub(r",(\s*[}\]])", r"\1", part))
+    try:
+        val = json.loads(no_commas)
+    except (ValueError, RecursionError):
+        val = None
+    if val is None and not escaped:
+        spans2 = _outside_strings(no_commas)[0]
+        pythonic = _structural(no_commas, spans2, lambda part: re.sub(
+            r"\b(true|false|null)\b", lambda w: _PY_CONSTANTS[w.group(1)], part))
+        try:
+            val = ast.literal_eval(pythonic)
+        except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+            val = None
+    return val if isinstance(val, dict) and _json_shaped(val) else None
+
+
+_lenient_object = lenient_object
 
 
 class ParseFailure:
@@ -77,6 +175,9 @@ def parse(raw: Any):
         try:
             val = json.loads(raw)
         except Exception as e:
+            meant = lenient_object(raw)
+            if meant is not None:
+                return meant
             return ParseFailure(raw, f"{type(e).__name__}: {e}")
         if isinstance(val, str):
             try:
