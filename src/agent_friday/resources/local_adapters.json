@@ -9,7 +9,7 @@
       "version": "2.0",
       "publisher": "FutureSpeak",
       "about": "FW2 r1: a QLoRA adapter on Gemma 4 E2B, trained for Friday's quick actions and chat (Friday-Models, bake-off 2026-11-18). Best local tool-picker measured on the 208 quick commands (MODEL_TIERS §5).",
-      "roles": ["brain", "sidekick"],
+      "roles": ["brain"],
       "base": {"file": "base-e2b-q8_0.gguf", "bytes": 4954594304,
                "sha256": "695e45d0e2e98a83a8ce518504d3d96fca60e094adac1e91f36135057bf0d930"},
       "adapter": {"file": "fw2r1-lora.gguf", "bytes": 12543968,
@@ -17,12 +17,13 @@
       "mmproj": {"file": "mmproj.gguf", "bytes": 557367648,
                  "sha256": "ccb0b8045923443258472cbfb250fc559d6955dae1f2ffa2a3710cfeeb5afd1d", "optional": true},
       "serve": {
-        "serve_num_ctx": 32768,
+        "serve_num_ctx": 65536,
         "serve_args": ["--cache-ram", "1024", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"],
-        "why": "Friday's chat prompt is ~26k tokens, so 32k context. --cache-ram bounds the host prompt cache: at the build default (8,192 MiB) FW2 grew from 3.66 to 8.67 GB serving the bake-off (12-03 01:00); with the cache off it stayed flat at 3.44 GB at 4k context (12-03 08:28). 1,024 MiB keeps one displaced conversation; FW2 re-reads a 26k-token prompt in about 4 s."
+        "why": "Friday's chat prompt is ~26k tokens, so 64k context leaves room for the conversation (measured 12-03 15:26: +180 MiB of GPU over 32k). --cache-ram bounds the host prompt cache: at the build default (8,192 MiB) FW2 grew from 3.66 to 8.67 GB serving the bake-off (12-03 01:00); with the cache off it stayed flat at 3.44 GB at 4k context (12-03 08:28). 1,024 MiB keeps one displaced conversation; FW2 re-reads a 26k-token prompt in about 4 s."
       },
-      "memory": {"gpu_mib_measured": 3725, "gpu_basis": "-c 32768, f16 KV, 11-26 swap bench",
-                 "host_mib_measured": 3442, "host_basis": "-c 4096, q8 KV, cache off, 12-03 dry run; the 32k chat context is not yet measured"}
+      "memory": {"gpu_mib_measured": 2919, "gpu_basis": "-c 65536, q8 KV, above an idle card, 12-03 15:26 dry run",
+                 "host_mib_measured": 3480, "host_basis": "-c 65536, q8 KV, cache off, a 22k-token prompt twice, flat, 12-03 15:26 dry run",
+                 "prefill": "22,356 tokens in 3.76 s; the same prefix again 0.12 s"}
     }
   ]
 }

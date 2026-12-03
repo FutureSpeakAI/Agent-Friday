@@ -115,6 +115,8 @@ def test_the_shipped_spec_pins_fridayweaver_2_and_is_local_only():
     assert fw2["label"] == "FridayWeaver 2.0"
     assert len(fw2["base"]["sha256"]) == 64 and len(fw2["adapter"]["sha256"]) == 64
     assert "--cache-ram" in fw2["serve"]["serve_args"]           # bounded host cache (the 8 GB default grew it)
+    assert fw2["serve"]["serve_num_ctx"] >= 32768                 # Friday's chat prompt is ~26k tokens
+    assert fw2["memory"]["host_mib_measured"] and "65536" in fw2["memory"]["host_basis"]
     assert not any(k in json.dumps(fw2) for k in ("http://", "https://"))   # nothing is downloaded
 
 
