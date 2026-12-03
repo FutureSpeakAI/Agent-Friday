@@ -251,7 +251,7 @@ def _junction(link, target):
     _winapi.CreateJunction(str(target), str(link))
 
 
-@pytest.mark.skipif(os.name != "nt", reason="directory junctions are a Windows reparse point")
+@pytest.mark.skipif(os.name != "nt", reason="directory junctions are a Windows reparse point; Q3 exception, expires 2027-06-02")
 def test_a_junction_out_of_a_root_or_into_the_vault_is_never_walked(client, tree):
     outside = tree.base.parent / "outside"
     outside.mkdir()
