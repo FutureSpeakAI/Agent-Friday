@@ -412,3 +412,30 @@ def test_an_unfinished_run_has_cards_only_for_the_steps_it_ran(home, monkeypatch
     run, steps = _run_cards(mi.query(view="all")["cards"])
     assert sorted(s["extra"]["stage_id"] for s in steps) == ["brief", "research"]
     assert run[0]["status"] == "draft", "a run waiting at a checkpoint is not kept work yet"
+
+
+def test_a_step_that_saved_an_image_links_to_that_creation_card(home, monkeypatch):
+    """NS-42.1-4: every step output is a Library card linked to the result. A step that saved a file (an image, a
+    video, a score) links to that creation's card (turned_into), and the creation is a step_of the run."""
+    from agent_friday.services import creative_pipeline as crp
+    from agent_friday.services import creative_engine
+    monkeypatch.setattr(crp, "RUNS_DIR", home["fd"] / "pipelines" / "runs")
+
+    def generate_image(prompt, **k):
+        (home["creations"] / "friday-image-keyframe.png").write_bytes(b"\x89PNG keyframe")
+        return {"status": "ok", "files": [{"filename": "friday-image-keyframe.png", "url": "/c/friday-image-keyframe.png"}]}
+    monkeypatch.setattr(creative_engine, "generate_image", generate_image)
+    text = lambda stage, prompt, context: "%s for the harbour" % stage["name"]
+    monkeypatch.setattr(crp, "_stage_executor", lambda mode: crp._exec_image_stage if mode == "image" else text)
+    run = crp.create_run("full-production", {"logline": "a ferry at dawn"})
+    for _ in range(3):
+        run = crp.advance(run["run_id"])
+    mi.reindex()
+    cards = mi.query(view="all")["cards"]
+    step = [c for c in cards if c["source_kind"] == "pipeline_step" and c["extra"]["stage_id"] == "keyframe"][0]
+    made = [c for c in cards if c["source_ref"] == "friday-image-keyframe.png"][0]
+    run_card = [c for c in cards if c["source_kind"] == "pipeline_run"][0]
+    assert {"id": made["id"], "how": "turned_into"} in [{"id": r["id"], "how": r["how"]} for r in mi.get(step["id"])["relations"]]
+    assert {"id": run_card["id"], "how": "step_of"} in [{"id": r["id"], "how": r["how"]} for r in mi.get(made["id"])["relations"]]
+    text_step = [c for c in cards if c["source_kind"] == "pipeline_step" and c["extra"]["stage_id"] == "script"][0]
+    assert not [r for r in mi.get(text_step["id"])["relations"] if r["how"] == "turned_into"], "a text step saved no file"
