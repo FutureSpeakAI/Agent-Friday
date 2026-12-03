@@ -26,9 +26,9 @@ class T:
     def check(self, value: Any, at: str = "$") -> List[str]:
         if value is None:
             return [] if self.nullable else ["%s: expected %s, got null" % (at, self.name)]
-        return self._check(value, at)
+        return self._type_errors(value, at)
 
-    def _check(self, value: Any, at: str) -> List[str]:
+    def _type_errors(self, value: Any, at: str) -> List[str]:
         return []
 
     def describe(self) -> Dict[str, Any]:
@@ -53,14 +53,14 @@ class Json(T):
 class Str(T):
     name = "string"
 
-    def _check(self, value, at):
+    def _type_errors(self, value, at):
         return [] if isinstance(value, str) else ["%s: expected string, got %s" % (at, _kind(value))]
 
 
 class Int(T):
     name = "integer"
 
-    def _check(self, value, at):
+    def _type_errors(self, value, at):
         ok = isinstance(value, int) and not isinstance(value, bool)
         return [] if ok else ["%s: expected integer, got %s" % (at, _kind(value))]
 
@@ -68,7 +68,7 @@ class Int(T):
 class Num(T):
     name = "number"
 
-    def _check(self, value, at):
+    def _type_errors(self, value, at):
         ok = isinstance(value, (int, float)) and not isinstance(value, bool)
         return [] if ok else ["%s: expected number, got %s" % (at, _kind(value))]
 
@@ -76,7 +76,7 @@ class Num(T):
 class Bool(T):
     name = "boolean"
 
-    def _check(self, value, at):
+    def _type_errors(self, value, at):
         return [] if isinstance(value, bool) else ["%s: expected boolean, got %s" % (at, _kind(value))]
 
 
@@ -88,8 +88,8 @@ class Nullable(T):
         self.name = inner.name
         self.nullable = True
 
-    def _check(self, value, at):
-        return self.inner._check(value, at)
+    def _type_errors(self, value, at):
+        return self.inner._type_errors(value, at)
 
     def _describe(self):
         return self.inner._describe()
@@ -101,7 +101,7 @@ class ListOf(T):
     def __init__(self, items: T):
         self.items = items
 
-    def _check(self, value, at):
+    def _type_errors(self, value, at):
         if not isinstance(value, list):
             return ["%s: expected array, got %s" % (at, _kind(value))]
         out: List[str] = []
@@ -121,7 +121,7 @@ class Obj(T):
         self.optional = set(optional or ())
         self.open = bool(open)
 
-    def _check(self, value, at):
+    def _type_errors(self, value, at):
         if not isinstance(value, dict):
             return ["%s: expected object, got %s" % (at, _kind(value))]
         out: List[str] = []
