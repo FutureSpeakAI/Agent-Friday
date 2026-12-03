@@ -423,11 +423,18 @@ def _relate(con: sqlite3.Connection, a: str, b: str, how: str) -> None:
 
 def _provenance(path: Path) -> Tuple[bool, str, Optional[str]]:
     """(signed, content hash, where it was published if the manifest says so)."""
+    return _provenance_of(_manifest_of(path))
+
+
+def _manifest_of(path: Path) -> Optional[Dict[str, Any]]:
     try:
         from agent_friday.services import provenance
-        m = provenance.manifest_for_file(str(path))
+        return provenance.manifest_for_file(str(path))
     except Exception:
-        m = None
+        return None
+
+
+def _provenance_of(m: Optional[Dict[str, Any]]) -> Tuple[bool, str, Optional[str]]:
     if not m:
         return False, "", None
     sig = (m.get("signature") or {}).get("value") or ""
@@ -468,7 +475,8 @@ def _scan_creations(con: sqlite3.Connection) -> int:
         if name.startswith("friday-code-art"):
             kind = "image"
         meta = _sidecar(name)
-        signed, h, where = _provenance(p)
+        manifest = _manifest_of(p)
+        signed, h, where = _provenance_of(manifest)
         st = p.stat()
         sources: List[str] = []
         if meta.get("prompt"):
@@ -485,7 +493,9 @@ def _scan_creations(con: sqlite3.Connection) -> int:
             sources=sources, signed=signed, hash=h,
             privacy="published" if where else "private", published_at=where,
             text=(p.read_text(encoding="utf-8", errors="ignore")[:20000] if suffix in (".md", ".txt") else ""),
-            extra={"suffix": suffix, "bytes": st.st_size, "meta": {k: v for k, v in meta.items() if k in ("kind", "model", "aspect_ratio", "duration_seconds")}},
+            extra={"suffix": suffix, "bytes": st.st_size, "meta": {k: v for k, v in meta.items() if k in ("kind", "model", "aspect_ratio", "duration_seconds")},
+                   # who asked and from where, from the signed receipt (NS-42.1-2)
+                   **({"requested": manifest["requested"]} if isinstance((manifest or {}).get("requested"), dict) else {})},
         )
         _upsert(con, c)
         n += 1
