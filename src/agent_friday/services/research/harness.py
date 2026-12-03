@@ -22,8 +22,8 @@ import uuid
 from agent_friday.services import page_reader, web_fetch, web_search
 from agent_friday.services.untrusted_input import wrap as _data_envelope
 from agent_friday.services.research.objects import (
-    CONFIRMED, CONTESTED, GRINDING, SCOPING, SINGLE_SOURCE, SYNTHESIZING,
-    UNCONFIRMED, VERIFYING, Commission, Finding, ResearchPlan, SubQuestion,
+    CONFIRMED, CONTESTED, DISAGREEMENT_KINDS, EMPIRICAL, GRINDING, SCOPING, SINGLE_SOURCE, SYNTHESIZING,
+    UNCLEAR, UNCONFIRMED, VALUE, VERIFYING, Commission, Finding, ResearchPlan, SubQuestion,
 )
 
 _log = logging.getLogger("friday.research")
@@ -535,9 +535,79 @@ _SECTION_SYSTEM = """You write one section of a research report from findings.
 Rules, all of them hard:
 - Write ONLY from the supplied findings. Nothing you know otherwise belongs here.
 - Every factual sentence carries its finding id inline as [F:<id>].
-- Where findings disagree, present the disagreement and cite both. Never pick a winner.
+- Where findings disagree (a line says DISAGREES WITH), present the disagreement, cite both, and say which kind
+  it is, as the line labels it: a disagreement about facts (what happened or what is measured; more evidence
+  could settle it) or a disagreement about values (what matters or what should be done; evidence alone cannot
+  settle it). If the line says unclear, say it is unclear which. Never pick a winner.
 - Absence of evidence is written as absence. Never smoothed into confident prose.
 JSON: {"body":"markdown prose with [F:id] markers"}"""
+
+# ── which findings disagree, and about what (NS-16.10-3) ──────────────────────
+
+_DISAGREE_SYSTEM = """You read an index of research findings and list the pairs that disagree with each other.
+For each pair say what the disagreement is about:
+- "empirical": about what happened or what is measured (numbers, dates, outcomes). More evidence could settle it.
+- "value": about what matters, what is better or what should be done. Evidence alone cannot settle it.
+- "unclear": you cannot tell which.
+Only list real disagreements: two findings that cannot both be right, or that weigh the same thing differently.
+Findings about different things do not disagree.
+JSON: {"disagreements":[{"a":"<finding id>","b":"<finding id>","kind":"empirical|value|unclear","why":"short"}]}"""
+
+_KIND_WORDS = {EMPIRICAL: ("factual", "fact", "empirical", "evidence could settle", "more evidence"),
+               VALUE: ("value", "values", "what matters", "priorit", "judgement", "judgment"),
+               UNCLEAR: ("unclear",)}
+_KIND_ALIASES = {"empirical": EMPIRICAL, "factual": EMPIRICAL, "facts": EMPIRICAL, "fact": EMPIRICAL,
+                 "value": VALUE, "values": VALUE, "normative": VALUE, "unclear": UNCLEAR}
+_KIND_LINE = {EMPIRICAL: "about facts", VALUE: "about values", UNCLEAR: "unclear whether about facts or values"}
+_KIND_SENTENCE = {
+    EMPIRICAL: "[F:{a}] and [F:{b}] disagree about facts: more evidence could settle it.",
+    VALUE: "[F:{a}] and [F:{b}] disagree about values: they weigh what matters differently, and evidence alone "
+           "cannot settle it.",
+    UNCLEAR: "[F:{a}] and [F:{b}] disagree, and it is unclear whether about facts or about values.",
+}
+
+
+def link_disagreements(c: Commission, findings: list, seat: str) -> list[dict]:
+    """Ask the local model which findings disagree and about what; check its answer in code; link the findings
+    both ways (Finding.contradicts, Finding.disagreement_kinds) and keep the list on the commission.
+
+    The checks: both ids must be findings here and differ; a pair is kept once (the first label wins); a kind the
+    model did not give as one of the three is UNCLEAR. A model failure links nothing and is logged as that, never
+    as "nothing disagrees"."""
+    ids = {f.id for f in findings}
+    if len(ids) < 2:
+        return []
+    index = "\n".join(f"[{f.id}] ({f.sub_question_id}) {f.claim}" for f in findings)
+    got = _json_local(_DISAGREE_SYSTEM, f"Question: {c.question}\n\nFINDINGS INDEX:\n{index}", seat, max_tokens=2048)
+    if got is None:
+        c.log("could not check which findings disagree (the model returned nothing usable); "
+              "this is NOT a finding that they agree")
+        return []
+    out, seen = [], set()
+    for d in _as_list(_as_dict(got).get("disagreements"))[:40]:
+        d = _as_dict(d)
+        a, b = _as_text(d.get("a")).strip(), _as_text(d.get("b")).strip()
+        if a not in ids or b not in ids or a == b or frozenset((a, b)) in seen:
+            continue
+        seen.add(frozenset((a, b)))
+        kind = _KIND_ALIASES.get(_as_text(d.get("kind")).strip().lower(), UNCLEAR)
+        out.append({"a": a, "b": b, "kind": kind, "why": _as_text(d.get("why"))[:200]})
+    if out:
+        by = {f.id: f for f in c.findings()}
+        for d in out:
+            for x, y in ((d["a"], d["b"]), (d["b"], d["a"])):
+                f = by.get(x)
+                if f is None:
+                    continue
+                if y not in f.contradicts:
+                    f.contradicts.append(y)
+                f.disagreement_kinds[y] = d["kind"]
+        c.rewrite_findings(list(by.values()))
+    c.disagreements = out
+    c.save()
+    c.log(f"disagreements: {len(out)} "
+          + ", ".join(f"{k} {sum(1 for d in out if d['kind'] == k)}" for k in DISAGREEMENT_KINDS))
+    return out
 
 
 def synthesize(c: Commission) -> dict | None:
@@ -554,6 +624,8 @@ def synthesize(c: Commission) -> dict | None:
 
     seat, seat_note = _pick_synthesis_seat(c, len(findings))
     c.log(f"synthesizing on {seat}", seat=seat, why=seat_note)
+    link_disagreements(c, findings, seat)
+    findings = [f for f in c.findings() if not f.struck_reason]
 
     index = "\n".join(f"[{f.id}] ({f.sub_question_id}) {f.claim}" for f in findings)
     outline = _json_local(_OUTLINE_SYSTEM, f"Question: {c.question}\n\n"
@@ -575,6 +647,8 @@ def synthesize(c: Commission) -> dict | None:
             continue
         block = "\n\n".join(
             f"[F:{i}] CLAIM: {by_id[i].claim}\nQUOTE: \"{by_id[i].quote}\""
+            + "".join(f"\n[F:{i}] DISAGREES WITH [F:{o}]: {_KIND_LINE.get(k, _KIND_LINE[UNCLEAR])}"
+                      for o, k in sorted(by_id[i].disagreement_kinds.items()) if o in by_id)
             for i in ids)
         body = _json_local(_SECTION_SYSTEM,
                            f"Report question: {c.question}\n"
@@ -750,10 +824,31 @@ def verify(c: Commission, draft: dict) -> dict:
             body = re.sub(rf"\s*\[F:{re.escape(fid)}\]", " [unverified — removed]", body)
         sections.append({**sec, "body": body})
 
+    # A disagreement is named for what it is about, in code: a section that cites both sides without saying so
+    # gets one plain sentence that does. A disagreement with a struck side is no longer one (NS-16.10-3).
+    struck = {fid for fid, _ in killed}
+    standing = [d for d in (getattr(c, "disagreements", None) or [])
+                if isinstance(d, dict) and d.get("a") in verified and d.get("b") in verified
+                and d.get("a") not in struck and d.get("b") not in struck]
+    labelled_by_check = 0
+    for sec in sections:
+        body = sec.get("body", "")
+        low = body.lower()
+        for d in standing:
+            if f"[F:{d['a']}]" in body and f"[F:{d['b']}]" in body:
+                kind = d.get("kind") if d.get("kind") in DISAGREEMENT_KINDS else UNCLEAR
+                if not any(w in low for w in _KIND_WORDS[kind]):
+                    body = body.rstrip() + "\n\n" + _KIND_SENTENCE[kind].format(a=d["a"], b=d["b"])
+                    low = body.lower()
+                    labelled_by_check += 1
+        sec["body"] = body
+
     integrity = _pseudo_toolcall_check(draft)
     return {
         "answer": draft.get("answer", ""),
         "sections": sections,
+        "disagreements": standing,
+        "disagreements_labelled_by_check": labelled_by_check,
         "unconfirmed": unconfirmed,
         "verified_ids": sorted(verified),
         "claims_verified": len(verified),

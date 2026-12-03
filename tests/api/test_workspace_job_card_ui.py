@@ -21,7 +21,6 @@ never used) receives ``briefing_task.png``.
 from __future__ import annotations
 
 import functools
-import http.server
 import json
 import os
 import re
@@ -33,6 +32,7 @@ import pytest
 
 from agent_friday.services import agent as ag
 from agent_friday.services import task_journal as tj
+from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = Path(__file__).resolve().parents[2]
 LOCAL_MODEL = "bonsai2:27b"
@@ -111,7 +111,7 @@ def desk(client, tmp_path, monkeypatch):
         core.PROCESSES.update(saved_procs)
 
 
-class _Handler(http.server.SimpleHTTPRequestHandler):
+class _Handler(KeepAliveHandler):
     def do_GET(self):                                          # noqa: N802
         if self.path.split("?")[0] == "/index.html":
             body = (REPO / "index.html").read_bytes()

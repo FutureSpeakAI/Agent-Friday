@@ -423,11 +423,18 @@ def _relate(con: sqlite3.Connection, a: str, b: str, how: str) -> None:
 
 def _provenance(path: Path) -> Tuple[bool, str, Optional[str]]:
     """(signed, content hash, where it was published if the manifest says so)."""
+    return _provenance_of(_manifest_of(path))
+
+
+def _manifest_of(path: Path) -> Optional[Dict[str, Any]]:
     try:
         from agent_friday.services import provenance
-        m = provenance.manifest_for_file(str(path))
+        return provenance.manifest_for_file(str(path))
     except Exception:
-        m = None
+        return None
+
+
+def _provenance_of(m: Optional[Dict[str, Any]]) -> Tuple[bool, str, Optional[str]]:
     if not m:
         return False, "", None
     sig = (m.get("signature") or {}).get("value") or ""
@@ -468,7 +475,8 @@ def _scan_creations(con: sqlite3.Connection) -> int:
         if name.startswith("friday-code-art"):
             kind = "image"
         meta = _sidecar(name)
-        signed, h, where = _provenance(p)
+        manifest = _manifest_of(p)
+        signed, h, where = _provenance_of(manifest)
         st = p.stat()
         sources: List[str] = []
         if meta.get("prompt"):
@@ -485,7 +493,9 @@ def _scan_creations(con: sqlite3.Connection) -> int:
             sources=sources, signed=signed, hash=h,
             privacy="published" if where else "private", published_at=where,
             text=(p.read_text(encoding="utf-8", errors="ignore")[:20000] if suffix in (".md", ".txt") else ""),
-            extra={"suffix": suffix, "bytes": st.st_size, "meta": {k: v for k, v in meta.items() if k in ("kind", "model", "aspect_ratio", "duration_seconds")}},
+            extra={"suffix": suffix, "bytes": st.st_size, "meta": {k: v for k, v in meta.items() if k in ("kind", "model", "aspect_ratio", "duration_seconds")},
+                   # who asked and from where, from the signed receipt (NS-42.1-2)
+                   **({"requested": manifest["requested"]} if isinstance((manifest or {}).get("requested"), dict) else {})},
         )
         _upsert(con, c)
         n += 1
@@ -777,9 +787,30 @@ def _scan_timelines(con: sqlite3.Connection) -> int:
     return n
 
 
+#: a run's state (services/creative_pipeline) as a Library status: only a finished run is kept work.
+_RUN_STATUS = {"completed": "kept", "done": "kept", "complete": "kept", "failed": "draft", "running": "draft",
+               "pending": "draft", "awaiting_checkpoint": "draft"}
+
+
+def _step_text(run: dict, rec: dict) -> str:
+    """What one step wrote: the full value under its output key when that is still the step's own (a later step can
+    reuse a key), else the 600-character preview the run kept."""
+    preview = str(rec.get("preview") or "")
+    full = (run.get("context") or {}).get(rec.get("output_key")) if rec.get("output_key") else None
+    if full is not None and not isinstance(full, str):
+        full = json.dumps(full, ensure_ascii=False, default=str)
+    if isinstance(full, str) and full[:len(preview)] == preview:
+        return full
+    return preview
+
+
 def _scan_pipeline_runs(con: sqlite3.Connection) -> int:
-    """~/.friday/pipelines/runs: a production run is a card whose text is what
-    its stages wrote (script, storyboard, shot list)."""
+    """~/.friday/pipelines/runs: a production run is a card whose text is what its steps wrote, and each step that
+    ran is its own card, related to the run ``step_of`` (NS-42.1-4).
+
+    services/creative_pipeline writes a run as {run_id, pipeline_id, name, state, stages (the definitions), context
+    (outputs by output_key), stage_results [{stage_id, name, output_key, preview}]}. Older or hand-made files that
+    carry outputs on their stages (stages[*].output) still read, as one card with no step cards."""
     root = Path(core.FRIDAY_DIR) / "pipelines" / "runs"
     if not root.exists():
         return 0
@@ -787,23 +818,42 @@ def _scan_pipeline_runs(con: sqlite3.Connection) -> int:
     for p in sorted(root.glob("*.json")):
         d = _json(p)
         st = p.stat()
-        name = str(d.get("template") or d.get("pipeline") or d.get("name") or "production run")
-        title = str(d.get("title") or d.get("brief") or name)[:120]
-        parts = []
-        for stage in (d.get("stages") or d.get("steps") or []):
-            if isinstance(stage, dict):
+        ctx = d.get("context") if isinstance(d.get("context"), dict) else {}
+        name = str(d.get("template") or d.get("pipeline") or d.get("name") or d.get("pipeline_id") or "production run")
+        about = d.get("title") or d.get("brief") or ctx.get("title") or ctx.get("topic") or ctx.get("brief")
+        title = (("%s · %s" % (str(about).strip(), name)) if isinstance(about, str) and about.strip() else name)[:120]
+        state = str(d.get("state") or d.get("status") or "").lower()
+        status = _RUN_STATUS.get(state, "kept")
+        run_id = _id_for("pipeline_run", p.name)
+        steps = []                                  # (stage_id, name, text) in the order they ran
+        for i, rec in enumerate(r for r in (d.get("stage_results") or []) if isinstance(r, dict)):
+            steps.append((str(rec.get("stage_id") or i), str(rec.get("name") or rec.get("stage_id") or "Step %d" % (i + 1)),
+                          _step_text(d, rec)))
+        step_cards = bool(steps)                    # only a pipeline-written run has steps of its own to show
+        if not steps:                               # the older shape: outputs on the stages, one card as before
+            for i, stage in enumerate(s for s in (d.get("stages") or d.get("steps") or []) if isinstance(s, dict)):
                 out = stage.get("output") or stage.get("result") or stage.get("text")
                 if isinstance(out, str):
-                    parts.append(out)
-        status = {"done": "kept", "complete": "kept", "completed": "kept", "failed": "draft", "running": "draft"}.get(str(d.get("status") or "").lower(), "kept")
+                    steps.append((str(stage.get("id") or i), str(stage.get("name") or "Step %d" % (i + 1)), out))
         c = _card(
-            id=_id_for("pipeline_run", p.name), kind="doc", title=title, path=str(p), source_kind="pipeline_run", source_ref=p.name,
+            id=run_id, kind="doc", title=title, path=str(p), source_kind="pipeline_run", source_ref=p.name,
             origin="pipeline", created=st.st_ctime, modified=st.st_mtime, when_ts=st.st_mtime, status=status,
-            badges=["failed"] if str(d.get("status") or "").lower() == "failed" else [],
+            badges=["failed"] if state == "failed" else [],
             maker="Production pipeline · this PC", sources=[name], signed=False, privacy="private",
-            text="\n\n".join(parts)[:20000], extra={"template": name, "run_status": d.get("status")},
+            text="\n\n".join("%s\n\n%s" % (nm, txt) for _sid, nm, txt in steps)[:20000],
+            extra={"template": name, "run_status": d.get("state") or d.get("status"), "steps": [nm for _sid, nm, _t in steps]},
         )
         _upsert(con, c)
+        for i, (sid, nm, txt) in enumerate(steps if step_cards else []):
+            step = _card(
+                id=_id_for("pipeline_step", "%s#%d#%s" % (p.name, i, sid)), kind="doc", title=("%s · %s" % (nm, title))[:120],
+                path=str(p), source_kind="pipeline_step", source_ref="%s#%s" % (p.name, sid), origin="pipeline",
+                created=st.st_ctime, modified=st.st_mtime, when_ts=st.st_mtime, status=status, badges=[],
+                maker="Production pipeline · this PC", sources=[name], signed=False, privacy="private",
+                text=txt[:20000], extra={"stage_id": sid, "step": i + 1, "run": run_id},
+            )
+            _upsert(con, step)
+            _relate(con, step["id"], run_id, "step_of")
         n += 1
     return n
 
@@ -1275,7 +1325,7 @@ def get(card_id: str) -> Optional[Dict[str, Any]]:
             rels = []
             for rr in con.execute("SELECT from_id, to_id, how FROM relations WHERE from_id=? OR to_id=?", (card_id, card_id)).fetchall():
                 other = rr["to_id"] if rr["from_id"] == card_id else rr["from_id"]
-                how = rr["how"] if rr["from_id"] == card_id else {"made_from": "turned_into", "turned_into": "made_from", "rendered_from": "render_of"}.get(rr["how"], rr["how"])
+                how = rr["how"] if rr["from_id"] == card_id else {"made_from": "turned_into", "turned_into": "made_from", "rendered_from": "render_of", "step_of": "has_step"}.get(rr["how"], rr["how"])
                 t = con.execute("SELECT title FROM cards WHERE id=?", (other,)).fetchone()
                 rels.append({"id": other, "how": how, "title": t["title"] if t else other})
             c["relations"] = rels

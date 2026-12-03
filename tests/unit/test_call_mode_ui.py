@@ -3,13 +3,13 @@ holds the scene on its last frame and shows the chip; told the call ended, it
 takes the camera back and the scene moves again; asked, it shows the choice
 and posts the answer. A real browser, a fake camera, fake solutions."""
 import functools
-import http.server
 import json
 import pathlib
 import socketserver
 import threading
 
 import pytest
+from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 INDEX = REPO / "index.html"
@@ -21,7 +21,7 @@ _spec.loader.exec_module(_cam)
 FAKES = _cam.FAKES
 
 
-class _Handler(http.server.SimpleHTTPRequestHandler):
+class _Handler(KeepAliveHandler):
     def do_GET(self):                                          # noqa: N802
         if self.path.split("?")[0] == "/index.html":
             body = INDEX.read_bytes()
