@@ -655,6 +655,19 @@ def _offer_turn_response(message, text, offer, *, conversation_id, workspace='',
 #: request's environ but not flask.g.
 _ACCEPTED_ENV = "friday.accepted_user_msg"
 
+#: The paired phone or tablet a turn came from, set on the environ by tv_gateway/owner_turn (an in-process caller);
+#: an HTTP request cannot set an environ key like this, whatever headers it sends (NS-42.1-2).
+_DEVICE_ENV = "friday.device"
+
+
+def _device_from_environ(environ) -> dict:
+    """{device_id, device_kind} for the tool context when the turn came from a paired device; {} otherwise. Read by
+    provenance.requested(), so what the turn makes names the device and its member."""
+    dev = (environ or {}).get(_DEVICE_ENV)
+    if not isinstance(dev, dict) or not dev.get("id"):
+        return {}
+    return {"device_id": str(dev["id"])[:80], "device_kind": str(dev.get("kind") or "device")[:40]}
+
 _CLIENT_ID_UNSAFE = re.compile(r"[^A-Za-z0-9_.:-]")
 
 
@@ -2768,6 +2781,8 @@ def chat():
                 _sess_ctx['key_profile'] = _cb_rec.get('key_profile') or 'mine'
         except Exception:
             pass
+        # A turn the owner sent from a paired phone or tablet names that device, for what the turn makes.
+        _sess_ctx.update(_device_from_environ(request.environ))
         # Wire this turn into the ask-first action flow: stamps the session id so
         # the confirmation gate is live, and grants a pending action when this
         # message is the user's "yes" to a question Friday asked last turn.
