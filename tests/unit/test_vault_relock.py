@@ -22,6 +22,7 @@ from tests.unit.phone_fakes import phone_home  # noqa: F401
 @pytest.fixture
 def vl(monkeypatch):
     from agent_friday.services import vault_lock
+    monkeypatch.setenv("FRIDAY_VAULT_RELOCK_TESTS", "1")
     clock = {"t": 1_000_000.0}
     monkeypatch.setattr(vault_lock, "_now", lambda: clock["t"])
     said = []
@@ -166,3 +167,10 @@ def test_the_setting_has_a_row_in_both_ui_files():
     for f in ("ui_parts/app.html", "index.html"):
         text = (root / f).read_text(encoding="utf-8")
         assert "vault_relock_minutes" in text and "15 minutes (recommended)" in text, f
+
+
+def test_the_suite_never_relocks_by_the_clock_unless_a_test_asks(monkeypatch):
+    """One long gate process must not refuse a vault read because another test read the vault long before."""
+    from agent_friday.services import vault_lock
+    monkeypatch.delenv("FRIDAY_VAULT_RELOCK_TESTS", raising=False)
+    assert vault_lock.minutes() == 0

@@ -13974,6 +13974,16 @@ def _vault_read_text(path) -> str:
     during rollover). Raises on an encrypted blob with no/incorrect key.
     """
     raw = Path(path).read_bytes()
+    # A read of the owner's sealed files is a privileged vault read: refused while the vault is locked, and counted
+    # as use otherwise (services/vault_lock, NS-26.6-3). A plain file is not the vault.
+    try:
+        from agent_friday.services import keystore as _ks0
+        _sealed = _ks0.is_keystore_blob(raw)
+    except ImportError:
+        _sealed = False
+    if _sealed or (_HAS_VAULT_CRYPTO and _vc.is_encrypted(raw)):
+        from agent_friday.services import vault_lock as _vault_lock
+        _vault_lock.check_open(str(path))
     # KEYSTORE FIRST. A file re-sealed under Friday's own root key
     # (privacy/vault_rekey.py) carries the keystore envelope, and the whole
     # point of moving it there is that reading it no longer depends on a

@@ -1260,6 +1260,11 @@ def decide_with_outcome(approval_id: str, decision: str, *, decided_by: str = "o
         if (decision == "approve" and _is_public_query_card(rec)
                 and decided_by not in PUBLIC_QUERY_CARD_APPROVERS):
             return dict(rec), False
+        if decision == "approve" and rec.get("kind") == "vault_unlock":
+            # Opening the vault is the owner's device unlock only (services/vault_lock, NS-26.6-3).
+            from agent_friday.services import vault_lock as _vl
+            if _vl.unlock_refusal(rec, decided_by):
+                return dict(rec), False
         if decision == "approve" and _is_cloud_release_card(rec) and not _cloud_release_send(approval_id):
             # Send on a card that lets private text leave the PC is its own button on screen (or the
             # owner's own words after a read-back), never another approvals route (cloud_release.decide).
@@ -1467,6 +1472,11 @@ def refusal_for(approval_id: str, decision: str, decided_by: str) -> str:
             and decided_by not in SCREEN_ONLY_KINDS["mcp_host"]):
         return ("A new add-on server host is allowed only with a press on its card's Approve button "
                 "in Friday's window. It cannot be approved from here.")
+    if rec.get("status") == "pending" and rec.get("kind") == "vault_unlock":
+        from agent_friday.services import vault_lock as _vl
+        why = _vl.unlock_refusal(rec, decided_by)
+        if why:
+            return why
     if rec.get("status") == "pending" and _is_cloud_release_card(rec) and not _cloud_release_send(approval_id):
         return ("Private text goes to the cloud only with its card's own Send button in the app, where you "
                 "see exactly the words and where they would go. It cannot be approved from here.")

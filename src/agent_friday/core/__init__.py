@@ -2816,6 +2816,9 @@ DEFAULT_SETTINGS = {
     "offline_voice_fallback": True,        # fall back to local pyttsx3 TTS when Gemini is unreachable
     # ── Privacy / Context Log ──
     "context_logging_enabled": True,       # master switch for the append-only event log
+    # The vault re-locks after this many minutes without a read; 0 never re-locks. 15 is the recommended default
+    # (services/vault_lock, NS-26.6-3; Stephen 2026-12-02).
+    "vault_relock_minutes": 15,
     "context_retention_days": 0,           # 0 = keep forever; 30 / 90 / 180 / 365 = prune older
     # Full tool output kept on disk when a result is cut (services/tool_output.py);
     # day folders older than this are deleted. 0 = keep forever.
