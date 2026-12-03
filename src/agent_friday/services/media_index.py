@@ -826,6 +826,8 @@ def _scan_pipeline_runs(con: sqlite3.Connection) -> int:
         status = _RUN_STATUS.get(state, "kept")
         run_id = _id_for("pipeline_run", p.name)
         steps = []                                  # (stage_id, name, text) in the order they ran
+        out_keys = {str(r.get("stage_id")): str(r.get("output_key") or "")
+                    for r in (d.get("stage_results") or []) if isinstance(r, dict)}
         for i, rec in enumerate(r for r in (d.get("stage_results") or []) if isinstance(r, dict)):
             steps.append((str(rec.get("stage_id") or i), str(rec.get("name") or rec.get("stage_id") or "Step %d" % (i + 1)),
                           _step_text(d, rec)))
@@ -854,6 +856,13 @@ def _scan_pipeline_runs(con: sqlite3.Connection) -> int:
             )
             _upsert(con, step)
             _relate(con, step["id"], run_id, "step_of")
+            # A step that saved a file (image, video, score) left its record at context[<output_key>_file]: the
+            # creation's card is that step's output, so it is linked from the step and is a step of the run too.
+            saved = ctx.get("%s_file" % (out_keys.get(sid) or "")) if out_keys.get(sid) else None
+            made = Path(str(saved.get("filename") or "")).name if isinstance(saved, dict) else ""
+            if made and (Path(core.CREATIONS_DIR) / made).is_file():
+                _relate(con, step["id"], _id_for("creation", made), "turned_into")
+                _relate(con, _id_for("creation", made), run_id, "step_of")
         n += 1
     return n
 
