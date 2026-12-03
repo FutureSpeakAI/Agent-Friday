@@ -312,6 +312,9 @@ def _vault_state() -> Optional[str]:
     if agent is None:
         return None
     try:
+        from agent_friday.services import vault_lock
+        if vault_lock.is_locked():
+            return None      # locked (NS-26.6-3): encrypted pages read as placeholders; a digest is not a use
         key = agent._get_vault_key()
     except Exception:
         return None

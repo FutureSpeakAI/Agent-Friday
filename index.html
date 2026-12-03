@@ -61291,7 +61291,51 @@ function SettingsTabPrivacy({
       color: 'var(--st-dim)',
       marginBottom: 14
     }
-  }, "Reading the vault’s status…"), vaultStatus && !armed && /*#__PURE__*/React.createElement("div", {
+  }, "Reading the vault’s status…"), vaultStatus && vaultStatus.relock && vaultStatus.relock.say && /*#__PURE__*/React.createElement("div", {
+    role: "status",
+    style: {
+      fontSize: 12,
+      color: '#f59e0b',
+      marginBottom: 10,
+      lineHeight: 1.5
+    }
+  }, vaultStatus.relock.say), /*#__PURE__*/React.createElement(StRow, {
+    label: "Lock the vault after",
+    desc: "The vault locks itself when nothing has read it for this long. To open it again, approve the card on your phone or tablet with its unlock (your PIN, or your fingerprint or face). 15 minutes is the recommended setting."
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 6,
+      flexWrap: 'wrap'
+    }
+  }, [{
+    v: 5,
+    l: '5 minutes'
+  }, {
+    v: 15,
+    l: '15 minutes (recommended)'
+  }, {
+    v: 30,
+    l: '30 minutes'
+  }, {
+    v: 60,
+    l: '1 hour'
+  }, {
+    v: 240,
+    l: '4 hours'
+  }, {
+    v: 0,
+    l: 'Never'
+  }].map(o => /*#__PURE__*/React.createElement("button", {
+    key: o.v,
+    className: `settings-btn ${(s.vault_relock_minutes ?? 15) === o.v ? 'active' : ''}`,
+    style: {
+      fontSize: 11
+    },
+    onClick: () => save({
+      vault_relock_minutes: o.v
+    })
+  }, o.l)))), vaultStatus && !armed && /*#__PURE__*/React.createElement("div", {
     style: {
       padding: '12px 14px',
       background: 'rgba(245,158,11,0.06)',

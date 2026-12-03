@@ -344,6 +344,9 @@ _ALL = [
     # raised again after either answer or a dismissal (services/podcast_engine).
     _e("PO1", "services/podcast_engine.py:maybe_offer_weekly_one_voice", "podcast_one_voice_offer", ACTIVITY,
        "podcast-weekly-one-voice", source="podcasts"),
+    # The vault locked itself after the idle minutes (services/vault_lock, NS-26.6-3): said once per lock.
+    _e("VL1", "services/vault_lock.py:_say", "vault_relocked", NEEDS_YOU,
+       "vault-relocked", source="vault", pk="warning"),
     # A dock change made the moment the owner asked (no card), with its Undo.
     _e("OC1", "services/setting_proposals.py:_offer_undo", "setting_changed", UPDATES,
        "dock-change:{change_id}", source="settings", pk="info"),

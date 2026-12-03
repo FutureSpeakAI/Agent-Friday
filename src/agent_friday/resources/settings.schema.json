@@ -1669,6 +1669,9 @@
    },
    "type": "object"
   },
+  "vault_relock_minutes": {
+   "type": "number"
+  },
   "voice_affective": {
    "type": "boolean"
   },

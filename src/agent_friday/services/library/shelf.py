@@ -32,6 +32,13 @@ def make_sealer(key: bytes):
         return base64.b64encode(vc.encrypt(text.encode("utf-8"), key)).decode("ascii")
 
     def unseal(blob: str) -> str:
+        # the key is held from attach(); the vault's lock is checked on every read (services/vault_lock, NS-26.6-3)
+        from agent_friday.services import vault_lock
+        try:
+            vault_lock.check_open("a Library vault-shelf document")
+        except vault_lock.VaultLocked as e:
+            from agent_friday.services.library.store import VaultLocked as ShelfLocked
+            raise ShelfLocked(str(e))
         return vc.decrypt(base64.b64decode(blob), key).decode("utf-8")
 
     return seal, unseal

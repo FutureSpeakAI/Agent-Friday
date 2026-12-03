@@ -3889,6 +3889,20 @@
  },
  {
   "section": "Privacy & Data",
+  "panel": "Vault",
+  "label": "Lock the vault after (5 minutes / 15 minutes (recommended) / 30 minutes / 1 hour / 4 hours / Never)",
+  "kind": "button group",
+  "keys": [
+   "vault_relock_minutes"
+  ],
+  "route": "POST /api/settings",
+  "reader_file": "src/agent_friday/services/vault_lock.py",
+  "reader_needle": "get(\"vault_relock_minutes\", DEFAULT_MINUTES)",
+  "status": "ok",
+  "note": "Re-opening takes the device unlock on a paired phone or tablet (NS-26.6-3)."
+ },
+ {
+  "section": "Privacy & Data",
   "panel": "Conversation logging",
   "label": "Keep the log for (Forever / 1 year / 6 months / 90 days / 30 days)",
   "kind": "button group",

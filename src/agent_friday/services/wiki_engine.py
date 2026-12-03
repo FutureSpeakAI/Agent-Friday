@@ -141,6 +141,13 @@ def wiki_read_text(path) -> str:
     try:
         import agent_friday.privacy.vault_crypto as _vc
         if _vc.is_encrypted(raw):
+            from agent_friday.services import vault_lock as _vault_lock
+            try:
+                _vault_lock.check_open(str(path))
+            except _vault_lock.VaultLocked:
+                # Locked after the idle minutes: read as locked, exactly as with no key, so every caller that
+                # guards on the placeholder (a write that would overwrite the page, search, export) still does.
+                return VAULT_LOCKED_PLACEHOLDER
             from agent_friday.services.agent import _get_vault_key  # upper layer — lazy
             key = _get_vault_key()
             if key is None:
