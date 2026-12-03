@@ -155,7 +155,63 @@ def gather_chunks(sources: Optional[dict] = None) -> list[dict]:
         for c in _library_chunks():
             chunks.append(c)
 
+    if src_cfg.get("media", True):
+        for c in _media_chunks():
+            chunks.append(c)
+
     return chunks
+
+
+#: What a picture or a piece Friday made can never be evidence of (NS-42.6-3): a person or an event. A source keyed
+#: by MEDIA_KEY gives the graph neither, nor a link to one.
+NOT_EVIDENCE_TYPES = frozenset({"person", "event"})
+MEDIA_KEY = "media"
+#: The Library cards a graph source may come from: Friday's own creations and production runs.
+_MEDIA_SOURCE_KINDS = frozenset({"creation", "pipeline_run", "pipeline_step", "daily_file", "comfy", "timeline"})
+
+
+def _classify_made(text: str) -> int:
+    """Sensitivity of something Friday made: TIER_1 unless what it says is sensitive (TIER_2). When it cannot be
+    checked it is TIER_2: unknown is private (NS-42.6-2)."""
+    try:
+        from agent_friday.services.sensitivity_classifier import classify
+        return 2 if int(classify(text, default=1)) >= 2 else 1
+    except Exception:
+        return 2
+
+
+def _media_chunks() -> Iterable[dict]:
+    """What Friday made, as graph sources keyed media:<card id> (NS-42.6-2/-3; Stephen 2026-12-02 20:00).
+
+    Only Library cards made by Friday (media_index.made_by_friday) of the kinds she makes; the owner's own items
+    are not read here (personal photos come with local indexing, UML M3). The text opens "Made by Friday", then the
+    title, what it was made from (the prompt) and, for text, its words. Never raises: a failure reads nothing."""
+    try:
+        from agent_friday.services import media_index as mi
+        cards = mi.query(view="all", limit=100000).get("cards") or []
+    except Exception as e:
+        print(f"  [KG] media source failed, nothing Friday made this pass: {type(e).__name__}")
+        return
+    for c in cards:
+        try:
+            if c.get("source_kind") not in _MEDIA_SOURCE_KINDS or not mi.made_by_friday(c.get("maker") or ""):
+                continue
+            cid = str(c.get("id") or "")
+            if not cid:
+                continue
+            parts = ["Made by Friday (%s): %s" % (c.get("kind") or "work", c.get("title") or "")]
+            parts += [str(s) for s in (c.get("sources") or []) if s]
+            body = c.get("_text") or c.get("text") or ""
+            if isinstance(body, str) and body.strip():
+                parts.append(body[:6000])
+            text = "\n".join(parts)
+            sens = _classify_made(text)
+            for i, part in enumerate(_chunk_text(text)):
+                yield {"id": f"media:{cid}#{i}", "text": part, "sensitivity": sens,
+                       "source_path": str(c.get("path") or ("media:" + cid)),
+                       "provenance": {MEDIA_KEY: [cid], "sensitivity": sens}}
+        except Exception:
+            continue
 
 
 def library_learning_on() -> bool:
@@ -994,6 +1050,13 @@ def reindex_tier_b(store: Optional[KnowledgeGraphStore] = None,
         extracted += 1
         _chunk_refs = {(k2, str(v)) for k2, vals in (chunk.get("provenance") or {}).items()
                        if isinstance(vals, list) for v in vals}
+        if MEDIA_KEY in (chunk.get("provenance") or {}):
+            # Something Friday made is never evidence of a real person or event: neither, nor a link to one.
+            _not_ev = {_ent_id(e["title"]) for e in ents if str(e.get("type") or "").lower() in NOT_EVIDENCE_TYPES}
+            _not_ev |= {eid for eid, cur in entities.items()
+                        if str(cur.get("type") or "").lower() in NOT_EVIDENCE_TYPES}
+            ents = [e for e in ents if _ent_id(e["title"]) not in _not_ev]
+            rels = [r for r in rels if _ent_id(r["source"]) not in _not_ev and _ent_id(r["target"]) not in _not_ev]
         for e in ents:
             eid = _ent_id(e["title"])
             fresh_refs.setdefault(eid, set()).update(_chunk_refs)
@@ -1272,6 +1335,11 @@ def reindex_tier_b(store: Optional[KnowledgeGraphStore] = None,
                    if r.get("tier") != "B"]
     tier_a_comms = [c for c in store.load("communities")
                     if c.get("tier") != "B"]
+
+    # Made by Friday: a node or link whose only sources are what Friday made says so (NS-42.6-3).
+    for obj in list(entities.values()) + list(relationships.values()):
+        refs = {k for k, v in (obj.get("provenance") or {}).items() if isinstance(v, list) and v}
+        obj["made_by_friday"] = bool(refs) and refs == {MEDIA_KEY}
 
     linked = _link_to_pages(entities, tier_a_entities)
     lib_nodes, lib_links = _link_to_library(entities)

@@ -99,21 +99,24 @@ def _index(tmp_path, llm=None):
 
 def test_a_friday_made_image_of_a_named_person_creates_no_person_or_link(media, tmp_path):
     ents, rels = _index(tmp_path)
+    dana = indexer._ent_id("DANA")
     assert "Dana" not in ents
-    assert not any("dana" in (r["source"] + r["target"]) for r in rels)
+    assert not any(dana in (r["source"], r["target"]) for r in rels)
+    assert any(r["source"] == indexer._ent_id("FERRY PROJECT") for r in rels), "the guard is not a blanket drop"
 
 
 def test_a_friday_made_image_creates_no_event_or_link(media, tmp_path):
     ents, rels = _index(tmp_path)
     assert "Launch Day" not in ents
-    assert not any("launch" in (r["source"] + r["target"]) for r in rels)
+    assert not any(indexer._ent_id("LAUNCH DAY") in (r["source"], r["target"]) for r in rels)
 
 
 def test_what_it_does_take_is_labelled_made_by_friday(media, tmp_path):
     ents, rels = _index(tmp_path)
     assert ents["Ferry Project"]["made_by_friday"] is True and ents["Harbour"]["made_by_friday"] is True
     assert ents["Ferry Project"]["provenance"]["media"] == ["creation-ferry"]
-    proj = [r for r in rels if "ferry" in r["source"] and "harbour" in r["target"]]
+    proj = [r for r in rels if r["source"] == indexer._ent_id("FERRY PROJECT")
+            and r["target"] == indexer._ent_id("HARBOUR")]
     assert proj and proj[0]["made_by_friday"] is True
 
 
@@ -132,7 +135,8 @@ def test_a_person_known_from_the_wiki_gets_no_edge_and_no_label_from_a_generated
     ents, rels = _index(tmp_path)
     assert "Dana" in ents and not ents["Dana"].get("made_by_friday")
     assert "media" not in ents["Dana"]["provenance"] or not ents["Dana"]["provenance"]["media"]
-    assert not any("dana" in r["source"] + r["target"] and (r.get("provenance") or {}).get("media") for r in rels)
+    dana = indexer._ent_id("DANA")
+    assert not any(dana in (r["source"], r["target"]) and (r.get("provenance") or {}).get("media") for r in rels)
     assert ents["Harbour"].get("made_by_friday") is False, "the wiki also names it: not only Friday's"
 
 
