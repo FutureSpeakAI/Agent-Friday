@@ -553,10 +553,22 @@ def _own_action_ledger(tmp_path_factory, monkeypatch):
     name = uuid.uuid4().hex
     d = tmp_path_factory.getbasetemp() / "ledgers" / name[:2] / name
     d.mkdir(parents=True)
-    monkeypatch.setenv("FRIDAY_LEDGER_DIR", str(d))
+    # Switched through action_ledger.use_test_dir, which waits for an append still running from an earlier
+    # test (a background thread left by another file on this worker): a bare environment write let that
+    # append put its record in the old folder and its head in this one, and this test's ledger then read as
+    # changed on disk, holding every outward action (tests/unit/test_ledger_switch_waits_for_an_append.py).
+    # The value goes through monkeypatch (under the ledger lock), so the undo stack puts back what was
+    # there in the right order, also for a test that sets its own folder with monkeypatch.setenv.
     try:
-        from agent_friday.services import action_ledger, action_journal
-        action_ledger.reset_caches()
+        from agent_friday.services import action_ledger
+    except Exception:
+        action_ledger = None
+    if action_ledger is not None:
+        action_ledger.use_test_dir(str(d), setenv=monkeypatch.setenv)
+    else:
+        monkeypatch.setenv("FRIDAY_LEDGER_DIR", str(d))
+    try:
+        from agent_friday.services import action_journal
         action_journal.reset()
     except Exception:
         pass
@@ -567,11 +579,10 @@ def _own_action_ledger(tmp_path_factory, monkeypatch):
     except Exception:
         pass
     yield
-    try:
-        from agent_friday.services import action_ledger
+    # monkeypatch's undo puts the earlier value back after this; any later switch to a test's folder is
+    # the next test's setup, which waits as above.
+    if action_ledger is not None:
         action_ledger.reset_caches()
-    except Exception:
-        pass
 
 
 class NetworkModelDownload(RuntimeError):
