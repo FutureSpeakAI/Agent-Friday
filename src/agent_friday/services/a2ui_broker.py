@@ -248,6 +248,12 @@ def _receipts_models(params: dict, run: _Run) -> list:
     return run.clean(_governance_store().models()[:SECTIONS_MAX])
 
 
+def _priority_factors(params: dict, run: _Run) -> list:
+    """What Friday weighs when she orders Home, each with its weight and the recommended one (NS-4.3-3)."""
+    from agent_friday.services import priority_weights
+    return run.clean(priority_weights.rows())
+
+
 #: query -> (allowed params with their checks, resolver). Reviewed additions only (contract D-C).
 VOCABULARY: dict = {
     "knowledge.sections": ({}, _sections),
@@ -256,6 +262,7 @@ VOCABULARY: dict = {
     "ws.rows": ({"ws": _name, "section": _name, "limit": _int_param(1, ROWS_MAX)}, _rows),
     "governance.recent": ({"limit": _int_param(1, 50)}, _receipts_recent),
     "governance.models": ({}, _receipts_models),
+    "priorities.factors": ({}, _priority_factors),
 }
 
 #: query -> what it reads, as (workspace, device-block section), from its checked params. A view is served only where
@@ -267,6 +274,7 @@ READS: dict = {
     "ws.rows": lambda params: (params["ws"], params["section"]),
     "governance.recent": lambda params: ("governance", "receipts"),
     "governance.models": lambda params: ("governance", "receipts"),
+    "priorities.factors": lambda params: ("priorities", "factors"),
 }
 #: query -> params it must be sent (the rest have defaults).
 REQUIRED: dict = {"ws.rows": {"ws", "section", "limit"}}

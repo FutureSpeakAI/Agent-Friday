@@ -1168,6 +1168,26 @@
    },
    "type": "object"
   },
+  "priority_weights": {
+   "properties": {
+    "from_you": {
+     "type": "number"
+    },
+    "goals": {
+     "type": "number"
+    },
+    "needs_you": {
+     "type": "number"
+    },
+    "recent": {
+     "type": "number"
+    },
+    "time": {
+     "type": "number"
+    }
+   },
+   "type": "object"
+  },
   "providers": {
    "type": "object"
   },
