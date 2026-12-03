@@ -106,3 +106,39 @@ def test_turning_a_power_off_by_voice_is_made_at_once_and_kept_for_undo(monkeypa
 
 
 # The Undo route (a press for a power turned back on) is tests/api/test_setting_undo_press.py.
+
+
+# -- Dispatch 19:55 ruling: switch_model is a preference; research retention is a power ----------------------------
+# Retention is how long finished research is kept. Keeping more (a longer period, or keeping everything) takes the
+# owner's press. Keeping less (a shorter period, or a number of days in place of keeping everything) may be asked
+# by voice; because it removes research that cannot be brought back, it still waits for the owner's Yes, which may
+# be spoken.
+
+def test_the_dispatch_ruling_on_the_two_rows():
+    assert sp.CLASS_OF["switch_model"] == "preference"
+    assert sp.CLASS_OF["research_retention"] == "power"
+
+
+@pytest.fixture
+def retention(monkeypatch, raised):
+    from agent_friday.services.research import objects as ro
+    box = {"days": 30}
+    monkeypatch.setattr(ro, "retention_days", lambda: box["days"])
+    monkeypatch.setattr(ro, "due_for_removal", lambda days: [])
+    return box
+
+
+@pytest.mark.parametrize("now,value", [(30, "90"), (30, "keep")])
+def test_keeping_research_longer_is_a_press_only_card(retention, raised, now, value):
+    retention["days"] = now
+    said = sp.tool({"path": sp.RESEARCH_RETENTION_PATH, "value": value})
+    assert said.startswith("SETTING_NEEDS_PRESS"), said
+    assert raised[-1]["detail"].get("power_on") is True
+
+
+@pytest.mark.parametrize("now,value", [(90, "30"), (0, "30")])
+def test_keeping_research_for_less_may_be_asked_by_voice_and_waits_for_a_yes(retention, raised, now, value):
+    retention["days"] = now
+    said = sp.tool({"path": sp.RESEARCH_RETENTION_PATH, "value": value})
+    assert said.startswith("SETTING_NEEDS_YES"), said
+    assert "power_on" not in raised[-1]["detail"]
