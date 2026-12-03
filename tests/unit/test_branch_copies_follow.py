@@ -5,8 +5,6 @@ meta.copied_from {cid, mid} of the original, kept through a branch of a branch).
 transcript now deletes those copies too, wherever they are, and says how many. Forgetting a whole conversation keeps
 a branch the owner made, but its receipt now names each branch that still holds copied lines and how to remove them.
 """
-import importlib
-
 import pytest
 
 
@@ -20,18 +18,25 @@ def leaves_no_work_running():
     before = {t.ident for t in threading.enumerate()}
     yield
     time.sleep(0.3)
-    lingering = sorted(t.name for t in threading.enumerate() if t.ident not in before and t.is_alive())
+    lingering = sorted(t.name for t in threading.enumerate()
+                       if t.ident not in before and t.is_alive() and t.name not in PROCESS_WIDE)
     assert lingering == [], "still running after the test: %s" % lingering
 
 
+#: Started once per process and meant to live as long as it (the local model's liveness probe, started by the first
+#: conversation write in the run); it imports nothing of Laya's.
+PROCESS_WIDE = frozenset({"ollama-liveness"})
+
+
+# The forget tests' home: every store under the test's own folder, a fake conversation memory (no encoder, no model),
+# no background index build. No module is reloaded.
+from tests.unit.test_forget_kinds import home  # noqa: E402,F401
+
+
 @pytest.fixture
-def store(tmp_path, monkeypatch):
-    import agent_friday.core as core
-    monkeypatch.setattr(core, "FRIDAY_DIR", tmp_path, raising=False)
-    mod = importlib.import_module("agent_friday.services.conversations")
-    importlib.reload(mod)
-    monkeypatch.setattr(mod, "FRIDAY_DIR", tmp_path, raising=False)
-    return mod
+def store(home):
+    from agent_friday.services import conversations as cv
+    return cv
 
 
 def _thread(store, texts=("one", "two", "three", "four")):
