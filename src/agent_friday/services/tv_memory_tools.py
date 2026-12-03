@@ -38,7 +38,7 @@ def handle_tv_memory(inp: dict) -> str:
             from agent_friday.services import setting_proposals as _sp
             _sp.record_change("tv_memory", label=_sp.LABELS.get("tv_memory", "what the TV may remember"),
                               old=tma.LABELS[cur], new=tma.LABELS[mode], snapshot={tma.KEY: cur},
-                              by="Friday, on your words (narrowing needs no card)")
+                              by="Friday, on your words (narrowing needs no card)", power_off=True)
         except Exception as e:
             # The narrowing still goes ahead (it only keeps more on this PC); the owner is told its Undo row
             # is missing (test_a_narrowing_whose_undo_row_fails_says_so).

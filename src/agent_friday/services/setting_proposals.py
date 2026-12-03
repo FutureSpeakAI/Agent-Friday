@@ -93,6 +93,30 @@ KEYS_OF = {
 NO_SETTINGS_UNDO = {"laya_check": "Turning a check back on needs your press on its own card: ask for it to be turned on.",
                     "research_retention": "Research already removed cannot be brought back: ask for the period "
                                           "you want from now on, and it waits for your Yes."}
+#: Each row's class (NS-44.2-2; Stephen's PF-28: "off by voice, on only by your tap"):
+#:   preference  how something looks or runs; a change by voice or chat waits for the owner's Yes, as before.
+#:   power       something Friday may do on her own, or how far her reach goes. Turning it on, or up, is a card
+#:               only the owner's press of Approve on this PC's own screen approves (approvals: power_on); turning
+#:               it off, or down, by voice is made at once and kept for Undo, and that Undo is a press too.
+#:   check       a factuality check: its own rule, a press to turn it on (services/head_switch).
+#: Every tool in TOOL_OF and SETTINGS_TOOLS has one (tests/unit/test_setting_classes.py).
+CLASS_OF = {
+    "switch_model": "preference", "set_workspace_layout": "preference", "show_my_day": "preference",
+    "big_mode": "preference", "hologram_window": "preference", "call_mode": "preference",
+    "podcast_format": "preference", "podcast_length": "preference", "dock_visibility": "preference",
+    "live_laya": "power", "tv_memory": "power",
+    # Dispatch 2026-12-02 19:55: how much finished research Friday keeps is a power. Keeping more (a longer period,
+    # or keeping everything) takes the press; keeping less may be asked by voice, and because it removes research
+    # that cannot be brought back it still waits for the owner's Yes (_research_retention).
+    "research_retention": "power",
+    "laya_check": "check",
+}
+
+
+def is_power(tool: str) -> bool:
+    return CLASS_OF.get(tool) == "power"
+
+
 LABELS = {
     "switch_model": "the chat model",
     "set_workspace_layout": "a workspace's layout",
@@ -154,10 +178,15 @@ def _snapshot(keys) -> dict:
     return {k: cur.get(k) for k in keys}
 
 
-def record_change(tool: str, *, label: str, old: str, new: str, snapshot: dict, by: str, card_id: str = "") -> dict:
+def record_change(tool: str, *, label: str, old: str, new: str, snapshot: dict, by: str, card_id: str = "",
+                  power_off: bool = False) -> dict:
+    """`power_off`: this change turned a power off or down, so its Undo would turn it back on and needs the
+    owner's press (routes/core_routes.api_setting_change_undo)."""
     row = {"id": "chg_%d_%s" % (int(time.time() * 1000), len(_read())), "tool": tool, "path": _path_of(tool),
            "label": label, "old": str(old)[:200], "new": str(new)[:200], "snapshot": snapshot,
            "by": by, "card_id": card_id, "at": time.time(), "undone": False}
+    if power_off:
+        row["power_off"] = True
     with _LOCK:
         rows = _read()
         rows.append(row)
@@ -189,6 +218,11 @@ def changes(path: str = "", limit: int = 20) -> list:
         if len(out) >= limit:
             break
     return out
+
+
+def undo_needs_press(change_id: str) -> bool:
+    """True when undoing this change would turn a power back on (it was recorded power_off)."""
+    return any(r.get("id") == change_id and r.get("power_off") for r in _read())
 
 
 def last_change(path: str) -> dict | None:
@@ -229,7 +263,7 @@ def undo(change_id: str = "", path: str = "") -> dict:
 # ── The hold ────────────────────────────────────────────────────────────────
 
 def hold(tool: str, inp: dict, *, old: str, new: str, consequence: str = "", label: str = "",
-         run_as: str = "") -> str | None:
+         run_as: str = "", power_on: bool | None = None) -> str | None:
     """Ask before a tool writes a setting. None means go ahead and write; a string is what to say instead.
 
     `old` and `new` are the words the owner will read ("Gemma 4 12B", "off"). The card lists exactly that
@@ -248,12 +282,20 @@ def hold(tool: str, inp: dict, *, old: str, new: str, consequence: str = "", lab
     detail = {"handler": HANDLER, "tool": run_as or tool, "input": dict(inp or {}), "path": _path_of(tool), "label": label,
               "old": str(old)[:200], "new": str(new)[:200],
               "conversation_id": _ag._CURRENT_CONVERSATION.get() or ""}
+    # A power's caller holds only a widening (a narrowing is made at once), unless it says which this is
+    # (research retention holds both ways: power_on=False for keeping less).
+    power_on = is_power(tool) if power_on is None else bool(power_on)
+    if power_on:
+        # the callers hold only a widening of a power (a narrowing is made at once): the card is press-only
+        detail["power_on"] = True
     said = "%s: %s → %s." % (label[:1].upper() + label[1:], old, new)
+    _press = (" Only your press of Approve on this PC's screen turns it on; a spoken or typed yes does not."
+              if power_on else "")
     v = action_gate.authorize_external(
         "change setting: " + detail["path"], detail, requested_by="friday",
         title=("Friday wants to change %s" % label)[:200],
-        description=("Nothing changes until you approve. %s %s You can undo it for %d days.\n"
-                     % (said, consequence, UNDO_DAYS)).strip()[:1800],
+        description=("Nothing changes until you approve. %s %s%s You can undo it for %d days.\n"
+                     % (said, consequence, _press, UNDO_DAYS)).strip()[:1800],
         action_description=("change the setting %s from %s to %s" % (label, old, new))[:1000])
     if v.action == "deny":
         return "SETTING_FAIL: Friday's governance check held this: %s" % v.reason
@@ -300,6 +342,10 @@ def hold(tool: str, inp: dict, *, old: str, new: str, consequence: str = "", lab
             raise
         action_gate.close_external(ref, ok, detail="setting_changed" if ok else "setting_not_changed")
         return text or ("Done. %s" % said)
+    if power_on:
+        return ("SETTING_NEEDS_PRESS: %s %s Nothing has changed. This turns on something Friday may do on her own, "
+                "so only the owner's press of Approve on the card on this PC's screen turns it on; a spoken or typed "
+                "yes does not count. Turning it off can be asked for by voice." % (said, consequence)).strip()
     return ("SETTING_NEEDS_YES: %s %s Nothing has changed. The card is waiting for the owner's own yes; "
             "a conditional yes does not count." % (said, consequence)).strip()
 
@@ -612,12 +658,14 @@ def _research_retention(inp: dict, value: str) -> str:
                     % ro.RETENTION_MAX_DAYS)
         want = int(num)
     removed = len(ro.due_for_removal(want))
+    # keeping more (0 is keep everything) is a power turned up: the press; keeping less waits for a Yes
+    keeps_more = (want == 0 and now != 0) or (now != 0 and want > now)
     held = hold("research_retention", {"path": RESEARCH_RETENTION_PATH, "value": str(want) if want else "keep"},
                 old=_retention_words(now), new=_retention_words(want), run_as="set_setting",
                 consequence=("On the Yes, %d finished commission%s that ended more than %d days ago %s removed, and "
                              "the reports in your wiki stay." % (removed, "" if removed == 1 else "s", want,
                                                                   "is" if removed == 1 else "are"))
-                if want else "Nothing is removed from then on.")
+                if want else "Nothing is removed from then on.", power_on=keeps_more)
     if held:
         return held
     from agent_friday.core import _save_settings
