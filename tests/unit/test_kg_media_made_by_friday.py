@@ -145,3 +145,39 @@ def test_the_source_is_on_by_default_and_has_a_switch_in_both_ui_files():
     assert kg.KG_DEFAULT_SETTINGS["index_sources"]["media"] is True
     for f in ("ui_parts/app.html", "index.html"):
         assert "['media', 'What ' + fridayName() + ' made']" in (REPO / f).read_text(encoding="utf-8"), f
+
+
+# -- Dispatch 2026-12-02 21:55 (#1214 critic): a derived work takes the most private tier of what it was made from ----
+# Only a piece made from words alone (its prompt) whose words are not sensitive is TIER_1. Anything made from other
+# material (a seed image, another file, a day's activity, a pipeline's inputs) or with no record of its sources is
+# local-only (TIER_2), whatever the classifier says about its own text.
+
+def _one(media, card):
+    media[:] = [card]
+    return [c for c in indexer.gather_chunks() if c["id"].startswith("media:")]
+
+
+@pytest.mark.parametrize("card", [
+    {"id": "daily-1", "kind": "doc", "title": "Your day", "maker": "Friday · this PC", "source_kind": "daily_file",
+     "path": "C:/fake/day.md", "sources": []},
+    {"id": "step-1", "kind": "doc", "title": "Brief · Harbour", "maker": "Production pipeline · this PC",
+     "source_kind": "pipeline_step", "path": "C:/fake/run.json", "sources": ["Research → Brief → Draft → Review"]},
+    {"id": "img-2", "kind": "image", "title": "From your photo", "maker": "local-sdxl · this PC",
+     "source_kind": "creation", "path": "C:/fake/b.png", "sources": ["prompt: make it brighter", "own-photo.jpg"]},
+    {"id": "img-3", "kind": "image", "title": "No record", "maker": "local-sdxl · this PC", "source_kind": "creation",
+     "path": "C:/fake/c.png", "sources": []},
+])
+def test_a_derived_work_or_one_with_unknown_sources_is_local_only(media, card):
+    chunks = _one(media, card)
+    assert chunks and all(c["sensitivity"] == 2 for c in chunks), card["id"]
+    assert all(c["provenance"]["sensitivity"] == 2 for c in chunks)
+
+
+def test_a_piece_made_from_its_prompt_alone_may_be_tier_1(media):
+    chunks = _one(media, dict(FRIDAY_IMAGE))
+    assert [c["sensitivity"] for c in chunks] == [1]
+
+
+def test_a_sensitive_prompt_makes_it_local_only(media, monkeypatch):
+    monkeypatch.setattr(indexer, "_classify_made", lambda text: 2)
+    assert [c["sensitivity"] for c in _one(media, dict(FRIDAY_IMAGE))] == [2]
