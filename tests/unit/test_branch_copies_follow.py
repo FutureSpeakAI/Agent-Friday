@@ -81,3 +81,19 @@ def test_a_conversation_with_no_branch_says_nothing_of_branches(store):
     out = forget_kinds.forget_conversation(cid)
     assert not [r for r in out["stores"] if r["store"] == "branch_copies"]
     assert "branch" not in out["note"].lower()
+
+
+def test_these_tests_leave_no_work_running(store):
+    """b165 bounced #1219: work these tests started (the vector memory, an encoder) was still running when the next
+    test file imported services.laya, which then read as partially initialized. Nothing they start may outlive them."""
+    import threading
+    import time
+    from agent_friday.services import conversation_fts, forget_kinds
+    before = {t.ident for t in threading.enumerate()}
+    cid, ids = _thread(store)
+    store.branch(cid, ids[3])
+    conversation_fts.delete_message(cid, ids[1])
+    forget_kinds.forget_conversation(cid)
+    time.sleep(0.3)
+    lingering = sorted(t.name for t in threading.enumerate() if t.ident not in before and t.is_alive())
+    assert lingering == [], "still running after the test: %s" % lingering
