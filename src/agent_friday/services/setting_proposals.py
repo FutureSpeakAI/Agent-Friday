@@ -104,8 +104,11 @@ CLASS_OF = {
     "switch_model": "preference", "set_workspace_layout": "preference", "show_my_day": "preference",
     "big_mode": "preference", "hologram_window": "preference", "call_mode": "preference",
     "podcast_format": "preference", "podcast_length": "preference", "dock_visibility": "preference",
-    "research_retention": "preference",
     "live_laya": "power", "tv_memory": "power",
+    # Dispatch 2026-12-02 19:55: how much finished research Friday keeps is a power. Keeping more (a longer period,
+    # or keeping everything) takes the press; keeping less may be asked by voice, and because it removes research
+    # that cannot be brought back it still waits for the owner's Yes (_research_retention).
+    "research_retention": "power",
     "laya_check": "check",
 }
 
@@ -260,7 +263,7 @@ def undo(change_id: str = "", path: str = "") -> dict:
 # ── The hold ────────────────────────────────────────────────────────────────
 
 def hold(tool: str, inp: dict, *, old: str, new: str, consequence: str = "", label: str = "",
-         run_as: str = "") -> str | None:
+         run_as: str = "", power_on: bool | None = None) -> str | None:
     """Ask before a tool writes a setting. None means go ahead and write; a string is what to say instead.
 
     `old` and `new` are the words the owner will read ("Gemma 4 12B", "off"). The card lists exactly that
@@ -279,7 +282,9 @@ def hold(tool: str, inp: dict, *, old: str, new: str, consequence: str = "", lab
     detail = {"handler": HANDLER, "tool": run_as or tool, "input": dict(inp or {}), "path": _path_of(tool), "label": label,
               "old": str(old)[:200], "new": str(new)[:200],
               "conversation_id": _ag._CURRENT_CONVERSATION.get() or ""}
-    power_on = is_power(tool)
+    # A power's caller holds only a widening (a narrowing is made at once), unless it says which this is
+    # (research retention holds both ways: power_on=False for keeping less).
+    power_on = is_power(tool) if power_on is None else bool(power_on)
     if power_on:
         # the callers hold only a widening of a power (a narrowing is made at once): the card is press-only
         detail["power_on"] = True
@@ -653,12 +658,14 @@ def _research_retention(inp: dict, value: str) -> str:
                     % ro.RETENTION_MAX_DAYS)
         want = int(num)
     removed = len(ro.due_for_removal(want))
+    # keeping more (0 is keep everything) is a power turned up: the press; keeping less waits for a Yes
+    keeps_more = (want == 0 and now != 0) or (now != 0 and want > now)
     held = hold("research_retention", {"path": RESEARCH_RETENTION_PATH, "value": str(want) if want else "keep"},
                 old=_retention_words(now), new=_retention_words(want), run_as="set_setting",
                 consequence=("On the Yes, %d finished commission%s that ended more than %d days ago %s removed, and "
                              "the reports in your wiki stay." % (removed, "" if removed == 1 else "s", want,
                                                                   "is" if removed == 1 else "are"))
-                if want else "Nothing is removed from then on.")
+                if want else "Nothing is removed from then on.", power_on=keeps_more)
     if held:
         return held
     from agent_friday.core import _save_settings
