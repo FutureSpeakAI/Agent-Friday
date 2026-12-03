@@ -82,6 +82,19 @@ def test_add_registers_base_and_adapter_with_the_measured_seat_flags(home):
     assert again["ok"] is True and again.get("already") is True
 
 
+def test_a_base_of_the_right_size_but_other_bytes_is_offered_yet_never_registered(home):
+    """The Models screen matches the base by size alone (cheap); Add must hash it in full and refuse."""
+    base = home["root"] / "runtime" / "models" / "gguf" / "base-test.gguf"
+    good = base.read_bytes()
+    base.write_bytes(b"X" * len(good))                    # same size, different content
+    home["spec"][0]["base"]["bytes"] = len(good)          # the size check passes on purpose
+    la.reset_hash_cache()
+    assert [f["id"] for f in la.found()] == ["gemma4:e2b-fridayweaver-2.0"]   # offered by size
+    out = la.add("gemma4:e2b-fridayweaver-2.0")
+    assert out["ok"] is False and "sha256" in out["error"]
+    assert home["registered"] == {}                        # nothing was written to the store
+
+
 def test_add_refuses_what_is_not_found(home):
     assert la.add("no-such-model")["ok"] is False
 
