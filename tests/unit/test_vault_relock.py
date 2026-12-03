@@ -233,7 +233,7 @@ def test_every_vault_key_caller_is_gated_or_named_infrastructure(vl):
     root = Path(__file__).resolve().parents[2] / "src" / "agent_friday"
     found = set()
     for p in root.rglob("*.py"):
-        tree = ast.parse(p.read_text(encoding="utf-8"))
+        tree = ast.parse(p.read_text(encoding="utf-8-sig"))
         for fn in ast.walk(tree):
             if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for node in ast.walk(fn):

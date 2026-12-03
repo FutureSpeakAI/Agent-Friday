@@ -121,13 +121,15 @@ def _vault_key(*, derive: bool = True) -> Optional[bytes]:
     which can write the vault config: it reads what start-up already set."""
     try:
         import sys
+        from agent_friday.services import vault_lock
+        if vault_lock.is_locked():
+            return None                     # the vault is locked (NS-26.6-3): sealed sent text is not read
         if not derive:
             agent = sys.modules.get("agent_friday.services.agent")
             if agent is None or not getattr(agent, "_VAULT_KEY_READY", False):
                 return None
             return getattr(agent, "_VAULT_KEY", None)
-        from agent_friday.services import agent as _agent
-        return _agent._get_vault_key()
+        return vault_lock.key_if_open("sent text")
     except Exception:
         return None
 

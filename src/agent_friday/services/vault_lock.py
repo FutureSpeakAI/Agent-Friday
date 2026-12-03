@@ -22,6 +22,7 @@ Tests: tests/unit/test_vault_relock.py.
 """
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from typing import Any, Dict, Optional
@@ -36,6 +37,26 @@ SETTING = "vault_relock_minutes"
 
 _LOCK = threading.Lock()
 _STATE: Dict[str, Any] = {}
+_log = logging.getLogger(__name__)
+
+#: Every function that calls agent._get_vault_key is one of these (tests/unit/test_vault_relock.py walks them all).
+#: Gated: the lock holds there (check_open before the read, key_if_open, or the Library shelf's unseal).
+GATED_KEY_READERS = (
+    "services/vault_lock.py:key_if_open",
+    "services/agent.py:_vault_read_text",
+    "services/wiki_engine.py:wiki_read_text",
+    "services/library/shelf.py:_vault_key",        # its unseal checks the lock on every read (shelf.make_sealer)
+    "services/knowledge_graph/wiki_graph.py:_vault_state",   # is_locked() first; a cache digest, never a use
+)
+#: Infrastructure: not the owner reading the vault, each with why.
+INFRASTRUCTURE_KEY_USERS = {
+    "routes/insights.py:get_vault_status": "asks only whether a key exists, for the vault's status card",
+    "services/agent.py:_migrate_vault_plaintext": "start-up encryption of plain files: it writes, it reveals nothing",
+    "services/agent.py:_vault_write_text": "seals a write; a write never reveals what the vault holds",
+    "services/wiki_engine.py:wiki_write_text": "seals a wiki page as it is written",
+    "services/knowledge_graph/store.py:_vault_key": "the knowledge graph's own encrypted store (named out of scope)",
+    "services/vault_passphrase.py:_scan_sealed": "the start-up health scan of sealed files; it shows no content",
+}
 
 
 class VaultLocked(UserFacingError, RuntimeError):
@@ -95,8 +116,8 @@ def _say(title: str, body: str) -> None:
         import agent_friday.notifications_engine as ne
         ne.push(title=title, body=body, priority="medium", kind="warning", source="vault", emitter="VL1",
                 dedupe_key="vault-relocked", target={"workspace": "settings", "tab": "privacy"})
-    except Exception:
-        pass
+    except Exception as e:
+        _log.warning("vault re-locked: the notice could not be shown (%s)", type(e).__name__)
 
 
 def _raise_card() -> None:
@@ -114,36 +135,51 @@ def _raise_card() -> None:
                          "unlock to open it. A press on the PC, a spoken yes or a fingerprint-only key does not open it."
                          % _plain(minutes())),
             force_gate=True, requested_by="vault_lock", payload={"vault_unlock": True})
-    except Exception:
-        pass
+    except Exception as e:
+        _log.warning("vault re-locked: the Open the vault card could not be raised (%s)", type(e).__name__)
 
 
 def _locked_now(st: Dict[str, Any]) -> bool:
+    """Whether the vault is locked now. The minutes decide only when it locks next: a locked vault stays locked until
+    its card is approved with a device unlock (or Friday restarts), whatever the setting is changed to."""
     m = minutes()
     if m == 0:
-        st["locked"] = False
-        return False
+        return bool(st["locked"])
     if not st["locked"] and _now() - float(st["last_used"]) > m * 60:
         st["locked"] = True
         st["said"] = False
     return bool(st["locked"])
 
 
-def check_open(what: str = "") -> None:
-    """Before a privileged vault read: refuse while locked (saying so once, with one card); otherwise count as use."""
+def _refused() -> bool:
+    """True while locked (saying so once, with one card); otherwise the read counts as use."""
     first = False
     with _LOCK:
         st = _state()
-        if _locked_now(st):
-            first = not st["said"]
-            st["said"] = True
-        else:
+        if not _locked_now(st):
             st["last_used"] = _now()
-            return
+            return False
+        first = not st["said"]
+        st["said"] = True
     if first:
         _say("The vault locked itself", say_locked())
         _raise_card()
-    raise VaultLocked(say_locked())
+    return True
+
+
+def check_open(what: str = "") -> None:
+    """Before a privileged vault read: refuse while locked (saying so once, with one card); otherwise count as use."""
+    if _refused():
+        raise VaultLocked(say_locked())
+
+
+def key_if_open(what: str = "") -> Optional[bytes]:
+    """The vault key for a reader of the owner's data, or None while the vault is locked (each such reader already
+    treats None as "the vault is unavailable"). Counts as use when open."""
+    if _refused():
+        return None
+    from agent_friday.services import agent
+    return agent._get_vault_key()
 
 
 def is_locked() -> bool:
