@@ -31,7 +31,9 @@ def vl(monkeypatch):
     monkeypatch.setattr(vault_lock, "_settings", lambda: dict(settings))
     vault_lock._reset_for_tests()
     vault_lock.clock, vault_lock.said, vault_lock.settings_box = clock, said, settings
-    return vault_lock
+    yield vault_lock
+    # The vault's state is process-wide: a lock made here must not reach the tests after this one (#1227 CI).
+    vault_lock._reset_for_tests()
 
 
 def _later(vl, minutes):
