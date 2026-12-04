@@ -104,6 +104,52 @@ def decide(message: str, data: Optional[dict], *, settings: Optional[dict],
         return None
 
 
+#: Laya's own top-k, given to the backup when she is not sure (MODEL_TIERS §5a: recall@12 96.2%;
+#: smaller lists lost the right tool far more often than they helped).
+LAYA_SHORTLIST_K = 12
+
+
+def _routing_mode(mode: Optional[str]) -> str:
+    """The owner's routing mode, normalised by cloud_intent's own lists (an old 'smart' reads as
+    local_preferred; anything unknown reads as the factory default)."""
+    from agent_friday.services import cloud_intent as ci
+    m = str(mode or "").strip().lower()
+    m = ci.MODE_ALIASES.get(m, m)
+    return m if m in ci.MODES else ci.DEFAULT_MODE
+
+
+def laya_tool_plan(message: str, tools: Sequence[dict], *, mode: Optional[str]) -> Optional[dict]:
+    """What Laya's ranking (services/laya_tool_ranker, S4) does to this turn's tools, by routing mode.
+
+    {"kind", "tools" (names), "where" ("local"|"cloud"), "cloud_intent", "margin"}, or None when she has
+    no ranking (today's path, untouched):
+      pick       sure (margin >= SURE) in a local mode: only her pick, on this computer
+      escalate   not sure, local_preferred: her top 12 to the cloud, intent "laya_escalation"
+      shortlist  not sure, local_only: her top 12 to the local model; never the cloud
+      order      cloud_only: every tool, in her order
+    Names and numbers only: the owner's words never enter the plan.
+    """
+    try:
+        from agent_friday.services import laya_tool_ranker as _ltr
+        r = _ltr.rank(list(tools or []), message)
+    except Exception as e:  # noqa: BLE001
+        _log.debug("laya tool plan unavailable: %s", e)
+        return None
+    if r is None or not r.order:
+        return None
+    m = _routing_mode(mode)
+    sure = r.margin >= _ltr.SURE
+    if m == "cloud_only" or m == "cloud_preferred":
+        return {"kind": "order", "tools": list(r.order), "where": "cloud", "cloud_intent": None, "margin": r.margin}
+    if sure:
+        return {"kind": "pick", "tools": [r.order[0]], "where": "local", "cloud_intent": None, "margin": r.margin}
+    short = list(r.order[:LAYA_SHORTLIST_K])
+    if m == "local_preferred":
+        return {"kind": "escalate", "tools": short, "where": "cloud", "cloud_intent": "laya_escalation",
+                "margin": r.margin}
+    return {"kind": "shortlist", "tools": short, "where": "local", "cloud_intent": None, "margin": r.margin}
+
+
 def ask_result(tr: TurnRoute) -> dict:
     """The router's one question as an instant reply: a template line (a rule
     asked, never a model) with its Laya receipt."""
