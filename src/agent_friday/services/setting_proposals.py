@@ -681,6 +681,28 @@ def _research_retention(inp: dict, value: str) -> str:
         _retention_words(want), len(gone), "" if len(gone) == 1 else "s")
 
 
+VAULT_PATH = "settings.privacy.vault"
+
+
+def _vault(value: str) -> str:
+    """settings.privacy.vault by voice (NS-26.6-1, PF-28): "lock" locks it at once (a power turned off needs no card);
+    opening it is the device-unlock card on the owner's phone or tablet, never a word here; no value says how it is."""
+    from agent_friday.services import vault_lock
+    v = value.lower()
+    if not v:
+        st = vault_lock.status()
+        return "VAULT: " + (st["say"] if st["locked"] else "the vault is open; it locks itself after %s without use"
+                            % ("never" if not st["minutes"] else "%d minutes" % st["minutes"]))
+    if v in ("lock", "locked", "close", "closed"):
+        vault_lock.lock_now("owner:words")
+        _tell_pages(VAULT_PATH)
+        return "VAULT_LOCKED: " + vault_lock.say_locked(why="owner")
+    if v in ("open", "unlock", "unlocked"):
+        return ("SETTING_FAIL: the vault opens only with your phone's or tablet's own unlock: approve the "
+                "\"Open the vault\" card there.")
+    return "SETTING_FAIL: the vault can be locked by voice, or asked about; say lock."
+
+
 PRIORITIES_PATH = "settings.home.priorities"
 _RESET_WORDS = {"recommended", "reset", "default", "defaults", "back"}
 
@@ -731,6 +753,8 @@ def tool(inp) -> str:
     _p = str(inp.get("path") or "").strip().lower().replace(" ", "_")
     if (_p == DOCK_PATH or _p.startswith(DOCK_PATH + ".")) and str(inp.get("op") or "").strip().lower() != "undo":
         return _dock(inp, _p, str(inp.get("value") if inp.get("value") is not None else "").strip())
+    if _p == VAULT_PATH and str(inp.get("op") or "").strip().lower() != "undo":
+        return _vault(str(inp.get("value") if inp.get("value") is not None else "").strip())
     if _p == PRIORITIES_PATH and str(inp.get("op") or "").strip().lower() != "undo":
         return _priorities(inp, str(inp.get("value") if inp.get("value") is not None else "").strip())
     if _p == RESEARCH_RETENTION_PATH and str(inp.get("op") or "").strip().lower() != "undo":
