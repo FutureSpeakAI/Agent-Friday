@@ -19,7 +19,6 @@ path. Synthetic data only.
 """
 import base64
 import io
-import uuid
 import json
 import time
 
@@ -296,6 +295,16 @@ def test_a_grant_ends_when_the_key_stops_being_the_devices_own_unlock(client, ke
     dev.enrol(key)
     r = raw(dev, h, grant)
     assert r.status_code == 403 and r.get_json()["code"] == "needs_unlock"
+
+
+def test_a_fingerprint_key_is_refused_even_if_it_names_the_device_unlock(client, monkeypatch):
+    """The vault's rule exactly: biometric (fingerprint-only) refuses whatever unlock the record names."""
+    dev = Owner(client)
+    real = device_pairing.approval_key(device_pairing.get_device(dev.id))
+    monkeypatch.setattr(device_pairing, "approval_key", lambda d: device_pairing.ApprovalKey(
+        real.spki, True, False, device_pairing.DEVICE_UNLOCK) if d else None)
+    r = dev.post("/tv/v1/files/unlock/challenge", {"root": dev.roots()["Documents"]})
+    assert r.status_code == 403 and r.get_json()["code"] == "needs_device_unlock_key"
 
 
 def test_a_device_unlock_key_on_a_tablet_opens_too(client):
