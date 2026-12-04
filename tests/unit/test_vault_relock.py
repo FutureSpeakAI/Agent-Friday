@@ -292,3 +292,51 @@ def test_the_server_checks_the_test_flag_before_anything_else():
     main = src[src.index("if __name__ == '__main__':\n    # Make stdout/stderr encoding-safe"):]
     assert "testing_flag_refusal(" in main
     assert main.index("testing_flag_refusal(") < main.index("_acquire_single_instance_lock()")
+
+
+# -- NS-26.6-1: the owner locks the vault now (opening stays the device-unlock card) -------------------------------
+
+def test_the_owner_can_lock_it_now(vl):
+    vl.check_open("x")
+    vl.lock_now("owner:page")
+    assert vl.status()["locked"] is True
+    with pytest.raises(vl.VaultLocked) as e:
+        vl.check_open("x")
+    assert "You locked the vault" in str(e.value) and "phone" in str(e.value)
+    assert "You locked the vault" in vl.status()["say"]
+
+
+def test_a_lock_the_owner_made_is_not_announced_but_its_card_comes_up(vl, phone_home):  # noqa: F811
+    vl.lock_now("owner:page")
+    with pytest.raises(vl.VaultLocked):
+        vl.check_open("x")
+    assert vl.said == [], "the owner knows they locked it"
+    assert [c for c in approvals.list_approvals(kind=vl.KIND) if c.get("status") == "pending"]
+
+
+def test_only_the_device_unlock_opens_a_vault_the_owner_locked(vl, phone_home, monkeypatch):  # noqa: F811
+    vl.lock_now("owner:page")
+    vl.settings_box["vault_relock_minutes"] = 0
+    with pytest.raises(vl.VaultLocked):
+        vl.check_open("x")
+    card = [c for c in approvals.list_approvals(kind=vl.KIND) if c.get("status") == "pending"][0]
+    label = _device(monkeypatch, unlock="device", biometric=False)
+    approvals.decide_with_outcome(card["approval_id"], "approve", decided_by=label)
+    vl.check_open("x")
+
+
+def test_by_voice_lock_is_at_once_and_open_points_to_the_phone(vl, monkeypatch):
+    from agent_friday.services import setting_proposals as sp
+    said = sp.tool({"path": "settings.privacy.vault", "value": "lock"})
+    assert said.startswith("VAULT_LOCKED") and vl.status()["locked"] is True
+    said = sp.tool({"path": "settings.privacy.vault", "value": "open"})
+    assert said.startswith("SETTING_FAIL") and "phone" in said and vl.status()["locked"] is True
+    assert sp.tool({"path": "settings.privacy.vault"}).startswith("VAULT:")
+
+
+def test_the_settings_page_has_lock_now_in_both_ui_files():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    for f in ("ui_parts/app.html", "index.html"):
+        text = (root / f).read_text(encoding="utf-8")
+        assert "/api/vault/lock" in text and "Lock the vault now" in text, f
