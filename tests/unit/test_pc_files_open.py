@@ -19,15 +19,17 @@ path. Synthetic data only.
 """
 import base64
 import io
+import uuid
 import json
 import time
 
 import pytest
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from agent_friday.services import device_pairing, file_grants, studio_files
-from agent_friday.tv_gateway import pc_files, pc_files_open, pc_read
+from agent_friday.services import approvals as ap, device_pairing, file_grants, studio_files
+from agent_friday.tv_gateway import household, pairing, pc_files, pc_files_open, pc_read
+from tests.desk_press_support import pressed
 from tests.ledger_support import rows, text
 from tests.unit import test_pc_files as files_tests
 from tests.unit import test_tv_pc_approve_decide as approve_decide
@@ -53,13 +55,41 @@ def _open_state(monkeypatch, tree):
     pc_files_open.reset_for_tests()
 
 
-class Owner(approve_decide.Enrolled):
-    """An owner phone that may approve (an active approval key) and holds pc_files."""
+#: What a key asks for on every use: the device's own unlock (PIN, or a fingerprint or face), a fingerprint alone, or nothing.
+DEVICE, FINGERPRINT_ONLY, NO_AUTH = "device", "fingerprint_only", "no_auth"
+KEY_BODY = {DEVICE: {"biometric": False, "unlock": "device", "per_use": True},
+            FINGERPRINT_ONLY: {"biometric": True}, NO_AUTH: {"biometric": False}}
 
-    def __init__(self, client, files=True, **kw):
-        super().__init__(client, **kw)
+
+class Owner(approve_decide.Enrolled):
+    """An owner phone that may approve (an active approval key of the given kind) and holds pc_files."""
+
+    def __init__(self, client, files=True, key=DEVICE, kind="phone"):
+        self.client = client
+        self.token = None
+        self.tv = approve_decide.FakeTv()
+        device_pairing.add_device(self.tv.spki, name="Stephen's phone", kind=kind)
+        household.bind_device(self.tv.id, "stephen")
+        device_pairing.set_right(self.tv.id, "pc_read", True)
+        self.id = self.tv.id
+        self.key = ec.generate_private_key(ec.SECP256R1())
+        self.enrol(key)
         if files:
             device_pairing.set_right(self.id, "pc_files", True)
+
+    def enrol(self, key):
+        """A new approval key of this kind, made active by the owner's press at the PC."""
+        self.key = ec.generate_private_key(ec.SECP256R1())
+        spki = self.key.public_key().public_bytes(serialization.Encoding.DER,
+                                                  serialization.PublicFormat.SubjectPublicKeyInfo)
+        r = self.post("/tv/v1/approvals/key", {"spki": base64.b64encode(spki).decode(), **KEY_BODY[key]})
+        assert r.status_code in (200, 202), r.get_json()
+        [card] = [c for c in ap.list_approvals(status="pending") if c.get("kind") == pairing.RIGHT_KIND]
+        with pressed():
+            ap.decide_with_outcome(card["approval_id"], "approve", decided_by="owner:ui")
+        active = device_pairing.approval_key(device_pairing.get_device(self.id))
+        assert active is not None and active.biometric == (key == FINGERPRINT_ONLY)
+        assert active.unlock == ("device" if key == DEVICE else None)
 
     def get(self, path, grant=None):
         headers = dict(self.session())
@@ -230,6 +260,47 @@ def test_an_approving_device_without_the_files_right_gets_no_unlock(client):
     device_pairing.set_right(dev.id, "pc_files", False)
     r = dev.post("/tv/v1/files/unlock/challenge", {"root": root})
     assert r.status_code == 403 and "nonce" not in (r.get_json() or {})
+
+
+@pytest.mark.parametrize("key", [FINGERPRINT_ONLY, NO_AUTH])
+def test_a_key_that_is_not_the_devices_own_unlock_gets_no_challenge(client, key):
+    """MOBILE-PARITY 19:10: only a key the device's own unlock opens on every use (PIN, or a fingerprint or face)
+    may open these folders; a fingerprint-only key and a key that asks for nothing are refused, as for the vault."""
+    dev = Owner(client, key=key)
+    r = dev.post("/tv/v1/files/unlock/challenge", {"root": dev.roots()["Documents"]})
+    assert r.status_code == 403 and r.get_json()["code"] == "needs_device_unlock_key"
+    assert "nonce" not in r.get_json()
+
+
+@pytest.mark.parametrize("key", [FINGERPRINT_ONLY, NO_AUTH])
+def test_a_signature_from_a_key_that_is_not_the_devices_own_unlock_opens_nothing(client, monkeypatch, key):
+    """Even with a nonce in hand (minted while the key was a device-unlock key), the opening re-checks the key."""
+    dev = Owner(client, key=key)
+    root = dev.roots()["Documents"]
+    challenge = pc_files_open.av.mint(dev.id, pc_files_open.SIGN_PREFIX + "documents", pc_files_open.open_fp("documents"))
+    when = int(time.time())
+    message = pc_files_open.av.signing_message(pc_files_open.SIGN_PREFIX + "documents", pc_files_open.open_fp("documents"),
+                                               challenge.nonce, dev.id, when)
+    sig = base64.b64encode(dev.key.sign(message, ec.ECDSA(hashes.SHA256()))).decode()
+    r = dev.post("/tv/v1/files/unlock", {"root": root, "nonce": challenge.nonce, "time": when, "sig": sig})
+    assert r.status_code == 403 and "grant" not in (r.get_json() or {})
+    assert rows("files_unlocked") == []
+
+
+@pytest.mark.parametrize("key", [FINGERPRINT_ONLY, NO_AUTH])
+def test_a_grant_ends_when_the_key_stops_being_the_devices_own_unlock(client, key):
+    dev = Owner(client)
+    grant = dev.grant("Documents")
+    h = dev.handle("Documents", "Report.pdf")
+    assert raw(dev, h, grant).status_code == 200
+    dev.enrol(key)
+    r = raw(dev, h, grant)
+    assert r.status_code == 403 and r.get_json()["code"] == "needs_unlock"
+
+
+def test_a_device_unlock_key_on_a_tablet_opens_too(client):
+    dev = Owner(client, kind="tablet")
+    assert raw(dev, dev.handle("Documents", "Report.pdf"), dev.grant("Documents")).status_code == 200
 
 
 def test_only_an_unlock_root_has_an_unlock(client):
