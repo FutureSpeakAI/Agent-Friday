@@ -19,15 +19,47 @@ import hashlib
 import time
 
 import pytest
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from agent_friday.services import device_pairing
+from agent_friday.services import approvals as ap, device_pairing
 from agent_friday.tv_gateway import approval_verify as av
-from agent_friday.tv_gateway import ws_code, ws_content, ws_device, ws_private
+from agent_friday.tv_gateway import household, pairing, ws_code, ws_content, ws_device, ws_private
+from tests.desk_press_support import pressed
 from tests.unit import test_tv_pc_approve_decide as approve_decide
 
-Enrolled = approve_decide.Enrolled
+#: What a key asks for on every use: the device's own unlock (PIN, or a fingerprint or face), a fingerprint alone, or nothing.
+DEVICE, FINGERPRINT_ONLY, NO_AUTH = "device", "fingerprint_only", "no_auth"
+KEY_BODY = {DEVICE: {"biometric": False, "unlock": "device", "per_use": True},
+            FINGERPRINT_ONLY: {"biometric": True}, NO_AUTH: {"biometric": False}}
+
+
+class Enrolled(approve_decide.Enrolled):
+    """An owner phone that may approve, with an active approval key of the given kind (a device-unlock key unless
+    said; before 12-03 these tests inherited a fingerprint-only key, which hid the finding below)."""
+
+    def __init__(self, client, key=DEVICE, kind="phone"):
+        self.client = client
+        self.token = None
+        self.tv = approve_decide.FakeTv()
+        device_pairing.add_device(self.tv.spki, name="Stephen's phone", kind=kind)
+        household.bind_device(self.tv.id, "stephen")
+        device_pairing.set_right(self.tv.id, "pc_read", True)
+        self.id = self.tv.id
+        self.enrol(key)
+
+    def enrol(self, key):
+        self.key = ec.generate_private_key(ec.SECP256R1())
+        spki = self.key.public_key().public_bytes(serialization.Encoding.DER,
+                                                  serialization.PublicFormat.SubjectPublicKeyInfo)
+        r = self.post("/tv/v1/approvals/key", {"spki": base64.b64encode(spki).decode(), **KEY_BODY[key]})
+        assert r.status_code in (200, 202), r.get_json()
+        [card] = [c for c in ap.list_approvals(status="pending") if c.get("kind") == pairing.RIGHT_KIND]
+        with pressed():
+            ap.decide_with_outcome(card["approval_id"], "approve", decided_by="owner:ui")
+        active = device_pairing.approval_key(device_pairing.get_device(self.id))
+        assert active is not None and active.biometric == (key == FINGERPRINT_ONLY)
+        assert active.unlock == ("device" if key == DEVICE else None)
 # the shared fixtures, bound by name so pytest finds them in this module
 client = approve_decide.client
 _clean = approve_decide._clean
@@ -180,6 +212,46 @@ def test_a_device_that_may_not_approve_gets_no_challenge(client):
     device_pairing.set_right(dev.id, "pc_approve", False)
     r = dev.post("/tv/v1/workspaces/%s/unlock/challenge" % WS, {})
     assert r.status_code == 403
+
+
+@pytest.mark.parametrize("key", [FINGERPRINT_ONLY, NO_AUTH])
+def test_a_key_that_is_not_the_devices_own_unlock_gets_no_challenge(client, key):
+    """MOBILE-PARITY 12-03 19:10 (found on #1222, same class here): only a key the device's own unlock opens on every
+    use (PIN, or a fingerprint or face) opens a private workspace; never fingerprint-only, never one that asks nothing."""
+    dev = Enrolled(client, key=key)
+    r = dev.post("/tv/v1/workspaces/%s/unlock/challenge" % WS, {})
+    assert r.status_code == 403 and r.get_json()["code"] == "needs_device_unlock_key"
+    assert "nonce" not in r.get_json()
+
+
+@pytest.mark.parametrize("key", [FINGERPRINT_ONLY, NO_AUTH])
+def test_a_signature_from_a_key_that_is_not_the_devices_own_unlock_opens_nothing(client, private_code, key):
+    dev = Enrolled(client, key=key)
+    c = av.mint(dev.id, ws_private.SIGN_PREFIX + WS, fp(WS))
+    when = int(time.time())
+    message = av.signing_message(ws_private.SIGN_PREFIX + WS, fp(WS), c.nonce, dev.id, when)
+    sig = base64.b64encode(dev.key.sign(message, ec.ECDSA(hashes.SHA256()))).decode()
+    r = dev.post("/tv/v1/workspaces/%s/unlock" % WS, {"nonce": c.nonce, "time": when, "sig": sig})
+    assert r.status_code == 403 and "grant" not in (r.get_json() or {})
+
+
+@pytest.mark.parametrize("key", [FINGERPRINT_ONLY, NO_AUTH])
+def test_a_grant_ends_when_the_key_stops_being_the_devices_own_unlock(client, private_code, key):
+    dev = Enrolled(client)
+    r, _ = unlock(dev)
+    grant = r.get_json()["grant"]
+    assert read(dev, "view", grant).status_code == 200
+    dev.enrol(key)
+    assert read(dev, "view", grant).status_code == 404
+
+
+def test_a_fingerprint_key_is_refused_even_if_it_names_the_device_unlock(client, monkeypatch):
+    dev = Enrolled(client)
+    real = device_pairing.approval_key(device_pairing.get_device(dev.id))
+    monkeypatch.setattr(device_pairing, "approval_key", lambda d: device_pairing.ApprovalKey(
+        real.spki, True, False, device_pairing.DEVICE_UNLOCK) if d else None)
+    r = dev.post("/tv/v1/workspaces/%s/unlock/challenge" % WS, {})
+    assert r.status_code == 403 and r.get_json()["code"] == "needs_device_unlock_key"
 
 
 def test_a_workspace_that_is_not_private_has_no_unlock(client):
