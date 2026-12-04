@@ -418,6 +418,14 @@ def approval_key(dev: Optional[dict]) -> Optional[ApprovalKey]:
                        dev.get("approval_unlock"))
 
 
+def device_unlock_key(dev: Optional[dict]) -> bool:
+    """The device's active approval key asks for its own unlock on every use (a PIN, or a fingerprint or face): never
+    a fingerprint-only key, never a key that asks for nothing. The one copy of the rule for the vault
+    (vault_lock.unlock_refusal), a private workspace (ws_private) and PC folders (pc_files_open)."""
+    key = approval_key(dev)
+    return key is not None and not key.biometric and key.unlock == DEVICE_UNLOCK
+
+
 def _clear_approval_key(dev: dict) -> None:
     for field in APPROVAL_FIELDS + ("approval_pending",):
         dev.pop(field, None)
