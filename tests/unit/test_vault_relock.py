@@ -340,3 +340,10 @@ def test_the_settings_page_has_lock_now_in_both_ui_files():
     for f in ("ui_parts/app.html", "index.html"):
         text = (root / f).read_text(encoding="utf-8")
         assert "/api/vault/lock" in text and "Lock the vault now" in text, f
+
+
+def test_no_test_here_leaves_the_vault_locked_for_the_tests_after_it():
+    """CI on #1227: a lock made by the tests above outlived them (the vault module's state is process-wide), and later
+    files found the vault locked. Runs last in this file, without the fixture."""
+    from agent_friday.services import vault_lock
+    assert vault_lock.is_locked() is False
