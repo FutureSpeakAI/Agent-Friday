@@ -5151,6 +5151,46 @@ except Exception:
     pass
 
 
+def _switch_version(mid, label):
+    """The highest dotted version a catalogue id or label names ("FridayWeaver 2.0" -> (2, 0)), or ()."""
+    import re as _re
+    vs = [tuple(int(x) for x in v.split('.')) for v in _re.findall(r'\d+(?:\.\d+)+', '%s %s' % (mid, label))]
+    return max(vs) if vs else ()
+
+
+def _switch_pick(want, ids):
+    """The catalogue entry the owner named, as (id, label, provider), or None.
+
+    Exact id or label, then id/label containment, then all words present. First match in catalogue
+    order wins, local models ahead of cloud ones, first-party ids ahead of aggregator ones ("Sonnet 5"
+    finds claude-sonnet-5 on Anthropic, not anthropic/claude-sonnet-5 on an OpenRouter account the user
+    may have no key for). When the words name no version and several versions of one model contain them,
+    the newest wins: "switch to FridayWeaver" means FridayWeaver 2.0, "FridayWeaver 1" still finds 1.0.
+    """
+    def norm(x):
+        return ''.join(ch for ch in str(x).lower() if ch.isalnum())
+
+    nw = norm(want)
+    ranked = sorted(ids, key=lambda t: (not t[2], '/' in t[0], t[0]))
+    for mid, label, is_local, prov in ranked:
+        if norm(mid) == nw or norm(label) == nw:
+            return (mid, label, prov)
+    contains = [(mid, label, prov) for mid, label, is_local, prov in ranked
+                if nw and (nw in norm(mid) or nw in norm(label))]
+    if contains:
+        if len(contains) > 1 and not any(ch.isdigit() for ch in want):
+            best = max(_switch_version(m, l) for m, l, _ in contains)
+            if best:
+                return next(c for c in contains if _switch_version(c[0], c[1]) == best)
+        return contains[0]
+    toks = [t for t in ''.join(c if c.isalnum() else ' ' for c in want.lower()).split() if t]
+    for mid, label, is_local, prov in ranked:
+        blob = norm(mid) + ' ' + norm(label)
+        if toks and all(norm(t) in blob for t in toks):
+            return (mid, label, prov)
+    return None
+
+
 def _tool_switch_model(inp):
     """Change the chat model seat by name.
 
@@ -5187,34 +5227,8 @@ def _tool_switch_model(inp):
     except Exception as e:
         return f"SWITCH_FAIL: cannot read the catalogue ({e})."
 
-    def norm(x):
-        return ''.join(ch for ch in str(x).lower() if ch.isalnum())
-
-    nw = norm(want)
-    # Exact id, then id/label containment, then all-tokens-present. First match
-    # in catalogue order wins, and local models sort ahead of cloud ones.
-    # Local first, then first-party ids over aggregator ones: "Sonnet 5" should
-    # find claude-sonnet-5 on Anthropic, not anthropic/claude-sonnet-5 on an
-    # OpenRouter account the user may have no key for.
     ranked = sorted(ids, key=lambda t: (not t[2], '/' in t[0], t[0]))
-    hit = None
-    for mid, label, is_local, prov in ranked:
-        if norm(mid) == nw or norm(label) == nw:
-            hit = (mid, label, prov)
-            break
-    if hit is None:
-        for mid, label, is_local, prov in ranked:
-            if nw and (nw in norm(mid) or nw in norm(label)):
-                hit = (mid, label, prov)
-                break
-    if hit is None:
-        toks = [t for t in ''.join(
-            c if c.isalnum() else ' ' for c in want.lower()).split() if t]
-        for mid, label, is_local, prov in ranked:
-            blob = norm(mid) + ' ' + norm(label)
-            if toks and all(norm(t) in blob for t in toks):
-                hit = (mid, label, prov)
-                break
+    hit = _switch_pick(want, ids)
     if hit is None:
         locals_ = [m for m, l, loc, pr in ranked if loc][:8]
         return ("SWITCH_FAIL: nothing in the catalogue matches %r. "

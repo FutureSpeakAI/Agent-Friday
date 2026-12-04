@@ -57701,7 +57701,12 @@ function WhyPanel({ f }) {
       'Sized from the file’s real bytes and its attention layout, placed by the residency planner’s own budgets. Measured on this computer after install.'));
 }
 
-function CatalogFileRow({ m, f, onGet, onPick, why, setWhy }) {
+function CatalogFileRow({ m, f, onGet, onPick, why, setWhy, onChanged }) {
+  // Friday's own adapter found on this computer (FridayWeaver 2.0): Add registers it, nothing downloads.
+  const [addMsg, setAddMsg] = useState('');
+  const addLocal = () => apiFetch('/api/models/local-adapters/' + encodeURIComponent(m.id) + '/add', { method: 'POST' })
+    .then(r => r.json()).then(j => { setAddMsg(j.ok ? 'Added.' : (j.error || 'could not add')); if (j.ok && onChanged) onChanged(); })
+    .catch(e => setAddMsg(String(e)));
   const skin = _FIT_SKIN[f.verdict] || _FIT_SKIN.wont_fit;
   const key = m.id + '|' + f.file;
   return E('div', { key: key },
@@ -57714,8 +57719,12 @@ function CatalogFileRow({ m, f, onGet, onPick, why, setWhy }) {
       f.context && E('span', { style: { color: 'var(--st-dim)' } }, '· ' + _ctxWords(f.context)),
       E('button', { className: 'settings-btn', onClick: () => setWhy(why === key ? null : key),
         style: { fontSize: 10, padding: '1px 7px' } }, why === key ? 'Hide why' : 'Why?'),
-      !m.installed && f.verdict !== 'wont_fit' && E('button', { className: 'settings-btn', onClick: () => onGet(m, f),
+      !m.installed && !m.add_local && f.verdict !== 'wont_fit' && E('button', { className: 'settings-btn', onClick: () => onGet(m, f),
         style: { fontSize: 10, padding: '1px 9px', color: 'var(--st-accent)' } }, 'Get'),
+      m.add_local && E('button', { className: 'settings-btn', onClick: addLocal,
+        title: 'Its files are already on this computer; Add registers them. Nothing is downloaded.',
+        style: { fontSize: 10, padding: '1px 9px', color: 'var(--st-accent)' } }, 'Add'),
+      addMsg && E('span', { style: { fontSize: 10, color: 'var(--st-dim)' } }, addMsg),
       onPick && f.verdict !== 'wont_fit' && E('button', { className: 'settings-btn', onClick: () => onPick(m, f),
         title: 'Preview this file in your stack before downloading anything',
         style: { fontSize: 10, padding: '1px 9px' } }, 'Add to stack'),
@@ -57763,6 +57772,7 @@ function CatalogModelRow({ m, onGet, onPick, why, setWhy, onChanged }) {
         style: { fontSize: 9.5, color: 'var(--st-accent)', border: '1px solid var(--st-accent-soft)', borderRadius: 4, padding: '1px 6px' } },
         fridayName() + '’s standard'),
       m.installed && E('span', { style: { fontSize: 9.5, color: 'var(--st-ok)' } }, 'installed'),
+      m.add_local && E('span', { style: { fontSize: 9.5, color: 'var(--st-accent)' } }, 'found on this computer · nothing to download'),
       E('span', { style: { fontSize: 9.5, color: _LIC_SKIN[m.licence_class] || 'var(--st-dim)' },
         title: m.licence || 'licence not stated' }, (m.licence_class || 'unknown') + (m.licence ? ' · ' + m.licence : '')),
       E('span', { style: { fontSize: 9.5, color: m.telemetry === 'none' ? 'var(--st-ok)' : 'var(--st-danger)' } },
@@ -57770,7 +57780,7 @@ function CatalogModelRow({ m, onGet, onPick, why, setWhy, onChanged }) {
       m.gated && E('span', { style: { fontSize: 9.5, color: 'var(--st-warn)' } }, 'gated repository'),
       m.generation_note && E('span', { style: { fontSize: 9.5, color: 'var(--st-faint)' } }, m.generation_note)),
     m.kv_note && E('div', { style: { fontSize: 10, color: 'var(--st-warn)', marginTop: 2 } }, m.kv_note),
-    (m.files || []).map(f => E(CatalogFileRow, { key: f.file, m, f, onGet, onPick, why, setWhy })),
+    (m.files || []).map(f => E(CatalogFileRow, { key: f.file, m, f, onGet, onPick, why, setWhy, onChanged })),
     m.installed && E(InstalledModelActions, { m, onChanged }));
 }
 

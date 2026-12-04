@@ -350,6 +350,16 @@ def before_local_turn(model_id: str, *, vault: bool = False,
     }
 
 
+def _label(model_id) -> str:
+    """The installed model's own label, or its id."""
+    try:
+        from agent_friday.services import model_store
+        rec = model_store.all_models().get(str(model_id)) or {}
+        return rec.get("label") or str(model_id)
+    except Exception:
+        return str(model_id)
+
+
 def before_heavy_lease(*, vault: bool = False, cloud_ok: bool = True) -> dict:
     """The heavy seat takes the card. What goes quiet, and for how long."""
     resident, arb = _residency()
@@ -365,11 +375,12 @@ def before_heavy_lease(*, vault: bool = False, cloud_ok: bool = True) -> dict:
         if (arb and arb.plan) else {}
     goes = brain.get("model_id")
 
-    why = ("Running %s means giving it the graphics card. It takes %s to "
-           "start." % (model_id, _plural(seconds)))
+    # Named as the owner knows them ("Bonsai 2.5 27B", "FridayWeaver 2.0"), the id only when there is no label.
+    why = ("Warming up your deep-thinking model, %s: it takes %s to start, and "
+           "it needs the graphics card while it works." % (_label(model_id), _plural(seconds)))
     if goes:
         why += (" Your main model (%s) stands down while it works and has to "
-                "reload afterwards." % goes)
+                "reload afterwards." % _label(goes))
     if stays:
         why += (" Friday stays reachable on %s throughout, though answers "
                 "will be slower than usual." % ", ".join(stays))
