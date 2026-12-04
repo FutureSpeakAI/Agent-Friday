@@ -160,3 +160,92 @@ def test_v1_follows_the_same_sign_in_rules_as_api(client, store):
     v0 = client.get("/api/conversations", environ_base=off).status_code
     v1 = client.get("/api/v1/conversations", environ_base=off).status_code
     assert v0 in (401, 403) and v1 == v0
+
+
+# -- slice 2: typed request bodies, conversation writes, projects and goals (NS-31.1-3) ---------------------------
+
+def test_a_write_route_declares_its_body_in_the_contract(client):
+    c = _contract(client)
+    post = _route(c, "POST", "/api/v1/conversations")
+    assert post["body"]["type"] == "object" and "title" in post["body"]["fields"]
+    patch = _route(c, "PATCH", "/api/v1/conversations/<cid>")
+    assert set(patch["body"]["fields"]) == {"title", "pinned", "archived", "project"}
+    assert _route(c, "GET", "/api/v1/health")["body"] is None
+
+
+def test_create_a_conversation(client, store):
+    r = client.post("/api/v1/conversations", json={"title": "Harbour plans"})
+    assert r.status_code == 201 and r.get_json()["conversation"]["title"] == "Harbour plans"
+    _typed(client, "POST", "/api/v1/conversations", r)
+    assert store.load(r.get_json()["conversation"]["id"]) is not None
+
+
+def test_a_body_that_does_not_match_its_type_is_a_typed_400(client, store):
+    for bad in ({"title": 5}, {"title": "x", "seat": {"model": "y"}}, ["not", "an", "object"]):
+        r = client.post("/api/v1/conversations", json=bad)
+        assert r.status_code == 400 and r.get_json()["error"]["code"] == "bad_request", bad
+    r = client.post("/api/v1/conversations", json={"title": "x" * 121})
+    assert r.status_code == 400 and "title" in r.get_json()["error"]["message"]
+
+
+def test_rename_pin_archive_and_file_a_conversation(client, store):
+    from agent_friday.services import projects
+    cid = store.create(title="t")["id"]
+    pid = projects.create(name="Boats")["id"]
+    r = client.patch("/api/v1/conversations/%s" % cid,
+                     json={"title": "Ferry", "pinned": True, "archived": True, "project": pid})
+    assert r.status_code == 200, r.get_json()
+    _typed(client, "PATCH", "/api/v1/conversations/<cid>", r)
+    conv = r.get_json()["conversation"]
+    assert conv["title"] == "Ferry" and conv["pinned"] is True and conv["status"] == "archived" and conv["project"] == pid
+    r = client.patch("/api/v1/conversations/%s" % cid, json={"pinned": False, "archived": False, "project": None})
+    conv = r.get_json()["conversation"]
+    assert conv["pinned"] is False and conv["status"] == "active" and conv["project"] is None
+
+
+def test_filing_into_a_project_that_is_not_there_is_a_typed_404(client, store):
+    cid = store.create(title="t")["id"]
+    r = client.patch("/api/v1/conversations/%s" % cid, json={"project": "proj-none"})
+    assert r.status_code == 404 and r.get_json() == {"error": {"code": "not_found", "message": "No such project."}}
+    assert store.load(cid).get("project") in (None, "")
+    assert client.patch("/api/v1/conversations/conv-missing", json={"title": "x"}).status_code == 404
+
+
+def test_branch_a_conversation(client, store):
+    cid = store.create(title="Trip")["id"]
+    ids = [store.append(cid, {"role": "user", "text": t})["id"] for t in ("one", "two")]
+    r = client.post("/api/v1/conversations/%s/branch" % cid, json={"message_id": ids[0]})
+    assert r.status_code == 201 and r.get_json()["conversation"]["title"] == "Branch of Trip"
+    _typed(client, "POST", "/api/v1/conversations/<cid>/branch", r)
+    assert client.post("/api/v1/conversations/%s/branch" % cid, json={"message_id": "nope"}).status_code == 404
+    assert client.post("/api/v1/conversations/%s/branch" % cid, json={}).status_code == 400
+
+
+def test_projects(client, store):
+    from agent_friday.services import projects
+    pid = projects.create(name="Boats")["id"]
+    r = client.get("/api/v1/projects")
+    assert r.status_code == 200 and pid in [p["id"] for p in r.get_json()["projects"]]
+    _typed(client, "GET", "/api/v1/projects", r)
+
+
+def test_goals(client, monkeypatch):
+    from agent_friday.services import goals
+    monkeypatch.setattr(goals, "list_goals", lambda status=None: [
+        {"goal_id": "g1", "title": "Ship the ferry app", "status": "active", "deadline": "2026-12-20",
+         "milestones": [{"status": "done"}, {"status": "pending"}], "created_at": "2026-12-01T10:00:00Z",
+         "budget_cap_mψ": 5}])
+    r = client.get("/api/v1/goals?status=live")
+    assert r.status_code == 200
+    _typed(client, "GET", "/api/v1/goals", r)
+    g = r.get_json()["goals"][0]
+    assert g == {"id": "g1", "title": "Ship the ferry app", "status": "active", "deadline": "2026-12-20",
+                 "milestones": 2, "milestones_done": 1, "created_at": "2026-12-01T10:00:00Z"}
+    assert client.get("/api/v1/goals?status=nonsense").status_code == 400
+
+
+def test_the_v0_conversation_writes_do_not_change(client, store):
+    r = client.post("/api/conversations", json={"title": "v0"})
+    assert r.status_code == 201 and r.get_json()["status"] == "ok"
+    cid = r.get_json()["conversation"]["id"]
+    assert client.patch("/api/conversations/%s" % cid, json={"title": "v0 again"}).get_json()["status"] == "ok"

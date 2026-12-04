@@ -89,8 +89,10 @@ ERROR = Obj({"error": Obj({"code": Str(), "message": Str()})})
 
 
 def _route(path: str, *, summary: str, response: T, query: Optional[Dict[str, Param]] = None,
-           errors: Tuple[str, ...] = ("not_found",), method: str = "GET") -> Callable:
-    """Declare a v1 route with its types, and register it on the blueprint."""
+           errors: Tuple[str, ...] = ("not_found",), method: str = "GET", body: Optional[Obj] = None,
+           status: int = 200) -> Callable:
+    """Declare a v1 route with its types, and register it on the blueprint. A route with a `body` takes a JSON object
+    of that (closed) type; anything else is a typed 400 before the handler runs. `status` is its success code."""
     query = dict(query or {})
 
     def wrap(fn: Callable) -> Callable:
@@ -99,11 +101,18 @@ def _route(path: str, *, summary: str, response: T, query: Optional[Dict[str, Pa
                 args = {k: p.parse(k, request.args.get(k)) for k, p in query.items()}
             except _Bad as e:
                 return _error(400, "bad_request", str(e))
+            if body is not None:
+                data = request.get_json(silent=True)
+                wrong = body.check(data if data is not None else {}, "body")
+                if wrong:
+                    return _error(400, "bad_request", "; ".join(wrong[:5]))
+                args["body"] = data if isinstance(data, dict) else {}
             return fn(args, **kwargs)
         view.__name__ = "v1_" + fn.__name__
         api_v1_bp.add_url_rule(path, view.__name__, view, methods=[method])
+        bad = {"bad_request"} if (query or body is not None) else set()
         _ROUTES.append({"method": method, "path": path, "summary": summary, "query": query, "response": response,
-                        "errors": tuple(sorted(set(errors) | {"bad_request"} if query else set(errors)))})
+                        "body": body, "status": status, "errors": tuple(sorted(set(errors) | bad))})
         return fn
     return wrap
 
@@ -126,6 +135,8 @@ def contract() -> Dict[str, Any]:
         "error": ERROR.describe(),
         "routes": [{"method": r["method"], "path": r["path"], "summary": r["summary"],
                     "query": {k: p.describe() for k, p in sorted(r["query"].items())},
+                    "body": r["body"].describe() if r.get("body") is not None else None,
+                    "status": r.get("status", 200),
                     "response": r["response"].describe(), "errors": list(r["errors"])}
                    for r in sorted(_ROUTES, key=lambda r: (r["path"], r["method"]))],
     }
@@ -301,3 +312,133 @@ def setting_changes(args):
                     "at": _num(r.get("at")) or 0.0, "undone": bool(r.get("undone")),
                     "undoable": bool(r.get("undoable"))})
     return jsonify({"changes": out})
+
+
+# ── slice 2: conversation writes, projects and goals (NS-31.1-3) ──────────────
+
+TITLE_MAX = 120
+NEW_CONVERSATION = Obj({"title": Str(), "project": Nullable(Str())}, optional={"title", "project"})
+CONVERSATION_CHANGE = Obj({"title": Str(), "pinned": Bool(), "archived": Bool(), "project": Nullable(Str())},
+                          optional={"title", "pinned", "archived", "project"})
+BRANCH_AT = Obj({"message_id": Str()})
+PROJECT = Obj({"id": Str(), "name": Str(), "archived": Bool(), "conversations": Int(),
+               "created_at": Nullable(Num()), "updated_at": Nullable(Num())})
+GOAL = Obj({"id": Str(), "title": Str(), "status": Str(), "deadline": Nullable(Str()), "milestones": Int(),
+            "milestones_done": Int(), "created_at": Nullable(Str())})
+
+
+def _title(body: dict):
+    """(title or None, error or None) for a body that may carry one."""
+    if "title" not in body:
+        return None, None
+    t = body["title"].strip()
+    if not t or len(t) > TITLE_MAX:
+        return None, "title must be 1 to %d characters" % TITLE_MAX
+    return t, None
+
+
+def _project_known(pid) -> bool:
+    from agent_friday.services import projects
+    return bool(pid) and projects.load(str(pid)) is not None
+
+
+@_route(BASE + "/conversations", method="POST", status=201, summary="Start a conversation, optionally in a project.",
+        body=NEW_CONVERSATION, response=Obj({"conversation": CONVERSATION}))
+def conversation_create(args):
+    from agent_friday.services import conversations as conv
+    body = args["body"]
+    title, bad = _title(body)
+    if bad:
+        return _error(400, "bad_request", bad)
+    pid = body.get("project")
+    if pid and not _project_known(pid):
+        return _error(404, "not_found", "No such project.")
+    c = conv.create(title=title or "New chat")
+    if pid:
+        c = conv.patch(c["id"], project=str(pid)) or c
+    return jsonify({"conversation": _conversation(c)}), 201
+
+
+@_route(BASE + "/conversations/<cid>", method="PATCH",
+        summary="Rename, pin, archive or file a conversation. Fields left out are left as they are.",
+        body=CONVERSATION_CHANGE, response=Obj({"conversation": CONVERSATION}))
+def conversation_change(args, cid):
+    from agent_friday.services import conversations as conv
+    body = args["body"]
+    if conv.load(cid) is None:
+        return _error(404, "not_found", "No such conversation.")
+    fields = {}
+    title, bad = _title(body)
+    if bad:
+        return _error(400, "bad_request", bad)
+    if title is not None:
+        fields["title"] = title
+    if "pinned" in body:
+        fields["pinned_at"] = time.time() if body["pinned"] else None
+    if "archived" in body:
+        fields["status"] = "archived" if body["archived"] else "active"
+    if "project" in body:
+        pid = body["project"]
+        if pid and not _project_known(pid):
+            return _error(404, "not_found", "No such project.")
+        fields["project"] = str(pid) if pid else None
+    c = conv.patch(cid, **fields) if fields else conv.load(cid)
+    if c is None:
+        return _error(404, "not_found", "No such conversation.")
+    return jsonify({"conversation": _conversation(c)})
+
+
+@_route(BASE + "/conversations/<cid>/branch", method="POST", status=201,
+        summary="A new conversation holding this one's lines up to and including a message (no memory is copied).",
+        body=BRANCH_AT, response=Obj({"conversation": CONVERSATION}), errors=("not_found", "unavailable"))
+def conversation_branch(args, cid):
+    from agent_friday.services import conversations as conv
+    try:
+        c = conv.branch(cid, args["body"]["message_id"])
+    except conv.BranchError:
+        return _error(503, "unavailable", "The conversation could not be branched right now; try again.")
+    except ValueError:
+        c = None
+    if c is None:
+        return _error(404, "not_found", "No such message in this conversation.")
+    return jsonify({"conversation": _conversation(c)}), 201
+
+
+@_route(BASE + "/projects", summary="Every project, with how many conversations each holds.",
+        response=Obj({"projects": ListOf(PROJECT)}),
+        query={"archived": Param("bool", default=False, about="include archived projects")}, errors=())
+def projects_list(args):
+    from agent_friday.services import conversations as conv
+    from agent_friday.services import projects
+    counts: Dict[str, int] = {}
+    for c in conv.list_all(include_archived=True):
+        if c.get("project"):
+            counts[str(c["project"])] = counts.get(str(c["project"]), 0) + 1
+    out = [{"id": str(p.get("id")), "name": str(p.get("name") or "Untitled project"),
+            "archived": bool(p.get("archived")), "conversations": counts.get(str(p.get("id")), 0),
+            "created_at": _num(p.get("created_at")), "updated_at": _num(p.get("updated_at"))}
+           for p in projects.list_all(include_archived=args["archived"])]
+    return jsonify({"projects": out})
+
+
+def _goal_statuses() -> Tuple[str, ...]:
+    from agent_friday.services import goals
+    return tuple(goals.STATUSES) + ("live",)
+
+
+@_route(BASE + "/goals", summary="Your goals, each with its state and how far its milestones are.",
+        response=Obj({"goals": ListOf(GOAL)}),
+        query={"status": Param("str", default="", about="one state, or live for the four live states")}, errors=())
+def goals_list(args):
+    from agent_friday.services import goals
+    status = args["status"] or None
+    if status and status not in _goal_statuses():
+        return _error(400, "bad_request", "status must be one of %s" % ", ".join(_goal_statuses()))
+    out = []
+    for g in goals.list_goals(status=status):
+        ms = [m for m in (g.get("milestones") or []) if isinstance(m, dict)]
+        out.append({"id": str(g.get("goal_id") or g.get("id") or ""), "title": str(g.get("title") or ""),
+                    "status": str(g.get("status") or ""), "deadline": _str(g.get("deadline")),
+                    "milestones": len(ms), "milestones_done": sum(1 for m in ms if m.get("status") == "done"),
+                    "created_at": _str(g.get("created_at"))})
+    return jsonify({"goals": out})

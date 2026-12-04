@@ -34,6 +34,8 @@
           "about": "include archived conversations"
         }
       },
+      "body": null,
+      "status": 200,
       "response": {
         "type": "object",
         "open": false,
@@ -86,10 +88,81 @@
       ]
     },
     {
+      "method": "POST",
+      "path": "/api/v1/conversations",
+      "summary": "Start a conversation, optionally in a project.",
+      "query": {},
+      "body": {
+        "type": "object",
+        "open": false,
+        "fields": {
+          "title": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "optional": [
+          "project",
+          "title"
+        ]
+      },
+      "status": 201,
+      "response": {
+        "type": "object",
+        "open": false,
+        "fields": {
+          "conversation": {
+            "type": "object",
+            "open": false,
+            "fields": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string",
+                "nullable": true
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "created_at": {
+                "type": "number",
+                "nullable": true
+              },
+              "last_active_at": {
+                "type": "number",
+                "nullable": true
+              },
+              "turns": {
+                "type": "integer"
+              }
+            },
+            "optional": []
+          }
+        },
+        "optional": []
+      },
+      "errors": [
+        "bad_request",
+        "not_found"
+      ]
+    },
+    {
       "method": "GET",
       "path": "/api/v1/conversations/<cid>",
       "summary": "One conversation, without its transcript.",
       "query": {},
+      "body": null,
+      "status": 200,
       "response": {
         "type": "object",
         "open": false,
@@ -136,6 +209,146 @@
       ]
     },
     {
+      "method": "PATCH",
+      "path": "/api/v1/conversations/<cid>",
+      "summary": "Rename, pin, archive or file a conversation. Fields left out are left as they are.",
+      "query": {},
+      "body": {
+        "type": "object",
+        "open": false,
+        "fields": {
+          "title": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "project": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "optional": [
+          "archived",
+          "pinned",
+          "project",
+          "title"
+        ]
+      },
+      "status": 200,
+      "response": {
+        "type": "object",
+        "open": false,
+        "fields": {
+          "conversation": {
+            "type": "object",
+            "open": false,
+            "fields": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string",
+                "nullable": true
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "created_at": {
+                "type": "number",
+                "nullable": true
+              },
+              "last_active_at": {
+                "type": "number",
+                "nullable": true
+              },
+              "turns": {
+                "type": "integer"
+              }
+            },
+            "optional": []
+          }
+        },
+        "optional": []
+      },
+      "errors": [
+        "bad_request",
+        "not_found"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/conversations/<cid>/branch",
+      "summary": "A new conversation holding this one's lines up to and including a message (no memory is copied).",
+      "query": {},
+      "body": {
+        "type": "object",
+        "open": false,
+        "fields": {
+          "message_id": {
+            "type": "string"
+          }
+        },
+        "optional": []
+      },
+      "status": 201,
+      "response": {
+        "type": "object",
+        "open": false,
+        "fields": {
+          "conversation": {
+            "type": "object",
+            "open": false,
+            "fields": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string",
+                "nullable": true
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "created_at": {
+                "type": "number",
+                "nullable": true
+              },
+              "last_active_at": {
+                "type": "number",
+                "nullable": true
+              },
+              "turns": {
+                "type": "integer"
+              }
+            },
+            "optional": []
+          }
+        },
+        "optional": []
+      },
+      "errors": [
+        "bad_request",
+        "not_found",
+        "unavailable"
+      ]
+    },
+    {
       "method": "GET",
       "path": "/api/v1/conversations/<cid>/messages",
       "summary": "A conversation's messages. A forgotten turn is listed with its text withheld.",
@@ -147,6 +360,8 @@
           "about": "the newest N"
         }
       },
+      "body": null,
+      "status": 200,
       "response": {
         "type": "object",
         "open": false,
@@ -190,9 +405,68 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/goals",
+      "summary": "Your goals, each with its state and how far its milestones are.",
+      "query": {
+        "status": {
+          "type": "string",
+          "default": "",
+          "about": "one state, or live for the four live states"
+        }
+      },
+      "body": null,
+      "status": 200,
+      "response": {
+        "type": "object",
+        "open": false,
+        "fields": {
+          "goals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "open": false,
+              "fields": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "deadline": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "milestones": {
+                  "type": "integer"
+                },
+                "milestones_done": {
+                  "type": "integer"
+                },
+                "created_at": {
+                  "type": "string",
+                  "nullable": true
+                }
+              },
+              "optional": []
+            }
+          }
+        },
+        "optional": []
+      },
+      "errors": [
+        "bad_request"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/health",
       "summary": "Friday is up, and the API version.",
       "query": {},
+      "body": null,
+      "status": 200,
       "response": {
         "type": "object",
         "open": false,
@@ -239,6 +513,8 @@
           "about": "a Library view (all, today, progress, review, published, kept)"
         }
       },
+      "body": null,
+      "status": 200,
       "response": {
         "type": "object",
         "open": false,
@@ -333,6 +609,8 @@
       "path": "/api/v1/library/cards/<card_id>",
       "summary": "One Library card, its body and what it relates to.",
       "query": {},
+      "body": null,
+      "status": 200,
       "response": {
         "type": "object",
         "open": false,
@@ -441,6 +719,60 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/projects",
+      "summary": "Every project, with how many conversations each holds.",
+      "query": {
+        "archived": {
+          "type": "boolean",
+          "default": false,
+          "about": "include archived projects"
+        }
+      },
+      "body": null,
+      "status": 200,
+      "response": {
+        "type": "object",
+        "open": false,
+        "fields": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "open": false,
+              "fields": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "archived": {
+                  "type": "boolean"
+                },
+                "conversations": {
+                  "type": "integer"
+                },
+                "created_at": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "updated_at": {
+                  "type": "number",
+                  "nullable": true
+                }
+              },
+              "optional": []
+            }
+          }
+        },
+        "optional": []
+      },
+      "errors": [
+        "bad_request"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/settings/changes",
       "summary": "Recent setting changes Friday made, newest first, with their Undo.",
       "query": {
@@ -456,6 +788,8 @@
           "about": "one Settings row's path"
         }
       },
+      "body": null,
+      "status": 200,
       "response": {
         "type": "object",
         "open": false,
