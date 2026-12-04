@@ -100,3 +100,11 @@ def test_a_conversation_with_no_branch_says_nothing_of_branches(store):
     out = forget_kinds.forget_conversation(cid)
     assert not [r for r in out["stores"] if r["store"] == "branch_copies"]
     assert "branch" not in out["note"].lower()
+
+
+def test_the_local_model_managers_probes_count_as_process_wide():
+    """CI on #1224 found 'ollama-models' (routing/ollama_manager's model-list refresh) started during a test here: like
+    'ollama-liveness' it lives for the whole process and imports nothing of Laya's. What b165 was about (the
+    inference executor, the encoder's threads) still counts."""
+    assert _process_wide("ollama-liveness") and _process_wide("ollama-models")
+    assert not _process_wide("friday-inference_0") and not _process_wide("Thread-5")
