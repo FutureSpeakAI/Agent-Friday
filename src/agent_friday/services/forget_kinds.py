@@ -894,6 +894,19 @@ def forget_conversation(conversation_id: str, *, delete_transcript: bool = False
     else:
         note = ("This conversation is no longer recalled, searched, summarised or used for Friday's memory. "
                 "It stays in History; what you say in it from now on is remembered as usual.")
+    # Branches the owner made from it keep their own copied lines (#1200 follow-up): say which, and how to remove them.
+    try:
+        held = cv.branches_holding(cid)
+    except Exception:
+        held = []
+    if held:
+        rows.append(_row("branch_copies", 0, "lines copied into branches you made", retained=[
+            {"what": "%d line%s copied into the branch “%s”" % (n, "" if n == 1 else "s",
+                                                                       str(b.get("title") or "a branch")[:80]),
+             "reason": "A branch is its own conversation you made; delete the branch, or those lines in it, to "
+                       "remove them."} for b, n in held]))
+        note += (" %d branch%s made from it still hold%s copied lines; they are listed below."
+                 % (len(held), "" if len(held) == 1 else "es", "s" if len(held) == 1 else ""))
     return {"ok": True, "kind": "conversation", "stores": rows, "transcript_deleted": gone, "note": note}
 
 

@@ -586,7 +586,11 @@ def delete_message(cid: str, mid: str) -> Dict[str, Any]:
     if not changed:
         return {"ok": False, "error": "that message is not in this conversation"}
     out = _drop_everywhere([(mid, gone["text"] or "")], main=str(cid) == cv.MAIN_ID)
-    return {"ok": True, "deleted": mid, "vector_rows": out["vector_rows"]}
+    # Its copies in branches go with it (#1200 follow-up): a branch's lines are copies, kept under the original's id.
+    copies = 0
+    for bid, copy_id in cv.copies_of(str(cid), mid):
+        copies += cv.delete_lines(bid, lambda m, _c=copy_id: str(m.get("id")) == _c)
+    return {"ok": True, "deleted": mid, "vector_rows": out["vector_rows"], "copies_deleted": copies}
 
 
 def _norm_text(text: Any) -> str:
