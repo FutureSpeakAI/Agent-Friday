@@ -259,3 +259,36 @@ def test_never_still_stops_future_locking(vl):
     vl.settings_box["vault_relock_minutes"] = 0
     _later(vl, 600)
     vl.check_open("x")
+
+
+# -- the #1215 critic's two notes ----------------------------------------------------------------------------------
+
+def test_the_credential_store_is_named_infrastructure():
+    """It keeps its own copy of the key rather than calling agent._get_vault_key, so the walk does not find it; it is
+    named anyway, with why, so the map of who holds the key is complete."""
+    from agent_friday.services import vault_lock as vl
+    names = [k for k in vl.INFRASTRUCTURE_KEY_USERS if k.startswith("services/credential_store.py")]
+    assert names and "credential" in vl.INFRASTRUCTURE_KEY_USERS[names[0]].lower()
+
+
+def test_the_server_refuses_the_test_flag_on_the_owners_own_home(tmp_path):
+    """FRIDAY_TESTING=1 switches the vault's idle lock off (and much else): Friday never runs with it on the owner's
+    own home. A scratch server on a throwaway FRIDAY_HOME (the app specs' webServer, tests/app/target.js) still may."""
+    from pathlib import Path
+    from agent_friday.services import vault_lock as vl
+    real = Path.home() / ".friday"
+    why = vl.testing_flag_refusal({"FRIDAY_TESTING": "1"}, modules={}, real_home=real)
+    assert why and "FRIDAY_TESTING" in why
+    assert vl.testing_flag_refusal({"FRIDAY_TESTING": "1", "FRIDAY_HOME": str(real)}, modules={}, real_home=real)
+    assert vl.testing_flag_refusal({"FRIDAY_TESTING": "1", "FRIDAY_HOME": str(tmp_path)}, modules={},
+                                   real_home=real) is None, "a scratch server on a throwaway home"
+    assert vl.testing_flag_refusal({"FRIDAY_TESTING": "1"}, modules={"pytest": object()}, real_home=real) is None
+    assert vl.testing_flag_refusal({}, modules={}, real_home=real) is None
+
+
+def test_the_server_checks_the_test_flag_before_anything_else():
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[2] / "src" / "agent_friday" / "server.py").read_text(encoding="utf-8")
+    main = src[src.index("if __name__ == '__main__':\n    # Make stdout/stderr encoding-safe"):]
+    assert "testing_flag_refusal(" in main
+    assert main.index("testing_flag_refusal(") < main.index("_acquire_single_instance_lock()")
