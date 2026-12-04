@@ -224,6 +224,14 @@ def test_an_old_signature_opens_nothing(client):
     assert r.status_code != 200 and "grant" not in (r.get_json() or {})
 
 
+def test_an_approving_device_without_the_files_right_gets_no_unlock(client):
+    dev = Owner(client)
+    root = dev.roots()["Documents"]
+    device_pairing.set_right(dev.id, "pc_files", False)
+    r = dev.post("/tv/v1/files/unlock/challenge", {"root": root})
+    assert r.status_code == 403 and "nonce" not in (r.get_json() or {})
+
+
 def test_only_an_unlock_root_has_an_unlock(client):
     dev = Owner(client)
     for handle in (dev.roots()["Creations"], dev.handle("Documents", "Taxes"), "f" + "0" * 24):
@@ -252,6 +260,18 @@ def test_a_folder_or_another_devices_handle_does_not_open(client):
     grant = mine.grant("Documents")
     assert raw(mine, mine.handle("Documents", "Taxes"), grant).status_code == 404
     assert raw(mine, other.handle("Creations", "poster.png")).status_code == 404
+
+
+def test_a_folder_handle_is_refused_before_the_disk(client, monkeypatch):
+    dev = Owner(client)
+    grant = dev.grant("Documents")
+    h = dev.handle("Documents", "Taxes")
+    looked = []
+    real = studio_files.resolve
+    monkeypatch.setattr(studio_files, "resolve", lambda *a, **k: looked.append(a) or real(*a, **k))
+    assert raw(dev, h, grant).status_code == 404
+    assert dev.get("/tv/v1/files/preview?h=%s" % h, grant=grant).status_code == 404
+    assert looked == []
 
 
 def test_a_file_marked_private_after_it_was_listed_does_not_open(client, monkeypatch):
