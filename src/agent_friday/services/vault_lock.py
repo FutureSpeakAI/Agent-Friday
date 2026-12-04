@@ -248,8 +248,7 @@ def unlock_refusal(rec: Dict[str, Any], decided_by: str) -> str:
         return ("The vault opens only with your phone's or tablet's own unlock: approve this card there. A press "
                 "on the PC or a spoken or typed yes does not open it.")
     dev = device_pairing.get_device(str(decided_by)[len(approvals.DEVICE_LABEL):])
-    key = device_pairing.approval_key(dev)
-    if key is None or key.biometric or key.unlock != device_pairing.DEVICE_UNLOCK:
+    if not device_pairing.device_unlock_key(dev):
         return ("This device's approval key is fingerprint-only or does not ask for its unlock every time. The vault "
                 "opens only with a key that asks for the device's own unlock (your PIN, or your fingerprint or face).")
     return ""
