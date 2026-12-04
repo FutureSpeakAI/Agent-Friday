@@ -336,7 +336,7 @@ def test_one_receipt_per_open_from_byte_zero_never_the_name(client, tree, monkey
     raw(dev, h, grant)
     raw(dev, h, grant, "bytes=4096-8191")
     [rec] = rows("file_opened")
-    assert rec["handle"] == h and rec["size"] == 10240 and rec["kind"] == "bin" and rec["tier"] == "unlock"
+    assert rec["handle"] == h and rec["size"] == 10240 and rec["file_kind"] == "bin" and rec["tier"] == "unlock"
     blob = text("file_opened")
     assert "big.bin" not in blob and str(tree.base).replace("\\", "\\\\") not in blob
 
