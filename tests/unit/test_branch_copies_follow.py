@@ -19,13 +19,18 @@ def leaves_no_work_running():
     yield
     time.sleep(0.3)
     lingering = sorted(t.name for t in threading.enumerate()
-                       if t.ident not in before and t.is_alive() and t.name not in PROCESS_WIDE)
+                       if t.ident not in before and t.is_alive() and not _process_wide(t.name))
     assert lingering == [], "still running after the test: %s" % lingering
 
 
-#: Started once per process and meant to live as long as it (the local model's liveness probe, started by the first
-#: conversation write in the run); it imports nothing of Laya's.
-PROCESS_WIDE = frozenset({"ollama-liveness"})
+#: Threads that live as long as the process and import nothing of Laya's: routing/ollama_manager's own probes (its
+#: liveness check and its model-list refresh, "ollama-liveness" and "ollama-models"), started by whichever test first
+#: asks about the local model. The inference executor and the encoder's threads, what b165 was about, are not these.
+PROCESS_WIDE_PREFIXES = ("ollama-",)
+
+
+def _process_wide(name: str) -> bool:
+    return str(name or "").startswith(PROCESS_WIDE_PREFIXES)
 
 
 # The forget tests' home: every store under the test's own folder, a fake conversation memory (no encoder, no model),
