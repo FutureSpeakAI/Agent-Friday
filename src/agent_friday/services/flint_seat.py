@@ -63,6 +63,11 @@ def is_flint_seat(model_id, *, binary=None, record=None) -> bool:
     return False
 
 
+def has_loading_flag(cmd) -> bool:
+    """True when `cmd` already names a loading mode, in any spelling."""
+    return any(str(a).split("=", 1)[0] in _VALUE_FLAGS + _BOOL_FLAGS for a in cmd)
+
+
 def enforce(cmd) -> list:
     """`cmd` with every loading flag removed and ``--load-mode none`` last."""
     out = []
