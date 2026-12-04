@@ -22,6 +22,18 @@
     },
     "optional": []
   },
+  "idempotency": {
+    "header": "Idempotency-Key",
+    "replayed_header": "Idempotent-Replayed",
+    "kept_s": 86400,
+    "errors": {
+      "bad_idempotency_key": 400,
+      "idempotency_in_progress": 409,
+      "idempotency_key_reused": 422,
+      "idempotency_may_have_run": 409,
+      "idempotency_used": 409
+    }
+  },
   "routes": [
     {
       "method": "GET",
@@ -36,6 +48,7 @@
       },
       "body": null,
       "status": 200,
+      "idempotent": false,
       "response": {
         "type": "object",
         "open": false,
@@ -110,6 +123,7 @@
         ]
       },
       "status": 201,
+      "idempotent": true,
       "response": {
         "type": "object",
         "open": false,
@@ -152,7 +166,12 @@
         "optional": []
       },
       "errors": [
+        "bad_idempotency_key",
         "bad_request",
+        "idempotency_in_progress",
+        "idempotency_key_reused",
+        "idempotency_may_have_run",
+        "idempotency_used",
         "not_found"
       ]
     },
@@ -163,6 +182,7 @@
       "query": {},
       "body": null,
       "status": 200,
+      "idempotent": false,
       "response": {
         "type": "object",
         "open": false,
@@ -239,6 +259,7 @@
         ]
       },
       "status": 200,
+      "idempotent": true,
       "response": {
         "type": "object",
         "open": false,
@@ -281,7 +302,12 @@
         "optional": []
       },
       "errors": [
+        "bad_idempotency_key",
         "bad_request",
+        "idempotency_in_progress",
+        "idempotency_key_reused",
+        "idempotency_may_have_run",
+        "idempotency_used",
         "not_found"
       ]
     },
@@ -301,6 +327,7 @@
         "optional": []
       },
       "status": 201,
+      "idempotent": true,
       "response": {
         "type": "object",
         "open": false,
@@ -343,7 +370,12 @@
         "optional": []
       },
       "errors": [
+        "bad_idempotency_key",
         "bad_request",
+        "idempotency_in_progress",
+        "idempotency_key_reused",
+        "idempotency_may_have_run",
+        "idempotency_used",
         "not_found",
         "unavailable"
       ]
@@ -362,6 +394,7 @@
       },
       "body": null,
       "status": 200,
+      "idempotent": false,
       "response": {
         "type": "object",
         "open": false,
@@ -416,6 +449,7 @@
       },
       "body": null,
       "status": 200,
+      "idempotent": false,
       "response": {
         "type": "object",
         "open": false,
@@ -467,6 +501,7 @@
       "query": {},
       "body": null,
       "status": 200,
+      "idempotent": false,
       "response": {
         "type": "object",
         "open": false,
@@ -515,6 +550,7 @@
       },
       "body": null,
       "status": 200,
+      "idempotent": false,
       "response": {
         "type": "object",
         "open": false,
@@ -611,6 +647,7 @@
       "query": {},
       "body": null,
       "status": 200,
+      "idempotent": false,
       "response": {
         "type": "object",
         "open": false,
@@ -730,6 +767,7 @@
       },
       "body": null,
       "status": 200,
+      "idempotent": false,
       "response": {
         "type": "object",
         "open": false,
@@ -790,6 +828,7 @@
       },
       "body": null,
       "status": 200,
+      "idempotent": false,
       "response": {
         "type": "object",
         "open": false,
