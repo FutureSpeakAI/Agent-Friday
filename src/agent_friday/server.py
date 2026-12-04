@@ -1253,6 +1253,13 @@ if __name__ == '__main__':
         except Exception:
             pass
 
+    # A running Friday never carries the test suite's flag: it switches the vault's idle lock off (#1215 critic).
+    from agent_friday.services.vault_lock import testing_flag_refusal as _testing_flag_refusal
+    _testing_refused = _testing_flag_refusal()
+    if _testing_refused:
+        sys.stderr.write("[FRIDAY] Not starting: %s\n" % _testing_refused)
+        sys.exit(2)
+
     # Single-instance guard — FIRST, before anything else can hang or race.
     _instance_lock_fh = _acquire_single_instance_lock()
     if _diag is not None:

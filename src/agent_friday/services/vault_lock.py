@@ -56,6 +56,11 @@ INFRASTRUCTURE_KEY_USERS = {
     "services/wiki_engine.py:wiki_write_text": "seals a wiki page as it is written",
     "services/knowledge_graph/store.py:_vault_key": "the knowledge graph's own encrypted store (named out of scope)",
     "services/vault_passphrase.py:_scan_sealed": "the start-up health scan of sealed files; it shows no content",
+    # Not found by the walk: it keeps its own copy of the key (credential_store._VAULT_KEY) rather than calling
+    # agent._get_vault_key. Named so the map of who holds the key is complete (#1215 critic).
+    "services/credential_store.py:(its own key)": "the saved sign-ins and API keys Friday uses to call services "
+                                                   "(credentials, named out of scope): infrastructure, not the owner "
+                                                   "reading the vault",
 }
 
 
@@ -73,6 +78,30 @@ def _settings() -> dict:
         return _load_settings() or {}
     except Exception:
         return {}
+
+
+def testing_flag_refusal(environ=None, modules=None, real_home=None) -> Optional[str]:
+    """Why a running Friday must not start, or None. FRIDAY_TESTING=1 switches the vault's idle lock off (minutes())
+    and makes much else inert. It belongs to the test suite, to scripts that only import Friday, and to a scratch
+    server on a throwaway home (the app specs' webServer, tests/app/target.js); never to Friday on the owner's own
+    home, which is where FRIDAY_HOME points when it is unset (#1215 critic). Read by server.py's __main__ first."""
+    import os
+    import sys
+    from pathlib import Path
+    env = os.environ if environ is None else environ
+    mods = sys.modules if modules is None else modules
+    if env.get("FRIDAY_TESTING") != "1" or "pytest" in mods:
+        return None
+    real = Path(real_home) if real_home is not None else Path.home() / ".friday"
+    home = env.get("FRIDAY_HOME")
+    try:
+        on_real = (not home) or Path(home).resolve() == real.resolve()
+    except Exception:
+        on_real = True                      # a home that cannot be read is treated as the owner's own
+    if on_real:
+        return ("FRIDAY_TESTING=1 is set on your own Friday home: that flag is for the test suite only, and it "
+                "switches off the vault's idle lock among other protections. Unset it and start Friday again.")
+    return None
 
 
 def minutes() -> int:
