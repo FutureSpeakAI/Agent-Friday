@@ -104,6 +104,88 @@ def decide(message: str, data: Optional[dict], *, settings: Optional[dict],
         return None
 
 
+#: Laya's own top-k, given to the backup when she is not sure (MODEL_TIERS §5a: recall@12 96.2%;
+#: smaller lists lost the right tool far more often than they helped).
+LAYA_SHORTLIST_K = 12
+
+
+def _routing_mode(mode: Optional[str]) -> str:
+    """The owner's routing mode, normalised by cloud_intent's own lists (an old 'smart' reads as
+    local_preferred; anything unknown reads as the factory default)."""
+    from agent_friday.services import cloud_intent as ci
+    m = str(mode or "").strip().lower()
+    m = ci.MODE_ALIASES.get(m, m)
+    return m if m in ci.MODES else ci.DEFAULT_MODE
+
+
+def laya_tool_plan(message: str, tools: Sequence[dict], *, mode: Optional[str]) -> Optional[dict]:
+    """What Laya's ranking (services/laya_tool_ranker, S4) does to this turn's tools, by routing mode.
+
+    {"kind", "tools" (names), "where" ("local"|"cloud"), "cloud_intent", "margin", "order" (every name,
+    her order)}, or None when she has no ranking (today's path, untouched):
+      pick       sure (margin >= SURE) in a local mode: only her pick, on this computer
+      escalate   not sure, local_preferred: her top 12 to the cloud, intent "laya_escalation"
+      shortlist  not sure, local_only: her top 12 to the local model; never the cloud
+      order      cloud_only: every tool, in her order
+    Names and numbers only: the owner's words never enter the plan.
+    """
+    try:
+        from agent_friday.services import laya_tool_ranker as _ltr
+        r = _ltr.rank(list(tools or []), message)
+    except Exception as e:  # noqa: BLE001
+        _log.debug("laya tool plan unavailable: %s", e)
+        return None
+    if r is None or not r.order:
+        return None
+    m = _routing_mode(mode)
+    sure = r.margin >= _ltr.SURE
+    order = list(r.order)
+
+    def _plan(kind, tools, where, intent=None):
+        return {"kind": kind, "tools": tools, "where": where, "cloud_intent": intent, "margin": r.margin,
+                "order": order}
+
+    if m == "cloud_only" or m == "cloud_preferred":
+        return _plan("order", list(order), "cloud")
+    if sure:
+        return _plan("pick", [order[0]], "local")
+    short = order[:LAYA_SHORTLIST_K]
+    if m == "local_preferred":
+        return _plan("escalate", short, "cloud", "laya_escalation")
+    return _plan("shortlist", short, "local")
+
+
+def _by_name(tools: Sequence[dict]) -> dict:
+    return {str(t.get("name")): t for t in (tools or []) if isinstance(t, dict) and t.get("name")}
+
+
+def local_tools(plan: Optional[dict], catalogue: Sequence[dict], *, loader: Optional[dict] = None) -> Optional[list]:
+    """The tools a LOCAL seat holds under her plan: her pick or her top 12, the catalogue's own schemas in her
+    order, plus the catalogue loader when there is one (anything else stays reachable on this computer).
+
+    None means "today's list": no plan, a cloud plan ("order" is for a cloud seat), or none of her names held.
+    An "escalate" plan on a local seat gives the local model her shortlist: the hand-off to the cloud is the
+    owner's one tap (S4b-2), never this function.
+    """
+    if not plan or plan.get("kind") not in ("pick", "shortlist", "escalate"):
+        return None
+    held = _by_name(catalogue)
+    out = [held[n] for n in plan.get("tools") or [] if n in held]
+    if not out:
+        return None
+    return out + ([loader] if loader else [])
+
+
+def cloud_tools(plan: Optional[dict], catalogue: Sequence[dict]) -> Sequence[dict]:
+    """A CLOUD seat keeps every tool; with a plan they come in her order (unranked ones after, as they were)."""
+    names = (plan or {}).get("order") or (plan or {}).get("tools")
+    if not names:
+        return catalogue
+    rank = {n: i for i, n in enumerate(names)}
+    base = list(enumerate(catalogue or []))
+    return [t for _, t in sorted(base, key=lambda it: (rank.get(str(it[1].get("name")), len(rank)), it[0]))]
+
+
 def ask_result(tr: TurnRoute) -> dict:
     """The router's one question as an instant reply: a template line (a rule
     asked, never a model) with its Laya receipt."""

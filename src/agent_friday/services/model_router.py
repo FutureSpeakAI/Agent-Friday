@@ -1485,6 +1485,31 @@ def auto_router_cost_tier(settings=None):
     return tier if tier in AUTO_ROUTER_COST_TIERS else AUTO_ROUTER_DEFAULT_TIER
 
 
+def tool_name_confidence(resp: dict):
+    """The model's probability for the tool name it called: the product of the probabilities of the
+    generated tokens that spell the name (choices[0].logprobs.content), as the FW2 bake-off measured it
+    (MODEL_TIERS S4b-2). None with no call, no logprobs, or a cancelled turn."""
+    import math
+    try:
+        ch = resp["choices"][0]
+        if ch.get("finish_reason") == "cancelled":
+            return None
+        name = ch["message"]["tool_calls"][0]["function"]["name"]
+        toks = ch["logprobs"]["content"]
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return None
+    text, spans = "", []
+    for t in toks or []:
+        tok = str(t.get("token") or "")
+        spans.append((len(text), len(text) + len(tok), t.get("logprob")))
+        text += tok
+    at = text.find(name) if name else -1
+    if at < 0:
+        return None
+    lp = [lg for a, b, lg in spans if b > at and a < at + len(name) and lg is not None]
+    return round(math.exp(sum(lp)), 6) if lp else None
+
+
 def _consume_sse_completion(resp, on_delta=None, reasoning_source=None,
                             started_at=None):
     """Assemble an OpenAI-compatible SSE stream into ONE response dict.
@@ -1535,6 +1560,9 @@ def _consume_sse_completion(resp, on_delta=None, reasoning_source=None,
         except Exception:
             _rt_sink = None
     tool_calls = {}          # index -> partial tool call
+    # Token logprobs, when the request asked for them (llama-server `logprobs: true`): kept in the
+    # non-streamed shape, choices[0].logprobs.content, so tool_name_confidence reads either body.
+    token_logprobs = []
     finish_reason = None
     served_model = None
     usage = None
@@ -1619,6 +1647,10 @@ def _consume_sse_completion(resp, on_delta=None, reasoning_source=None,
             for choice in chunk.get("choices") or []:
                 if choice.get("finish_reason"):
                     finish_reason = choice["finish_reason"]
+                _lp = (choice.get("logprobs") or {}).get("content") if isinstance(
+                    choice.get("logprobs"), dict) else None
+                if _lp:
+                    token_logprobs.extend(t for t in _lp if isinstance(t, dict))
                 delta = choice.get("delta") or {}
                 piece = delta.get("content")
                 if first_token_at is None and (piece or delta.get("reasoning_content")
@@ -1682,6 +1714,8 @@ def _consume_sse_completion(resp, on_delta=None, reasoning_source=None,
         message["tool_calls"] = [tool_calls[i] for i in sorted(tool_calls)]
     out = {"choices": [{"message": message,
                         "finish_reason": finish_reason or "stop"}]}
+    if token_logprobs and not cancelled:
+        out["choices"][0]["logprobs"] = {"content": token_logprobs}
     if reasoning_parts and _rt_sink is not None:
         out["_reasoning_traced"] = True
     if served_model:
