@@ -153,6 +153,9 @@ def file_row(m: dict, f: dict, profile: dict, *, pinned_vram_mib=0, pinned_ram_m
     return {
         "file": f.get("file"), "packing": f.get("packing"), "bytes": f.get("bytes"),
         "gib": round(int(f.get("bytes") or 0) / 2 ** 30, 2), "default": bool(f.get("default")),
+        # On disk with every part of a split file (Qwen 4's 11.5 GB table is the second file).
+        "disk_gib": round((int(f.get("bytes") or 0) + sum(int(p.get("bytes") or 0) for p in f.get("parts") or []))
+                          / 2 ** 30, 2),
         "runtime": f.get("runtime") or m.get("runtime"), "note": f.get("note"),
         "verdict": verdict["verdict"], "verdict_word": VERDICT_WORDS[verdict["verdict"]],
         "context": verdict["context"], "speed": verdict["speed"], "placement": verdict["placement"],
@@ -183,6 +186,23 @@ def _previous_available(model_id: str) -> bool:
         return False
 
 
+def memory_label(m: dict) -> str | None:
+    """What a seat's memory was measured at, or "not yet measured" when the row says it has no measurement.
+    Rows that make no memory claim at all (most of the shortlist) get None: the fit verdict speaks for them."""
+    mem = m.get("memory")
+    if not isinstance(mem, dict):
+        return None
+    gpu, host = mem.get("gpu_mib_measured"), mem.get("host_mib_measured")
+    if not gpu and not host:
+        return "not yet measured"
+    bits = []
+    if gpu:
+        bits.append("%.1f GB graphics" % (int(gpu) / 1024))
+    if host:
+        bits.append("%.1f GB memory" % (int(host) / 1024))
+    return "measured: " + " · ".join(bits)
+
+
 def model_row(m: dict, profile: dict, *, installed: bool, pinned_vram_mib=0, pinned_ram_mib=0,
               held: str | None = None) -> dict:
     measured = _measured_tok_s(m["id"], profile)
@@ -200,7 +220,7 @@ def model_row(m: dict, profile: dict, *, installed: bool, pinned_vram_mib=0, pin
         # "experimental" models are offered but not recommended; a HELD one is
         # on disk and verified but no seat uses it yet (shortlist seat_hold).
         "status": m.get("status") or "standard", "held": held,
-        "files": files, "best": best["verdict"] if best else None,
+        "files": files, "best": best["verdict"] if best else None, "memory_label": memory_label(m),
         "bench": _bench_summary(m["id"]) if installed else None,
         "previous_available": _previous_available(m["id"]),
         "roles_bound": _roles_bound(m["id"]) if installed else [],
