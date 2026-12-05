@@ -1485,6 +1485,15 @@ def auto_router_cost_tier(settings=None):
     return tier if tier in AUTO_ROUTER_COST_TIERS else AUTO_ROUTER_DEFAULT_TIER
 
 
+def _with_logprobs(payload: dict, over: dict, *, local: bool) -> dict:
+    """Ask a seat we serve for token logprobs when the loop asked for them this round (S4b-2b: FW2's
+    confidence in the tool it calls). Never for a cloud model."""
+    if local and (over or {}).get("logprobs"):
+        payload["logprobs"] = True
+        payload["top_logprobs"] = 1
+    return payload
+
+
 def tool_name_confidence(resp: dict):
     """The model's probability for the tool name it called: the product of the probabilities of the
     generated tokens that spell the name (choices[0].logprobs.content), as the FW2 bake-off measured it
@@ -2135,6 +2144,7 @@ def _call_openai(messages, system=None, model=None, max_tokens=None,
             if _oai_tools:
                 payload["tools"] = _oai_tools
                 payload["tool_choice"] = "auto"
+                _with_logprobs(payload, _over, local=bool(local_bypass))
                 # Thinking OFF for tool turns on the gemma4 family, and only
                 # for a local seat we serve ourselves.
                 #

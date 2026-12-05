@@ -19594,6 +19594,14 @@ def _oai_agentic_loop_run(convo, oai_tools, send_fn, *, provider, model,
     # ("length", "stop", …). Carried into the empty-response message so a
     # truncation reads as a truncation instead of as silence.
     _last_finish = None
+    # MODEL_TIERS S4b-2b: on a turn Laya was not sure of, a LOCAL seat acts alone only when it is sure of the
+    # tool it calls. The floor rides in session_ctx (routes/chat.py sets it); the cloud is never gated.
+    _conf_floor = None
+    try:
+        if seat == "local" and isinstance(session_ctx, dict) and session_ctx.get("laya_confidence_floor"):
+            _conf_floor = float(session_ctx["laya_confidence_floor"])
+    except (TypeError, ValueError):
+        _conf_floor = None
     while _rounds_left is None or _rounds_left > 0:
         if _rounds_left is not None:
             _rounds_left -= 1
@@ -19654,9 +19662,12 @@ def _oai_agentic_loop_run(convo, oai_tools, send_fn, *, provider, model,
         # predate the override still work: they simply do not take one.
         if _round > 1:
             _compact_convo()
-        if _retry_over:
+        _send_over = dict(_retry_over or {})
+        if _conf_floor and _round == 1:
+            _send_over["logprobs"] = True
+        if _send_over:
             try:
-                resp = send_fn(convo, oai_tools, **_retry_over)
+                resp = send_fn(convo, oai_tools, **_send_over)
             except TypeError:
                 resp = send_fn(convo, oai_tools)
             _retry_over = None
@@ -19757,6 +19768,14 @@ def _oai_agentic_loop_run(convo, oai_tools, send_fn, *, provider, model,
             if _crew_denial:
                 _led_done()
                 return _crew_denial, tool_trace
+        if _conf_floor and _round == 1 and tool_calls:
+            from agent_friday.services import model_router as _mr_conf
+            _conf = _mr_conf.tool_name_confidence(resp)
+            if _conf is not None and _conf < _conf_floor:
+                from agent_friday.services.chat_tool_routing import ToolChoiceUnsure
+                _orb(status='completed', label='Asking which one', progress=1.0)
+                _led_done()
+                raise ToolChoiceUnsure((tool_calls[0].get("function") or {}).get("name"), _conf)
         _last_finish = (choices[0].get("finish_reason") if choices else None)
         # Task journal (TV3/TV4): the call, then the model's words.
         try:

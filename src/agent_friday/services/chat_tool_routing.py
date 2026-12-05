@@ -104,6 +104,20 @@ def decide(message: str, data: Optional[dict], *, settings: Optional[dict],
         return None
 
 
+#: FW2 acts alone on a turn Laya was unsure of only at this probability for the tool it called (MODEL_TIERS §5a).
+ACT_ALONE = 0.99
+
+
+class ToolChoiceUnsure(Exception):
+    """The local model called a tool it was not sure of, on a turn Laya was not sure of: nothing ran, and the
+    owner's one tap decides (S4b-2c). Names and numbers only."""
+
+    def __init__(self, tool: str, confidence: float):
+        super().__init__("local model unsure of %s (%.3f)" % (tool, confidence))
+        self.tool = str(tool or "")
+        self.confidence = float(confidence)
+
+
 #: Laya's own top-k, given to the backup when she is not sure (MODEL_TIERS §5a: recall@12 96.2%;
 #: smaller lists lost the right tool far more often than they helped).
 LAYA_SHORTLIST_K = 12
@@ -184,6 +198,29 @@ def cloud_tools(plan: Optional[dict], catalogue: Sequence[dict]) -> Sequence[dic
     rank = {n: i for i, n in enumerate(names)}
     base = list(enumerate(catalogue or []))
     return [t for _, t in sorted(base, key=lambda it: (rank.get(str(it[1].get("name")), len(rank)), it[0]))]
+
+
+def floor_for(plan: Optional[dict]) -> Optional[float]:
+    """The confidence floor a turn carries: ACT_ALONE when Laya was not sure (shortlist / escalate)."""
+    return ACT_ALONE if plan and plan.get("kind") in ("shortlist", "escalate") else None
+
+
+def _words(name: str) -> str:
+    return str(name or "").replace("_", " ").strip()
+
+
+def did_you_mean(plan: Optional[dict], unsure: "ToolChoiceUnsure", *, n: int = 3) -> dict:
+    """The one question for a turn the local model was not sure of: the tool it called first, then her
+    shortlist, at most ``n``. Nothing ran. The owner answers in words now; S4b-2c makes these taps.
+    ``did_you_mean`` carries names and numbers only."""
+    names = [unsure.tool] + [t for t in (plan or {}).get("tools") or [] if t != unsure.tool]
+    names = [x for x in names if x][:n]
+    said = [_words(x) for x in names]
+    listed = said[0] if len(said) == 1 else ", ".join(said[:-1]) + " or " + said[-1]
+    reply = ("I'm not sure which you mean: %s? Or tell me what you'd like instead. Nothing has run." % listed)
+    return {"reply": reply, "tool_trace": [], "actions": [],
+            "did_you_mean": {"tools": names, "confidence": float(unsure.confidence),
+                             "margin": (plan or {}).get("margin")}}
 
 
 def ask_result(tr: TurnRoute) -> dict:

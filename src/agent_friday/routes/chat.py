@@ -20,6 +20,7 @@ import queue as _queue
 import contextvars as _contextvars
 from agent_friday.services.reasoning_trace import current as _rt_current
 from agent_friday.services import cloud_intent as _cloud_intent
+from agent_friday.services.chat_tool_routing import ToolChoiceUnsure as _ToolChoiceUnsure
 from agent_friday.services import off_record as _off_record_mod
 from agent_friday.services import phone_outside_text as _phone_outside_text
 from agent_friday.services import local_offer as _local_offer
@@ -3103,6 +3104,11 @@ def chat():
                                  "note": bool(_tool_note)})
             except Exception:
                 pass
+            # S4b-2b: on a turn Laya was not sure of, the local model acts alone only when it is sure of the
+            # tool it calls (ACT_ALONE); under that, nothing runs and the owner is asked. This call only.
+            _floor = _ctr.floor_for(_laya_plan) if _laya_plan else None
+            if _floor and isinstance(_sess_ctx, dict):
+                _sess_ctx['laya_confidence_floor'] = _floor
             try:
                 reply, tool_trace = _call_ollama(
                     messages, system=system_prompt,
@@ -3116,6 +3122,8 @@ def chat():
                     # cloud path -- but only as much of the registry as fits.
                     tools=_local_tools, pii_lookup=pii_lookup, session_ctx=_sess_ctx,
                 )
+            except _ToolChoiceUnsure as _unsure:
+                return _instant_response(message, _ctr.did_you_mean(_laya_plan, _unsure), _conversation_id)
             except Exception as _ole:
                 # A vault request must NEVER silently fall back to cloud with raw
                 # vault data — fail loudly instead.
@@ -3185,6 +3193,8 @@ def chat():
                     conversation_id=_conv_id_from(data),
                     model=_route_info.get('model'), seat_events=_seat_events,
                     flags=_lf_flags)
+            if isinstance(_sess_ctx, dict):
+                _sess_ctx.pop('laya_confidence_floor', None)    # a retry below is never gated
 
         try:
             if not _routed_local:
