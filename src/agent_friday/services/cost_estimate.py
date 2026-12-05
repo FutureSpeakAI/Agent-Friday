@@ -81,7 +81,8 @@ def check(provider: str, model: str, what: str = "") -> None:
     try:
         ok, why = estimable(provider, model)
     except Exception as e:
-        _log.error("no-surprise rule could not evaluate %s (%s); call allowed", model, e)
+        # The model id is not logged (CodeQL #1337): the error type is enough to find the fault.
+        _log.error("no-surprise rule could not evaluate a model call (%s); call allowed", type(e).__name__)
         return
     if ok:
         return
