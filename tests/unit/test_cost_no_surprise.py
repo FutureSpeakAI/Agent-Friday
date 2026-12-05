@@ -21,6 +21,11 @@ UNKNOWN = "acme-labs/brand-new-model-9"
 def _fresh(friday_dir, monkeypatch):
     cm.reset_for_tests()
     sg.reset_for_tests()
+    try:
+        from agent_friday.services import cost_estimate
+        cost_estimate.reset_for_tests()
+    except ImportError:
+        pass
     monkeypatch.setattr(sg, "HALT_LOG", friday_dir / "spend_halts.jsonl")
     pushed = []
     import agent_friday.notifications_engine as ne
