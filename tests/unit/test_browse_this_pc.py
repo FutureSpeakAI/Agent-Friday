@@ -189,3 +189,22 @@ def test_changes_are_never_offered_in_the_pc_scope(client, pc):
                                                               "scope": "pc"})
     assert r.status_code == 403
     assert (pc.drive / "Photos").is_dir()
+
+
+def test_a_signed_in_session_from_another_machine_still_cannot_browse_this_pc(client, pc, monkeypatch):
+    """With remote access on (FRIDAY_REMOTE_KEY) a signed-in LAN session passes login_required; the PC scope is still
+    this PC's own: the folders Friday already shares answer, the drives do not."""
+    import agent_friday.core as core
+    monkeypatch.setattr(core, "_HTTP_AUTH_KEY", "remote-key")
+    with client.session_transaction() as sess:
+        sess["authenticated"] = True
+    lan = {"REMOTE_ADDR": "192.168.1.50"}
+    assert client.get("/api/studio-files/roots", environ_base=lan).status_code == 200
+    for url in ("/api/studio-files/roots?scope=pc", "/api/studio-files/scan?scope=pc&root=home",
+                "/api/studio-files/raw?scope=pc&root=home&path=Documents/report.md",
+                "/api/studio-files/thumb?scope=pc&root=pictures&path=cat.png"):
+        r = client.get(url, environ_base=lan)
+        assert r.status_code == 403, (url, r.status_code)
+        assert b"# Report" not in r.data
+    r = client.post("/api/studio-files/reveal", json={"scope": "pc", "root": "home", "path": "Documents"}, environ_base=lan)
+    assert r.status_code == 403
