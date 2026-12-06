@@ -57776,7 +57776,7 @@ function CatalogModelRow({ m, onGet, onPick, why, setWhy, onChanged }) {
       m.installed && E('span', { style: { fontSize: 9.5, color: 'var(--st-ok)' } }, 'installed'),
       m.add_local && E('span', { style: { fontSize: 9.5, color: 'var(--st-accent)' } }, 'found on this computer · nothing to download'),
       m.memory_label && E('span', { style: { fontSize: 9.5, color: m.memory_label === 'not yet measured' ? 'var(--st-dim)' : 'var(--st-label)' },
-        title: 'Graphics memory and system memory this model used when Friday measured it on this computer.' }, m.memory_label),
+        title: 'Graphics memory and system memory this model used when ' + fridayName() + ' measured it on this computer.' }, m.memory_label),
       E('span', { style: { fontSize: 9.5, color: _LIC_SKIN[m.licence_class] || 'var(--st-dim)' },
         title: m.licence || 'licence not stated' }, (m.licence_class || 'unknown') + (m.licence ? ' · ' + m.licence : '')),
       E('span', { style: { fontSize: 9.5, color: m.telemetry === 'none' ? 'var(--st-ok)' : 'var(--st-danger)' } },

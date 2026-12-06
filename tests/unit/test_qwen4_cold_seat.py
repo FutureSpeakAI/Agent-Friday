@@ -234,3 +234,17 @@ def test_the_models_screen_shows_the_memory_label_and_the_size_on_disk():
     html = (Path(__file__).resolve().parents[2] / "index.html").read_text(encoding="utf-8")
     assert "m.memory_label && E('span'" in html
     assert "f.disk_gib > f.gib" in html
+
+
+# ── "what's the biggest I can run" is about the model that talks with you ───────────────────────────────────
+
+def test_biggest_never_names_a_cold_deep_reasoner_on_a_big_pretend_card():
+    from agent_friday.services import local_models_tools as lmt
+    out = lmt.advise({"question": "Pretend I had 24 GB. What's the biggest I can run?", "pretend_vram_gb": 24})
+    assert out["data"]["model"] != "qwen4:35b-a3b"
+
+
+def test_qwen4_is_still_answered_when_asked_for_by_name():
+    from agent_friday.services import local_models_tools as lmt
+    out = lmt.advise({"question": "Could I run Qwen 4 35B A3B?", "pretend_vram_gb": 24})
+    assert out["kind"] == "could" and out["data"]["model"] == "qwen4:35b-a3b"
