@@ -70,6 +70,15 @@ answer. No pg-jev code, text or asset was used; the Library's own code was
 written from a description of the ideas, so no notice is required. The credit
 is courtesy.
 
+### Jankurai (github.com/neverhuman/jankurai-audit)
+License: MIT | neverhuman
+
+The file-size guard (`scripts/check_file_size.py`) comes from the "code shape"
+dimension of Jankurai's repository audit: an authored file past a size limit
+is a finding. Friday's version keeps a ceiling for each file already over the
+limit, and that list can only shrink. No Jankurai code was used; the guard is
+our own.
+
 ### Anthropic Research
 - **Asimov's cLaws** — Governance framework inspired by Asimov's Laws of
   Robotics, adapted into a formal specification for AI agent constraints.
