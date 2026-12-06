@@ -1,0 +1,51 @@
+name: jankurai
+
+# Jankurai static repository audit (MIT, neverhuman/jankurai-audit), REPORT
+# ONLY. JANKURAI lane, eval phase (ftv/program/reference/jankurai_eval_2026-12-06.md).
+#
+# - Reads code and config; runs nothing from this repository.
+# - Never blocks: advisory mode, no score floor, job continue-on-error.
+# - Least privilege (read-only contents), no repository secrets, and checkout
+#   keeps no credentials.
+# - Pinned: jankurai-action @768c933 with auditor v1.7.1, the newest release
+#   signed by GitHub's keyless Sigstore identity and bound to a GitHub-hosted
+#   runner by attestation (v1.7.2+ are signed with a maintainer-held key instead).
+# - Cheap: PRs to main and manual runs only, never a schedule.
+# A gate ("no new serious findings", floor ratcheted from baseline) needs
+# Dispatch's word first.
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jankurai-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: jankurai (report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: neverhuman/jankurai-action@768c93397906210e89029398ef93d41fb810df01 # v1.8.0-rc.1 tag
+        id: quality
+        with:
+          release-tag: v1.7.1
+          mode: advisory
+          fail-under: "0"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: jankurai-report
+          path: ${{ steps.quality.outputs.report-directory }}
+          retention-days: 14
+          if-no-files-found: warn
