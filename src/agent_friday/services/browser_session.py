@@ -1078,6 +1078,22 @@ class BrowserSession:
         self._need_running()
         return self._snapshot()
 
+    def op_tabs(self) -> List[dict]:
+        """The tabs open in this window, in the order they opened (NS-20.2-2). Reads only: no tab is
+        switched, reloaded or closed. A title is the page author's text, so callers mark it as data."""
+        self._need_running()
+        rows = []
+        for page in list(self._ctx.pages if self._ctx else []):
+            if page.is_closed():
+                continue
+            try:
+                title = page.title()
+            except Exception:
+                title = ""
+            rows.append({"index": len(rows) + 1, "title": str(title or "")[:200],
+                         "url": str(page.url or ""), "current": page is self._page})
+        return rows
+
     def op_scroll(self, direction: str) -> dict:
         self._need_running()
         d = (direction or "down").lower()
@@ -1944,6 +1960,23 @@ def tool_read(text_offset: int = 0) -> str:
     except Exception as e:
         return f"browser_read error: {e}"
     return _read_out(s, snap, int(text_offset or 0))
+
+
+def tool_tabs() -> str:
+    """Every tab open in Friday's browser window, marking the one Friday is on (NS-20.2-2)."""
+    s = session(create=False)
+    if s is None or not s.running:
+        return "Friday's browser is not open. Use browser_open(url) first."
+    try:
+        rows = s.call(s.op_tabs)
+    except Exception as e:
+        return f"browser_tabs error: {e}"
+    lines = [UNTRUSTED_OPEN, f"--- open tabs ({len(rows)}) ---"]
+    for r in rows:
+        lines.append(f"[{r['index']}] {r['title'] or '(no title)'} | {r['url']}"
+                     + (" (current)" if r["current"] else ""))
+    lines.append(UNTRUSTED_CLOSE)
+    return "\n".join(lines)
 
 
 def tool_scroll(direction: str) -> str:
