@@ -100,11 +100,23 @@ MYTHOS_LISTING = [{"id": "anthropic/claude-mythos-5.2", "label": "Anthropic: Cla
 
 
 def test_recalled_models_absent(monkeypatch):
-    # Mythos 5 was never shipped. Fable 5 is now a live model (added v5.1).
-    _aggregator_lists(monkeypatch, MYTHOS_LISTING)
+    # Mythos 5 was never shipped, so nothing Friday itself ships names a Mythos id. Fable 5 is a live model (v5.1).
+    _aggregator_lists(monkeypatch, [])
     cat = build_catalog()
     ids = " ".join(e["id"] + e["label"] for e in cat["models"]).lower()
     assert "mythos" not in ids
+
+
+def test_an_aggregator_listing_never_puts_a_recalled_model_in_a_picker(monkeypatch):
+    # What an aggregator lists is browse material: it is in `models`, marked discovery and not curated, and no
+    # role picker offers it.
+    _aggregator_lists(monkeypatch, MYTHOS_LISTING)
+    cat = build_catalog()
+    listed = [e for e in cat["models"] if "mythos" in e["id"].lower()]
+    assert listed, "the stubbed aggregator listing did not reach the catalog"
+    assert all(e["curated"] is False and e.get("source") == "discovery" for e in listed), listed
+    for role, entries in cat["roles"].items():
+        assert not [e["id"] for e in entries if "mythos" in e["id"].lower()], role
 
 
 def test_catalog_includes_sonnet5_and_fable5():
