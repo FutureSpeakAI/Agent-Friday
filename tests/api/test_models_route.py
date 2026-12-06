@@ -19,8 +19,25 @@ def test_models_route_reports_selected(client):
         assert key in data["selected"]
 
 
-def test_models_route_no_recalled_models(client):
+def _aggregator_lists(monkeypatch, listing):
+    """Discovery without the network: an api-discovery aggregator (OpenRouter and the like) lists `listing`;
+    hosted-native providers and everything else list nothing. The served catalog is recomputed around it."""
+    from agent_friday.services import model_catalog as mc, warm_cache
+
+    def fake(provider):
+        if (provider.get("discovery") or {}).get("mode") == "api" and provider.get("type") not in mc.HOSTED_NATIVE_TYPES:
+            return [dict(m) for m in listing], False
+        return [], False
+    monkeypatch.setattr(mc, "_discovered_models", fake)
+    warm_cache.invalidate("model_catalog")
+
+
+MYTHOS_LISTING = [{"id": "anthropic/claude-mythos-5.2", "label": "Anthropic: Claude Mythos 5.2"}]
+
+
+def test_models_route_no_recalled_models(client, monkeypatch):
     # Mythos 5 was never shipped; Fable 5 is now a live model (added v5.1).
+    _aggregator_lists(monkeypatch, MYTHOS_LISTING)
     data = client.get("/api/models").get_json()
     blob = " ".join(m["id"] + m["label"] for m in data["models"]).lower()
     assert "mythos" not in blob
