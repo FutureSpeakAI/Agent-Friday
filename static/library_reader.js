@@ -374,7 +374,7 @@
 .lr-md code,.lr-md pre{font-family:var(--fr-font-mono);font-size:var(--fr-text-sm)}
 .lr-md pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--fr-cyan-soft);padding:8px;border-radius:6px}
 .lr-link{color:var(--fr-cyan);text-decoration:underline dotted}
-.lr-media{width:100%;max-height:70vh;background:#000;border-radius:8px}
+.lr-media{width:100%;max-height:70vh;background:var(--fr-surface);border-radius:8px}
 audio.lr-media{background:transparent}
 .lr-empty{color:var(--fr-dim);font-size:var(--fr-text-md);padding:12px;display:flex;gap:10px;align-items:center}
 @media (max-width:900px){.lr-cols{grid-template-columns:1fr}}
