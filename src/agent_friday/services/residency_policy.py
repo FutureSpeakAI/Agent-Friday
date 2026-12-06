@@ -1598,6 +1598,19 @@ def _placement(entry, role, device, num_ctx, status, vram_mib):
     }
 
 
+def _gpu_index(device):
+    """The card index of a "gpu:N" or "gpu:N+cpu" device, else None.
+
+    A partial placement is written "gpu:N+cpu"; reading the text after the colon
+    as an integer meant int("0+cpu") and stopped every Friday start before the Arbiter was set
+    (12-04 .. 12-05: no local seat at all)."""
+    s = str(device or "")
+    if not s.startswith("gpu:"):
+        return None
+    head = s[4:].split("+", 1)[0]
+    return int(head) if head.isdigit() else None
+
+
 def _cpu_seat(role, model_id):
     return {"role": role, "model_id": model_id, "backend": "cpu-service",
             "device": "cpu", "num_ctx": None, "offload": {},
@@ -1709,10 +1722,9 @@ def _apply_overrides(seats, refusals, overrides, entries, free, budgets,
             big = role in _big_roles
             # The seat being replaced gives its card space back first.
             _back = None
-            if cur and str(cur.get("device", "")).startswith("gpu:") and \
+            if cur and _gpu_index(cur.get("device")) is not None and \
                     cur.get("vram_mib"):
-                _back = (int(str(cur["device"]).split(":")[1]),
-                         int(cur["vram_mib"]))
+                _back = (_gpu_index(cur["device"]), int(cur["vram_mib"]))
                 free[_back[0]] = free.get(_back[0], 0) + _back[1]
             alt, _r = sized(entry, role, cur["status"] if cur else "pinned",
                             helper=not big, allow_partial=big,
@@ -2179,8 +2191,8 @@ def plan_chain(profile: dict, entries: list, stages: list,
     # either figure alone.
     gpu_used: dict = {}
     for role, dev in current_device.items():
-        if dev and str(dev).startswith("gpu:"):
-            idx = int(dev.split(":")[1])
+        idx = _gpu_index(dev)
+        if idx is not None:
             gpu_used[idx] = gpu_used.get(idx, 0) + current_vram.get(role, 0)
 
     out_stages: list = []
@@ -2231,8 +2243,8 @@ def plan_chain(profile: dict, entries: list, stages: list,
                 est += load_s
             loads.append(mid)
             dev = current_device.get(role)
-            if dev and str(dev).startswith("gpu:"):
-                gidx = int(dev.split(":")[1])
+            gidx = _gpu_index(dev)
+            if gidx is not None:
                 gpu_used[gidx] = gpu_used.get(gidx, 0) + current_vram.get(
                     role, 0)
         if loads:
