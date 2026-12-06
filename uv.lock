@@ -145,7 +145,7 @@ requires-dist = [
     { name = "chromadb", marker = "extra == 'local'", specifier = ">=0.5" },
     { name = "colorama", specifier = ">=0.4" },
     { name = "comtypes", marker = "sys_platform == 'win32' and extra == 'all'", specifier = ">=1.4.16,<1.5" },
-    { name = "cryptography", specifier = ">=44" },
+    { name = "cryptography", specifier = ">=48" },
     { name = "faster-whisper", marker = "extra == 'all'", specifier = ">=1.0" },
     { name = "faster-whisper", marker = "extra == 'voice-local-lite'", specifier = ">=1.0" },
     { name = "feedparser", specifier = ">=6.0" },

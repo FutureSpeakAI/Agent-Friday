@@ -627,12 +627,23 @@ def _c_after_upgrade():
     return "healthy", "nothing_open"
 
 
+def _c_pqc():
+    """Post-quantum primitives (ML-KEM-768, ML-DSA-65, hybrid HPKE) really work in this runtime
+    (security/pqc/capability: tiny local round trips, no network, no keys kept)."""
+    from agent_friday.security.pqc import capability
+    gone = capability.missing()
+    if gone:
+        return "degraded", "pqc_missing:%s" % ",".join(gone)
+    return "healthy", "pqc_ready"
+
+
 CHECKS = (
     ("app_files", "application files", _c_versions),
     ("settings", "settings schema", _c_settings),
     ("settings_read", "settings schema", _c_settings_read),
     ("vault", "vault accessibility", _c_vault),
     ("governance_key", "key and credential availability", _c_governance_key),
+    ("pqc", "key and credential availability", _c_pqc),
     ("receipt_chain", "receipt chains", _c_ledger),
     ("receipt_completeness", "receipt chains", _c_receipt_completeness),
     ("outward_terminal", "receipt chains", _c_outward_terminal),
