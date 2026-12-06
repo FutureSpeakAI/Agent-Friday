@@ -145,7 +145,7 @@ def test_markdown_opens_as_formatted_text_that_cannot_run_or_reach_out(page):
     assert "no page image" not in reader.inner_text()
     page.wait_for_timeout(300)
     assert page.evaluate("window.__pwned") is None, "a script or handler in the document ran"
-    assert reader.locator("script, img, iframe, a[href]").count() == 0, "the document kept something live"
+    assert reader.locator("script, img, iframe, a").count() == 0, "the document kept something live"
     assert "a link" in reader.inner_text(), "a link's words should stay, as text"
     assert not [a for a in page.asked if a.startswith("REMOTE")], page.asked
     assert not [a for a in page.asked if a.startswith("page/1/")], "asked for a PDF page image of a Markdown file"
