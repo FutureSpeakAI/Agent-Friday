@@ -124,6 +124,121 @@ def list_roots() -> list:
     return out
 
 
+# ── the owner's PC (VIEWERS FB1) ───────────────────────────────────────────
+# The on-screen browser in the Library and Media reaches every drive. It is a separate scope: roots() above is also
+# read by Friday's own file actions (item_actions), skills, desktop targets and phones (pc_files), and none of those
+# widen. Everything resolve() and scan() enforce still holds here; this scope adds _PcZones: the system, other
+# accounts' profiles, application data and sign-in stores (services/path_policy's zones), never listed or served.
+# Spec: ftv/program/specs/VIEWERS_FILE_BROWSER_STORM_2026-12-06.md section 3.
+
+PC_SCOPE = 'pc'
+PLACE_LABELS = {'home': 'Home', 'pictures': 'Pictures', 'music': 'Music', 'videos': 'Videos'}
+#: Files Windows keeps at a drive's top that are the system's own (memory, crash dumps).
+_SYSTEM_FILES = {'pagefile.sys', 'hiberfil.sys', 'swapfile.sys', 'dumpstack.log', 'dumpstack.log.tmp'}
+#: Folders at a drive's top that belong to Windows or to installed programs.
+_DRIVE_SYSTEM_DIRS = ('Windows', 'Program Files', 'Program Files (x86)', 'ProgramData', 'Recovery', '$Recycle.Bin',
+                      'System Volume Information', 'Config.Msi', '$WinREAgent', '$Windows.~BT', '$Windows.~WS')
+_SYSTEM_ENV = ('WINDIR', 'SystemRoot', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'ProgramData',
+               'ALLUSERSPROFILE')
+
+
+def _drives() -> list:
+    """This PC's drives as root paths (C:\\, D:\\ ...); '/' elsewhere."""
+    if os.name != 'nt':
+        return [Path('/')]
+    try:
+        return [Path(d) for d in os.listdrives()]
+    except AttributeError:                                  # Python < 3.12
+        import ctypes
+        mask = ctypes.windll.kernel32.GetLogicalDrives()
+        return [Path('%s:\\' % chr(65 + i)) for i in range(26) if mask >> i & 1]
+
+
+def drive_id(p: Path) -> str:
+    s = str(p).rstrip('\\/')
+    if len(s) == 2 and s[1] == ':':
+        return 'drive-' + s[0].lower()
+    return 'drive-' + hashlib.sha1(os.path.normcase(s or '/').encode()).hexdigest()[:10]
+
+
+def browse_roots() -> dict:
+    """The PC scope's roots: the known places (Home, Documents, Pictures ...), then every drive."""
+    from agent_friday.core import HOME
+    home = Path(HOME)
+    out = {'home': home}
+    for rid, p in roots().items():
+        out.setdefault(rid, p)
+    for rid, name in (('pictures', 'Pictures'), ('music', 'Music'), ('videos', 'Videos')):
+        out.setdefault(rid, home / name)
+    for d in _drives():
+        out.setdefault(drive_id(d), d)
+    return out
+
+
+def _label(root_id: str, p: Path) -> str:
+    if root_id.startswith('drive-'):
+        s = str(p).rstrip('\\/')
+        return s if len(s) == 2 and s[1] == ':' else (p.name or s or '/')
+    return PLACE_LABELS.get(root_id) or ROOT_LABELS.get(root_id) or p.name or root_id
+
+
+def list_browse_roots() -> list:
+    out = []
+    for rid, p in browse_roots().items():
+        try:
+            exists = p.is_dir()
+        except OSError:
+            exists = False
+        out.append({'id': rid, 'label': _label(rid, p), 'available': bool(exists),
+                    'group': 'drives' if rid.startswith('drive-') else 'places'})
+    return out
+
+
+def _rmap(scope: str) -> dict:
+    return browse_roots() if scope == PC_SCOPE else roots()
+
+
+class _PcZones:
+    """The places the PC scope never lists or serves, prepared once per scan: path_policy's refused zones for reading
+    (Friday's own state, application data, sign-in and history stores), the system's folders and files, and every
+    other account's profile beside the owner's. Judged on real (resolved) paths, case-folded."""
+
+    def __init__(self):
+        from agent_friday.core import HOME
+        zones = []
+        try:
+            from agent_friday.services import path_policy
+            zones += [z for z, _label in path_policy._off_limits('read')]
+        except Exception as e:                                  # fail closed: refuse the whole scope
+            _log.warning('path policy unavailable, PC browsing refused: %s', e)
+            raise Denied('the privacy rules could not be read, so browsing this PC is off')
+        for var in _SYSTEM_ENV:
+            v = os.environ.get(var)
+            if v:
+                zones.append(Path(v))
+        for d in _drives():
+            zones += [d / n for n in _DRIVE_SYSTEM_DIRS]
+        self.zones = []
+        for z in zones:
+            try:
+                self.zones.append(os.path.normcase(str(Path(z).resolve(strict=False))))
+            except OSError:
+                self.zones.append(os.path.normcase(str(z)))
+        home = Path(HOME).resolve(strict=False)
+        self.home = os.path.normcase(str(home))
+        # C:\Users: only the owner's own profile in it is shown. Only when home really sits in a Users folder: a home
+        # at D:\Me must not hide the rest of D:.
+        self.users = os.path.normcase(str(home.parent)) if home.parent.name.lower() == 'users' else None
+
+    def denied(self, real: str) -> bool:
+        n = os.path.normcase(real)
+        if os.path.basename(n) in _SYSTEM_FILES:
+            return True
+        if any(_under(n, z) for z in self.zones):
+            return True
+        return bool(self.users) and _under(n, self.users) and n != self.users and not _under(n, self.home)
+
+
 def _excluded(root_real: Path = None) -> list:
     """Friday's home and vault, as normcased real paths. When an exposed root
     itself lives inside Friday's home (Creations does, when the Desktop is
@@ -226,16 +341,17 @@ class _DenyMatcher:
         return False
 
 
-def resolve(root_id: str, rel: str = '') -> Path:
-    """The real path for (root, relative path), or Denied."""
-    rmap = roots()
+def resolve(root_id: str, rel: str = '', scope: str = '') -> Path:
+    """The real path for (root, relative path), or Denied. scope='pc' is the owner's on-screen browser (drives,
+    Home), which also refuses _PcZones."""
+    rmap = _rmap(scope)
     if root_id not in rmap:
         raise Denied(f'unknown folder {root_id!r}')
     root = rmap[root_id]
     try:
         root_real = root.resolve(strict=True)
     except (OSError, RuntimeError):
-        raise Denied(f'{ROOT_LABELS.get(root_id, root_id)} is not available on this computer')
+        raise Denied(f'{_label(root_id, root)} is not available on this computer')
     rel = (rel or '').replace('\\', '/').strip('/')
     parts = [s for s in rel.split('/') if s not in ('', '.')]
     for seg in parts:
@@ -256,6 +372,8 @@ def resolve(root_id: str, rel: str = '') -> Path:
             raise Denied('hidden or private file')
     if any(_under(rs, ex) for ex in _excluded(root_real)):
         raise Denied("Friday's own data is not browsable")
+    if scope == PC_SCOPE and _PcZones().denied(str(real)):
+        raise Denied('that is a system, account or sign-in folder, which is not shown')
     cur = root_real
     for seg in parts:
         cur = cur / seg
@@ -276,20 +394,21 @@ def resolve(root_id: str, rel: str = '') -> Path:
 # ── scan ───────────────────────────────────────────────────────────────────
 
 def scan(root_id: str, rel: str = '', *, limit: int = DEFAULT_LIMIT,
-         max_depth: int = 6, budget_s: float = SCAN_BUDGET_S) -> dict:
+         max_depth: int = 6, budget_s: float = SCAN_BUDGET_S, scope: str = '') -> dict:
     """Breadth-first listing under (root, rel). Breadth-first so a truncated
     scan keeps the whole top of the tree rather than one deep branch.
 
     entries: [relpath, is_dir, size, mtime] with relpath relative to the root
     (forward slashes). Folder sizes are the sum of listed descendants."""
-    base = resolve(root_id, rel)
+    base = resolve(root_id, rel, scope)
     if not base.is_dir():
         raise Denied('not a folder')
     limit = max(1, min(int(limit or DEFAULT_LIMIT), MAX_LIMIT))
     max_depth = max(1, min(int(max_depth or 6), MAX_DEPTH))
-    root_real = roots()[root_id].resolve()
+    root_real = _rmap(scope)[root_id].resolve()
     excluded = _excluded(root_real)
     deny = _DenyMatcher()
+    zones = _PcZones() if scope == PC_SCOPE else None
     t0 = time.monotonic()
     entries: list = []
     index_of: dict = {}
@@ -319,7 +438,7 @@ def scan(root_id: str, rel: str = '', *, limit: int = DEFAULT_LIMIT,
                 continue
             real = de.path
             nreal = os.path.normcase(real)
-            if any(_under(nreal, ex) for ex in excluded) or deny.denied(real)                     or (is_dir and is_friday_home_copy(real)):
+            if any(_under(nreal, ex) for ex in excluded) or deny.denied(real) or (zones and zones.denied(real))                     or (is_dir and is_friday_home_copy(real)):
                 skipped += 1
                 continue
             try:
@@ -344,7 +463,7 @@ def scan(root_id: str, rel: str = '', *, limit: int = DEFAULT_LIMIT,
                 entries[pi][2] += e[2]
                 pr = entries[pi][0].rsplit('/', 1)[0] if '/' in entries[pi][0] else None
                 pi = index_of.get(pr) if pr else None
-    return {'root': root_id, 'label': ROOT_LABELS.get(root_id, root_id),
+    return {'root': root_id, 'label': _label(root_id, root_real),
             'path': base_rel, 'entries': entries, 'truncated': truncated,
             'creations_prefix': _creations_prefix(root_real),
             'skipped': skipped, 'elapsed_ms': int((time.monotonic() - t0) * 1000)}
@@ -483,10 +602,10 @@ def _image(p: Path, size: int):
     return im
 
 
-def thumbnail(root_id: str, rel: str, size: int = 128):
+def thumbnail(root_id: str, rel: str, size: int = 128, scope: str = ''):
     """(webp bytes, etag) for a file's thumbnail, or None when the type has
     none. Cached under Friday's home keyed by path, mtime, size and version."""
-    p = resolve(root_id, rel)
+    p = resolve(root_id, rel, scope)
     if not p.is_file():
         return None
     size = min(THUMB_SIZES, key=lambda s: abs(s - int(size or 128)))
@@ -546,8 +665,8 @@ def serve_type(p: Path) -> tuple:
     return 'application/octet-stream', False
 
 
-def text_preview(root_id: str, rel: str) -> dict:
-    p = resolve(root_id, rel)
+def text_preview(root_id: str, rel: str, scope: str = '') -> dict:
+    p = resolve(root_id, rel, scope)
     if not p.is_file():
         raise Denied('not a file')
     with open(p, 'rb') as f:
@@ -559,8 +678,8 @@ def text_preview(root_id: str, rel: str) -> dict:
             'text': raw[:TEXT_PREVIEW_BYTES].decode('utf-8', errors='replace')}
 
 
-def open_default(root_id: str, rel: str) -> dict:
-    p = resolve(root_id, rel)
+def open_default(root_id: str, rel: str, scope: str = '') -> dict:
+    p = resolve(root_id, rel, scope)
     if p.is_file() and p.suffix.lower().lstrip('.') not in OPENABLE_EXTS:
         raise Denied(f'Friday does not launch {p.suffix or "this"} files; use Reveal instead')
     if sys.platform == 'win32':
@@ -572,8 +691,8 @@ def open_default(root_id: str, rel: str) -> dict:
     return {'opened': p.name}
 
 
-def reveal(root_id: str, rel: str) -> dict:
-    p = resolve(root_id, rel)
+def reveal(root_id: str, rel: str, scope: str = '') -> dict:
+    p = resolve(root_id, rel, scope)
     if sys.platform == 'win32':
         subprocess.Popen(['explorer', f'/select,{p}'])
     elif sys.platform == 'darwin':
