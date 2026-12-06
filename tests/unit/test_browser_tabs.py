@@ -10,6 +10,7 @@ Local pages on 127.0.0.1 in headless Chromium with a throwaway profile; nothing 
 from __future__ import annotations
 
 import os
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -71,16 +72,21 @@ def sess(home, tmp_path, monkeypatch):
     s = bs.BrowserSession(headless=True, allow_local=True)
     bs.use_session(s)
     yield s
-    bs.use_session(None)
-    s.shutdown()
+    bs.use_session(None)          # shuts the session down
     taint.reset()
 
 
-def _num(page_text: str, needle: str) -> int:
-    for line in page_text.splitlines():
-        if line.startswith("[") and needle in line:
-            return int(line[1:line.index("]")])
-    raise AssertionError(f"no element with {needle!r} in:\n{page_text}")
+def _tab_lines(text: str) -> list:
+    return [ln for ln in text.splitlines() if re.match(r"\[\d+\] ", ln)]
+
+
+def _second_tab(sess, url: str) -> None:
+    """A page opening a new tab, as a target=_blank link or window.open does: the context gains a page and
+    Friday moves onto it (BrowserSession._on_page)."""
+    def go():
+        page = sess._ctx.new_page()
+        page.goto(url, wait_until="domcontentloaded")
+    sess.call(go)
 
 
 def test_with_no_browser_open_it_says_so(home, monkeypatch):
@@ -89,11 +95,11 @@ def test_with_no_browser_open_it_says_so(home, monkeypatch):
 
 
 def test_it_lists_every_open_tab_and_marks_the_current_one(sess, server):
-    out = bs.tool_open(server + "/start")
-    assert "Winter sailings" in bs.tool_click(_num(out, "Winter sailings"))
+    bs.tool_open(server + "/start")
+    _second_tab(sess, server + "/other")
     tabs = bs.tool_tabs()
     assert tabs.startswith(bs.UNTRUSTED_OPEN) and tabs.rstrip().endswith(bs.UNTRUSTED_CLOSE)
-    lines = [ln for ln in tabs.splitlines() if ln.startswith("[")]
+    lines = _tab_lines(tabs)
     assert len(lines) == 2, tabs
     first, second = lines
     assert "Harbour timetable" in first and server + "/start" in first and "current" not in first
@@ -101,11 +107,13 @@ def test_it_lists_every_open_tab_and_marks_the_current_one(sess, server):
     rows = sess.call(sess.op_tabs)
     assert [r["current"] for r in rows] == [False, True]
     assert [r["index"] for r in rows] == [1, 2]
+    # Friday's own "[Friday] " title marker is not the page's title.
+    assert [r["title"] for r in rows] == ["Harbour timetable", "Winter sailings"]
 
 
 def test_a_closed_tab_leaves_the_list(sess, server):
-    out = bs.tool_open(server + "/start")
-    bs.tool_click(_num(out, "Winter sailings"))
+    bs.tool_open(server + "/start")
+    _second_tab(sess, server + "/other")
     sess.call(lambda: sess._page.close())
     rows = sess.call(sess.op_tabs)
     assert [r["title"] for r in rows] == ["Harbour timetable"]

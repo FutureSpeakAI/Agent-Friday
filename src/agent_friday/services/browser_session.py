@@ -1087,10 +1087,12 @@ class BrowserSession:
             if page.is_closed():
                 continue
             try:
-                title = page.title()
+                title = str(page.title() or "")
             except Exception:
                 title = ""
-            rows.append({"index": len(rows) + 1, "title": str(title or "")[:200],
+            if title.startswith(TITLE_PREFIX):        # Friday's own marker, not the page's title
+                title = title[len(TITLE_PREFIX):]
+            rows.append({"index": len(rows) + 1, "title": title[:200],
                          "url": str(page.url or ""), "current": page is self._page})
         return rows
 
