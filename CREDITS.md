@@ -186,6 +186,15 @@ tasks, old way against new, before the owner decides whether to keep it) were
 informed by the idea of probing harness edits in Harness² (Xu et al., 2026). No
 code from it is used; the trials, tasks and grader are Friday's own.
 
+### Jankurai (github.com/neverhuman/jankurai-audit, github.com/neverhuman/jankurai-action)
+License: MIT | neverhuman
+
+A static repository auditor that scores a repo and lists findings with repair
+hints. Friday's CI can run it on demand as a report-only second opinion
+(`.github/workflows/jankurai.yml`: started by hand, advisory, never blocks,
+pinned by commit). It runs on GitHub's runner only; this repository contains
+none of its code or binaries, and it is not part of what Friday ships.
+
 ## Open Source Dependencies
 Every third-party component Friday ships, installs or downloads, with its
 version, license and license text, is listed in THIRD_PARTY_LICENSES.md; the
