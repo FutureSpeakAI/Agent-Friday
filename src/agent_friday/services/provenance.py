@@ -183,6 +183,62 @@ def normalize_license(license: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 #  MANIFEST BUILD + SIGN
 # ═══════════════════════════════════════════════════════════════════════════
 
+def requested() -> Dict[str, Any]:
+    """Who asked for the thing being made, and from where (NS-42.1-2), read from the running call's context.
+
+    member: the household member ("owner" on this PC; a paired device's bound member, or "unknown").
+    device: {"kind": "pc"} for this PC, or a paired device's {"kind", "id"} when the call names one.
+    surface: where the request came from (chat, voice-live, tv_gateway...), "background" for a background run,
+    "page" for a press on Friday's page, "this_pc" otherwise. origin (phone, channel) when the call was not the
+    owner's own screen. conversation_id and job_id when there is one. Never raises; reads only modules already
+    loaded, so a manifest built outside a turn costs no import."""
+    import sys
+    out: Dict[str, Any] = {"member": "owner", "device": {"kind": "pc"}}
+    surface = origin = ""
+    conv = job_id = None
+    ctx: Dict[str, Any] = {}
+    try:
+        ag = sys.modules.get("agent_friday.services.agent")
+        if ag is not None:
+            ctx = dict(ag._CURRENT_TOOL_CONTEXT.get() or {})
+            surface = str(ag._CURRENT_SURFACE.get() or ctx.get("surface") or "")
+            origin = str(ag._CURRENT_ORIGIN.get() or ctx.get("origin") or "")
+            conv = ag._CURRENT_CONVERSATION.get() or None
+        bg = sys.modules.get("agent_friday.services.background_gate")
+        job = bg.CURRENT_JOB.get() if bg is not None else None
+        if isinstance(job, dict) and job.get("id"):
+            job_id = str(job["id"])
+    except Exception:
+        pass
+    dev_id = ctx.get("device_id")
+    if dev_id:
+        out["device"] = {"kind": str(ctx.get("device_kind") or "device")[:40], "id": str(dev_id)[:80]}
+        member = None
+        try:
+            from agent_friday.tv_gateway import household
+            member = household.member_for_device(str(dev_id))
+        except Exception:
+            member = None
+        out["member"] = str(member or "unknown")[:80]
+    if not surface:
+        if job_id:
+            surface = "background"
+        else:
+            try:
+                from flask import has_request_context
+                surface = "page" if has_request_context() else "this_pc"
+            except Exception:
+                surface = "this_pc"
+    out["surface"] = surface[:40]
+    if origin:
+        out["origin"] = origin[:40]
+    if conv:
+        out["conversation_id"] = str(conv)[:120]
+    if job_id:
+        out["job_id"] = job_id[:120]
+    return out
+
+
 def build_manifest(artifact_path, *, tool_chain: Optional[List[Dict[str, Any]]] = None,
                    sources: Optional[List[Dict[str, Any]]] = None,
                    license: Optional[Dict[str, Any]] = None,
@@ -191,7 +247,7 @@ def build_manifest(artifact_path, *, tool_chain: Optional[List[Dict[str, Any]]] 
                    friday_version: Optional[str] = None) -> Dict[str, Any]:
     """Build a C2PA-aligned ContentCredential for an artifact on disk.
 
-    Captures WHO (user_id + agent_id), WHEN, WHAT (filename/mime/content_hash/
+    Captures WHO (user_id + agent_id, and who asked and from where: requested()), WHEN, WHAT (filename/mime/content_hash/
     bytes), HOW (tool_chain), the SOURCES edge list (provenance DAG), and the
     creator-set LICENSE. Does NOT sign — call sign_manifest() (or write()).
     Never raises; on any error returns a best-effort manifest.
@@ -213,6 +269,7 @@ def build_manifest(artifact_path, *, tool_chain: Optional[List[Dict[str, Any]]] 
         "type": "ContentCredential",
         "version": MANIFEST_VERSION,
         "creator": {"user_id": user_id(), "agent_id": agent_id()},
+        "requested": requested(),
         "created": created,
         "timestamp_proof": {"type": "local-ledger"},   # RFC-3161 attached opportunistically
         "artifact": {

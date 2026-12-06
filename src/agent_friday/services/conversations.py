@@ -475,6 +475,88 @@ def find(cid: str, message_id: str) -> dict | None:
     return None
 
 
+class BranchError(RuntimeError):
+    """A branch was refused because something it must check could not be checked."""
+
+
+def _is_off_record(m: dict) -> bool:
+    return bool(m.get("off_record") or (m.get("meta") or {}).get("off_record"))
+
+
+def branch(cid: str, at_message_id: str) -> dict | None:
+    """A new conversation holding copies of the lines up to and including this message (NS-21.4-5).
+
+    TRANSCRIPT ONLY, NEVER A SECOND MEMORY. The copies are written straight to the new messages.jsonl, not through
+    `append()`: no title is taken from them, no turn is counted twice in search, and nothing reaches the memory
+    hooks that run after a live turn. Each copy carries ``meta.copied_from`` ({cid, mid}), and
+    conversation_fts._indexable refuses such a line, so neither the search index nor a vector-memory rebuild from
+    the transcripts holds a second copy of what the original already holds; a turn the owner forgot stays out of
+    both. Messages written in the branch afterwards go through `append()` like any other turn.
+
+    A TURN THE OWNER FORGOT NEVER ENTERS A BRANCH. Forget-person keeps the transcript and records the message id
+    (conversation_fts.forget_turns); the replay paths hide a forgotten turn by that id. A copy has a new id, so a
+    forgotten turn (by its own id, or, for a line that is itself a copy, by the turn it came from) is left out and is
+    never a branch point, and the forgotten list is read strictly: when it cannot be read the branch is refused
+    (BranchError) rather than risk carrying a forgotten turn out under a new id. A copy of a copy keeps the original
+    turn's ``copied_from``, so a turn forgotten after the branch is still caught by conversation_fts.forgotten_messages
+    in every replay.
+
+    Off-the-record lines are never copied and are never a branch point. The branch keeps the source's
+    outside-content mark (a pre-approved send is never used in it either), project, seat and codebase. Returns the
+    new conversation, or None when the conversation or the message is unknown (or the conversation was deleted).
+    Held by tests/unit/test_conversation_branch.py.
+    """
+    if not at_message_id or was_deleted(cid):
+        return None
+    with _LOCK:
+        src = load(cid)
+        if src is None:
+            return None
+        stored = _stored_messages(cid)
+        cut = next((i for i, m in enumerate(stored) if m.get("id") == at_message_id), None)
+        if cut is None or _is_off_record(stored[cut]):
+            return None
+        head = stored[:cut + 1]
+
+        def origin(m):
+            src = (m.get("meta") or {}).get("copied_from")
+            if isinstance(src, dict) and src.get("mid"):
+                return {"cid": src.get("cid"), "mid": src.get("mid")}
+            return {"cid": cid, "mid": m.get("id")}
+
+        try:
+            from agent_friday.services import conversation_fts
+            gone = conversation_fts.forgotten_ids_strict(
+                {str(m.get("id")) for m in head if m.get("id")} | {str(origin(m)["mid"]) for m in head})
+        except Exception as e:
+            raise BranchError("the list of forgotten turns could not be read (%s), so nothing was copied"
+                              % type(e).__name__) from e
+
+        def forgotten(m):
+            return str(m.get("id")) in gone or str(origin(m)["mid"]) in gone
+
+        if forgotten(stored[cut]):
+            return None
+        copies = []
+        for m in head:
+            if _is_off_record(m) or forgotten(m):
+                continue
+            c = json.loads(json.dumps(m))
+            c["id"] = secrets.token_hex(8)
+            c["meta"] = dict(c.get("meta") or {}, copied_from=origin(m))
+            copies.append(c)
+        conv = _blank(new_id(), ("Branch of " + str(src.get("title") or "chat"))[:80])
+        for k in ("seat", "project", "codebase", "outside_content"):
+            if src.get(k) is not None:
+                conv[k] = src[k]
+        conv["branched_from"] = {"cid": cid, "mid": at_message_id}
+        conv["totals"] = {"turns": sum(1 for c in copies if c.get("role") == "user"), "cost_usd": 0.0, "tokens": 0}
+        _dir(conv["id"]).mkdir(parents=True, exist_ok=True)
+        _atomic_write(_dir(conv["id"]) / "messages.jsonl",
+                      "".join(json.dumps(c, ensure_ascii=False) + "\n" for c in copies))
+        return save(conv)
+
+
 def set_meta(cid: str, message_id: str, **fields) -> bool:
     """Merge `fields` into one message's meta, in place. True when it was found.
 
@@ -532,6 +614,38 @@ def rewrite(cid: str, fn) -> int:
             _atomic_write(p, "\n".join(lines) + "\n")
             _fts("resync", cid)
         return changed
+
+
+def _copied_from(m: dict) -> dict:
+    cf = (m.get("meta") or {}).get("copied_from") if isinstance(m, dict) else None
+    return cf if isinstance(cf, dict) else {}
+
+
+def copies_of(cid: str, mid: str) -> list[tuple[str, str]]:
+    """Every copy of message `mid` of conversation `cid` in a branch, as (branch id, copy id). A copy keeps its
+    original's {cid, mid} through a branch of a branch (branch()), so one look finds them all."""
+    out = []
+    for c in list_all(include_archived=True):
+        bid = c.get("id")
+        if not c.get("branched_from") or not bid or bid == cid:
+            continue
+        for m in _stored_messages(bid):
+            cf = _copied_from(m)
+            if cf.get("cid") == cid and cf.get("mid") == mid and m.get("id"):
+                out.append((bid, str(m["id"])))
+    return out
+
+
+def branches_holding(cid: str) -> list[tuple[dict, int]]:
+    """The branches that hold lines copied from conversation `cid`, with how many: (conversation record, count)."""
+    out = []
+    for c in list_all(include_archived=True):
+        if not c.get("branched_from") or c.get("id") == cid:
+            continue
+        n = sum(1 for m in _stored_messages(c["id"]) if _copied_from(m).get("cid") == cid)
+        if n:
+            out.append((c, n))
+    return out
 
 
 def delete_lines(cid: str, match, on_match=None) -> int:

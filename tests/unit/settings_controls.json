@@ -1963,6 +1963,34 @@
  {
   "section": "Voice",
   "panel": "Voice & Tracking",
+  "label": "Never listen in: program names, comma separated",
+  "kind": "text-input",
+  "keys": [
+   "push_to_transcribe_denylist"
+  ],
+  "route": "POST /api/settings",
+  "reader_file": "src/agent_friday/friday_tray.py",
+  "reader_needle": "denylist = [str(x) for x in (s.get(\"push_to_transcribe_denylist\") or []) if str(x).strip()]",
+  "status": "ok",
+  "note": "Shown only while the feature is on. The tray hands the list to PushToTalk.set_denylist; names are normalised like computer-control grants (NS-22.10-6)."
+ },
+ {
+  "section": "Voice",
+  "panel": "Voice & Tracking",
+  "label": "Review before typing",
+  "kind": "toggle",
+  "keys": [
+   "push_to_transcribe_review"
+  ],
+  "route": "POST /api/settings",
+  "reader_file": "src/agent_friday/friday_tray.py",
+  "reader_needle": "review_on = s.get(\"push_to_transcribe_review\") is True",
+  "status": "ok",
+  "note": "Shown only while the feature is on. The tray hands the card's editable field to PushToTalk.set_review; Esc or no answer types nothing (NS-22.10-4)."
+ },
+ {
+  "section": "Voice",
+  "panel": "Voice & Tracking",
   "label": "Piper voice",
   "kind": "select (one option)",
   "keys": [
@@ -2647,6 +2675,20 @@
   "reader_needle": "agentSettings.landing_mode",
   "status": "ok",
   "note": "Other writers (not Settings controls): the start-screen itself (index.html:67461) and the show_my_day voice tool (services/agent.py:3458)."
+ },
+ {
+  "section": "Appearance",
+  "panel": "What Friday weighs on Home",
+  "label": "Needs you / Time / Your goals / Who it is from / Recent (Off / Low / Normal / High, recommended marked)",
+  "kind": "button group",
+  "keys": [
+   "priority_weights"
+  ],
+  "route": "POST /api/settings",
+  "reader_file": "src/agent_friday/services/priority_weights.py",
+  "reader_needle": "_settings().get(\"priority_weights\")",
+  "status": "ok",
+  "note": "Home's order moves only when a weight differs from the recommended one (NS-4.3-3)."
  },
  {
   "section": "Appearance",
@@ -3844,6 +3886,20 @@
   "reader_needle": "\"artifact_panel_enabled\": True",
   "status": "fixed",
   "note": "The chat shell and artifact_put now honour the switch."
+ },
+ {
+  "section": "Privacy & Data",
+  "panel": "Vault",
+  "label": "Lock the vault after (5 minutes / 15 minutes (recommended) / 30 minutes / 1 hour / 4 hours / Never)",
+  "kind": "button group",
+  "keys": [
+   "vault_relock_minutes"
+  ],
+  "route": "POST /api/settings",
+  "reader_file": "src/agent_friday/services/vault_lock.py",
+  "reader_needle": "get(\"vault_relock_minutes\", DEFAULT_MINUTES)",
+  "status": "ok",
+  "note": "Re-opening takes the device unlock on a paired phone or tablet (NS-26.6-3)."
  },
  {
   "section": "Privacy & Data",

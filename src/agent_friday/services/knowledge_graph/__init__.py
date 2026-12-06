@@ -49,6 +49,9 @@ KG_DEFAULT_SETTINGS = {
         "conversations": True,
         "cognitive": True,
         "soul": True,
+        # What Friday made (Library cards made by Friday), labelled made_by_friday and never evidence of a
+        # person or an event (indexer._media_chunks; Stephen 2026-12-02 20:00).
+        "media": True,
     },
     "mention_edges": True,               # Tier A implicit title-mention edges
     "community_mode": "auto",            # "auto" | "links" | "section"

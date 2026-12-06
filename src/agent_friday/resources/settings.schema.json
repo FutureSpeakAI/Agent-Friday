@@ -1168,6 +1168,26 @@
    },
    "type": "object"
   },
+  "priority_weights": {
+   "properties": {
+    "from_you": {
+     "type": "number"
+    },
+    "goals": {
+     "type": "number"
+    },
+    "needs_you": {
+     "type": "number"
+    },
+    "recent": {
+     "type": "number"
+    },
+    "time": {
+     "type": "number"
+    }
+   },
+   "type": "object"
+  },
   "providers": {
    "type": "object"
   },
@@ -1186,11 +1206,17 @@
   "push_to_transcribe": {
    "type": "boolean"
   },
+  "push_to_transcribe_denylist": {
+   "type": "array"
+  },
   "push_to_transcribe_hold_ms": {
    "type": "number"
   },
   "push_to_transcribe_hotkey": {
    "type": "string"
+  },
+  "push_to_transcribe_review": {
+   "type": "boolean"
   },
   "qa_gates": {
    "properties": {
@@ -1265,6 +1291,14 @@
    "properties": {
     "repos": {
      "type": "array"
+    }
+   },
+   "type": "object"
+  },
+  "research": {
+   "properties": {
+    "retention_days": {
+     "type": "number"
     }
    },
    "type": "object"
@@ -1637,6 +1671,9 @@
     }
    },
    "type": "object"
+  },
+  "vault_relock_minutes": {
+   "type": "number"
   },
   "voice_affective": {
    "type": "boolean"

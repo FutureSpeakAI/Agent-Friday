@@ -194,18 +194,29 @@ def _lexical(query: str):
     return out / top if top else out
 
 
-def select(tools, query: str, k: int = _DEFAULT_K):
-    """Names of the tools this turn should carry, or None for "send all".
+def _ranked(tools, query: str, k: int):
+    """Up to `k` names best first, or None.
 
-    None is not a failure signal the caller should log loudly; it is the
-    honest answer whenever the index is unavailable or the query is empty.
-    """
+    Laya ranks first (services/laya_tool_ranker, MODEL_TIERS S4: she is in charge of tools). When she has no
+    opinion -- her example index still building, or no encoder -- the hybrid below ranks, as before."""
     if not tools:
         return None
     if not (query or "").strip():
         return None
     if len(tools) <= k + len(CORE_TOOLS):
         return None          # nothing to save; don't risk a wrong cut
+    try:
+        from agent_friday.services import laya_tool_ranker
+        laya = laya_tool_ranker.rank(tools, query)
+    except Exception:
+        laya = None
+    if laya is not None:
+        return list(laya.order[:k])
+    return _hybrid_ranked(tools, query, k)
+
+
+def _hybrid_ranked(tools, query: str, k: int):
+    """The semantic + lexical hybrid: up to `k` names best first, cut at the score floor, or None."""
     if not _ensure_index(tools):
         return None
     try:
@@ -227,13 +238,37 @@ def select(tools, query: str, k: int = _DEFAULT_K):
             if float(score[i]) / best < _SCORE_FLOOR and picked:
                 break
             picked.append(names[i])
-        for c in CORE_TOOLS:
-            if c in names and c not in picked:
-                picked.append(c)
         return picked
     except Exception as e:
         _log.warning("tool selection failed (%s) -- sending all tools", e)
         return None
+
+
+def select(tools, query: str, k: int = _DEFAULT_K):
+    """Names of the tools this turn should carry, or None for "send all".
+
+    None is not a failure signal the caller should log loudly; it is the
+    honest answer whenever the index is unavailable or the query is empty.
+    """
+    picked = _ranked(tools, query, k)
+    if picked is None:
+        return None
+    names = [(t.get("name") or "") for t in tools]
+    for c in CORE_TOOLS:
+        if c in names and c not in picked:
+            picked.append(c)
+    return picked
+
+
+def rank(tools, query: str, k: int = _DEFAULT_K):
+    """The `k` tools that best match `query`, best first, or None.
+
+    `select` without its core set: for a search (`load_tools`), where every
+    name returned is a schema loaded, so a tool the query did not ask for is
+    not added. None when the selector cannot rank (no encoder, a short list,
+    an empty query); the caller keeps its own ranker.
+    """
+    return _ranked(tools, query, k)
 
 
 def rank_texts(texts, query: str):

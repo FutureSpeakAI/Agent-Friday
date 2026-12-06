@@ -283,6 +283,16 @@ def catalog_payload(profile: dict | None = None, *, beside_resident: bool = Fals
                       held=held.get(m["id"]))
             for m in sl.entries()]
     rows += [model_row(m, prof, installed=True, pinned_vram_mib=pv, pinned_ram_mib=pr) for m in store_models()]
+    # Friday's own adapters whose pinned files are already on this computer (FridayWeaver 2.0): offered
+    # with an Add action instead of Get, because there is nothing to download (services/local_adapters).
+    try:
+        from agent_friday.services import local_adapters
+        for m in local_adapters.catalogue_entries():
+            r = model_row(m, prof, installed=False, pinned_vram_mib=pv, pinned_ram_mib=pr)
+            r["add_local"] = True
+            rows.append(r)
+    except Exception:
+        pass
     return {"status": "ok", "machine": machine_line(prof), "models": rows,
             "calibration": mf.calibration_factor(), "beside_resident": beside_resident,
             "pinned_vram_mib": pv, "generated_at": time.time()}

@@ -359,6 +359,17 @@ _log = logging.getLogger("friday.google_accounts")
 #: "needs_reauth", "unreadable" or "disconnected". Cleared by a success.
 _LAST_PROBLEM: dict = {}
 
+#: A refresh token Google has refused, by account: a fingerprint of the token, never the token. Until
+#: the account's stored token changes (a reconnect writes a new one) it is not sent to Google again.
+#: Measured on the live server (11-30): two refused accounts were refreshed ~650 times an hour by the
+#: callers that poll Google state, each a round trip, a failed audit line and an index rewrite.
+#: Held by tests/unit/test_google_refused_refresh_is_not_retried.py.
+_REFUSED: dict = {}
+
+
+def _token_print(creds) -> str:
+    return hashlib.sha256(str(getattr(creds, "refresh_token", "") or "").encode("utf-8")).hexdigest()[:16]
+
 #: Exception names from a token refresh that mean "could not reach Google",
 #: not "Google said no". google.auth wraps transport failures in TransportError.
 _TRANSIENT_REFRESH_ERRORS = ("TransportError", "ConnectionError", "Timeout",
@@ -813,6 +824,10 @@ def credentials_for(account_id: str):
                        success=False, error="NoStoredToken")
         return None
     if creds.refresh_token and (creds.expired or not creds.valid):
+        if _REFUSED.get(account_id) == _token_print(creds):
+            # Google already refused this very token: asking again changes nothing.
+            _LAST_PROBLEM[account_id] = "needs_reauth"
+            return None
         try:
             from google.auth.transport.requests import Request as GoogleRequest
             creds.refresh(GoogleRequest())
@@ -830,8 +845,10 @@ def credentials_for(account_id: str):
                              _log_ref(account_id), type(e).__name__)
                 return None
             _LAST_PROBLEM[account_id] = "needs_reauth"
+            _REFUSED[account_id] = _token_print(creds)
             _mark_status(account_id, "needs_reauth")
             return None
+        _REFUSED.pop(account_id, None)
         try:
             _persist_token(account_id, creds)
         except Exception as e:

@@ -10,6 +10,9 @@ signed workspace edit (ws_view) hold here:
                                                      approval key's signature over SIGN_PREFIX + ws -> a grant
     DELETE /tv/v1/workspaces/<ws>/unlock             the device leaves; the grant in HEADER ends now
 
+Only a key the device's own unlock opens on every use (its PIN, or a fingerprint or face; unlock "device", not
+biometric) opens a private workspace, the vault's rule (vault_lock.unlock_refusal): a fingerprint-only key or a key that
+asks for nothing gets no challenge, no grant, and loses a grant it holds (MOBILE-PARITY 12-03 19:10, found on #1222).
 A grant opens that workspace for that device only, for at most OPEN_TTL_S, and lives only in this process (a restart
 ends every grant). ws_content serves a private block only to a request carrying a live grant (unlocked()).
 tests/unit/test_ws_private.py holds each rule.
@@ -40,6 +43,13 @@ _GRANT = re.compile(r"^[A-Za-z0-9_-]{24,64}$")
 _LOCK = threading.Lock()
 #: grant -> (device id, workspace, expires at)
 _GRANTS: dict = {}
+
+
+def device_unlock_key(dev: Optional[dict]) -> bool:
+    """The device's approval key asks for its own unlock on every use (PIN, or a fingerprint or face): never a
+    fingerprint-only key, never a key that asks for nothing. The rule vault_lock.unlock_refusal holds for the vault."""
+    key = device_pairing.approval_key(dev)
+    return key is not None and not key.biometric and key.unlock == device_pairing.DEVICE_UNLOCK
 
 
 def _now() -> float:
@@ -76,7 +86,8 @@ def unlocked(ws: str) -> bool:
     if not has_request_context():
         return False
     token, dev = request.headers.get(HEADER) or "", getattr(g, "device", None)
-    if not _GRANT.fullmatch(token) or not pc_read.allowed(dev) or not device_pairing.can_approve(dev):
+    if (not _GRANT.fullmatch(token) or not pc_read.allowed(dev) or not device_pairing.can_approve(dev)
+            or not device_unlock_key(dev)):
         return False
     with _LOCK:
         held = _GRANTS.get(token)
@@ -112,6 +123,14 @@ def _approver() -> dict:
     return dev
 
 
+def _key_refusal(dev: dict) -> Optional[Response]:
+    if device_unlock_key(dev):
+        return None
+    return pc_read._refuse(403, "this device's approval key is fingerprint-only or does not ask for its unlock every "
+                                "time; a private workspace opens only with a key that asks for the device's own unlock "
+                                "(your PIN, or your fingerprint or face)", code="needs_device_unlock_key")
+
+
 def _refusal(rejected: Rejected) -> Response:
     return pc_read._refuse(av.HTTP_STATUS[rejected.refusal], rejected.refusal.value.replace("_", " "),
                            code=rejected.refusal.value)
@@ -135,7 +154,8 @@ def _verify(dev: dict, ws: str, body) -> None:
         raise Rejected(Refusal.BAD_TIME)
     key = device_pairing.approval_key(dev)
     message = av.signing_message(SIGN_PREFIX + ws, open_fp(ws), challenge.nonce, dev["id"], when)
-    if challenge.action_fp != open_fp(ws) or key is None or not av.signature_holds(key.spki, message, sig):
+    if (challenge.action_fp != open_fp(ws) or key is None or not device_unlock_key(dev)
+            or not av.signature_holds(key.spki, message, sig)):
         device_pairing.note_bad_signature(dev["id"])
         raise Rejected(Refusal.BAD_SIGNATURE)
 
@@ -147,6 +167,9 @@ def register(app: Flask) -> None:
             dev = _approver()
             if not is_private(ws):
                 return _unknown()
+            refused = _key_refusal(dev)
+            if refused is not None:
+                return refused
             challenge = av.mint(dev["id"], SIGN_PREFIX + ws, open_fp(ws))
         except Rejected as rejected:
             return _refusal(rejected)
@@ -159,6 +182,9 @@ def register(app: Flask) -> None:
             dev = _approver()
             if not is_private(ws):
                 return _unknown()
+            refused = _key_refusal(dev)
+            if refused is not None:
+                return refused
             _verify(dev, ws, request.get_json(silent=True))
         except Rejected as rejected:
             return _refusal(rejected)

@@ -1883,8 +1883,15 @@ def api_setting_changes():
 
 @core_bp.route('/api/settings/changes/<change_id>/undo', methods=['POST'])
 def api_setting_change_undo(change_id):
-    """The owner's own Undo of a Friday-proposed change (30 days; only the newest change of a row)."""
+    """The owner's own Undo of a Friday-proposed change (30 days; only the newest change of a row). Undoing a change
+    that turned a power off would turn it back on: that needs the owner's press on Friday's page on this PC (PF-28)."""
     from agent_friday.services import setting_proposals
+    if setting_proposals.undo_needs_press(change_id):
+        from agent_friday.core import _is_local_request
+        from agent_friday.services import screen_click
+        if not (_is_local_request() and screen_click.screen_session(request)):
+            return jsonify({"status": "refused", "error": "desk_proof_required",
+                            "text": "Turning this back on needs your press on Friday's page on this PC."}), 403
     res = setting_proposals.undo(change_id=change_id)
     return jsonify({"status": "ok" if res["ok"] else "refused", **res}), (200 if res["ok"] else 409)
 

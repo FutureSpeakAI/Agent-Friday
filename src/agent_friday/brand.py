@@ -269,4 +269,158 @@ def js_names_block() -> str:
     ])
 
 
-__all__ = [n for n in dir() if n.isupper()] + ["css_root_block", "js_names_block", "tm", "spoken"]
+# -- one token source, four outputs (NS-45.1-1) -----------------------------------
+# The same TOKENS, written for the phone and the tablet: the interchange JSON (a version and a hash), Compose
+# (FridayTokens.kt) and Android XML (values/friday_tokens.xml). Each output carries the JSON's sha256, so a copy in
+# another repo that has drifted is caught by the hash (scripts/copy_brand_tokens.py puts them there;
+# scripts/check_brand_tokens.py fails when the committed copies here are stale). Spec:
+# ftv/program/specs/SHARED_LOOK_STORM_2026-11-13.md section 4.1. No new values: these are the shipped tokens.
+
+TOKENS_VERSION = 1
+#: Fills and lines only, never text: under 4.5:1 on Friday's panels (spec section 4.3).
+NOT_TEXT = (VIOLET, NEUTRAL)
+#: The tokens that are text colours. A token named --fr-text* that holds a colour counts too.
+TEXT_TOKENS = ("--fr-text", "--fr-label", "--fr-dim", "--fr-faint")
+
+_HEX = re.compile(r"#([0-9a-fA-F]{6})")
+_RGBA = re.compile(r"rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)")
+_PX = re.compile(r"(\d+(?:\.\d+)?)px")
+_SECONDS = re.compile(r"(\d+(?:\.\d+)?)s")
+_EM = re.compile(r"(-?\d+(?:\.\d+)?)em")
+
+
+def text_colour_ok(value: str) -> bool:
+    """False for violet and neutral, which are fills and lines only."""
+    return str(value or "").strip().lower() not in {c.lower() for c in NOT_TEXT}
+
+
+def _argb(value: str):
+    """0xAARRGGBB for a colour token (#rrggbb or rgba(...)), else None."""
+    v = str(value).strip()
+    m = _HEX.fullmatch(v)
+    if m:
+        return 0xFF000000 | int(m.group(1), 16)
+    m = _RGBA.fullmatch(v)
+    if m:
+        r, g, b = (int(m.group(i)) for i in (1, 2, 3))
+        a = round(float(m.group(4)) * 255)
+        return (a << 24) | (r << 16) | (g << 8) | b
+    return None
+
+
+def _bare(name: str) -> str:
+    return name[len("--fr-"):] if name.startswith("--fr-") else name.lstrip("-")
+
+
+def _kt_name(name: str) -> str:
+    """--fr-cyan-soft -> CyanSoft (the same words in Kotlin's casing)."""
+    return "".join(p[:1].upper() + p[1:] for p in _bare(name).split("-"))
+
+
+def _xml_name(name: str) -> str:
+    """--fr-cyan-soft -> fr_cyan_soft."""
+    return "fr_" + _bare(name).replace("-", "_")
+
+
+def _json_body() -> dict:
+    return {"version": TOKENS_VERSION, "tokens": {_bare(k): v for k, v in TOKENS.items()},
+            "not_text": sorted(c.lower() for c in NOT_TEXT)}
+
+
+def token_hash() -> str:
+    """sha256 of the token values as the JSON carries them (sorted keys, no spaces)."""
+    import hashlib
+    body = json.dumps(_json_body(), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def tokens_json() -> str:
+    """The interchange copy: friday_tokens.json."""
+    body = dict(_json_body(), source="src/agent_friday/brand.py", sha256=token_hash())
+    return json.dumps(body, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
+
+
+def _kinds():
+    """(name, kind, value) for each token: colour (ARGB int), sp, ms, em or text."""
+    for name, value in TOKENS.items():
+        v = str(value).strip()
+        argb = _argb(v)
+        if argb is not None:
+            yield name, "colour", argb
+        elif _PX.fullmatch(v):
+            yield name, "sp", _PX.fullmatch(v).group(1)
+        elif _SECONDS.fullmatch(v):
+            yield name, "ms", int(round(float(_SECONDS.fullmatch(v).group(1)) * 1000))
+        elif _EM.fullmatch(v):
+            yield name, "em", _EM.fullmatch(v).group(1)
+        else:
+            yield name, "text", v
+
+
+def _is_not_text(name: str) -> bool:
+    return str(TOKENS[name]).strip().lower() in {c.lower() for c in NOT_TEXT}
+
+
+def compose_kotlin() -> str:
+    """FridayTokens.kt: one object, colours as Color, sizes as sp, durations as Int milliseconds."""
+    h = token_hash()
+    lines = [
+        "// GENERATED from friday-desktop src/agent_friday/brand.py. Do not edit: run "
+        "scripts/check_brand_tokens.py --write",
+        "// there, then scripts/copy_brand_tokens.py. sha256 %s" % h,
+        "package ai.futurespeak.friday.tokens",
+        "",
+        "import androidx.compose.ui.graphics.Color",
+        "import androidx.compose.ui.unit.sp",
+        "",
+        "object FridayTokens {",
+        "    const val VERSION = %d" % TOKENS_VERSION,
+        '    const val HASH = "%s"' % h,
+    ]
+    for name, kind, value in _kinds():
+        k = _kt_name(name)
+        if kind == "colour":
+            note = "  // fills and lines only, never text" if _is_not_text(name) else ""
+            lines.append("    val %s = Color(0x%08X)%s" % (k, value, note))
+        elif kind == "sp":
+            lines.append("    val %s = %s.sp" % (k, value))
+        elif kind == "ms":
+            lines.append("    const val %sMs = %d" % (k, value))
+        elif kind == "em":
+            lines.append("    const val %sEm = %sf" % (k, value))
+        else:
+            lines.append('    const val %s = "%s"' % (k, value.replace("\\", "\\\\").replace('"', '\\"')))
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def android_values_xml() -> str:
+    """values/friday_tokens.xml: <color>, <dimen>, <integer>, and the rest as <string>."""
+    from xml.sax.saxutils import escape
+    h = token_hash()
+    lines = ['<?xml version="1.0" encoding="utf-8"?>',
+             "<!-- GENERATED from friday-desktop src/agent_friday/brand.py. Do not edit. -->",
+             "<!-- sha256 %s -->" % h,
+             "<resources>",
+             '    <integer name="fr_tokens_version">%d</integer>' % TOKENS_VERSION,
+             '    <string name="fr_tokens_hash" translatable="false">%s</string>' % h]
+    for name, kind, value in _kinds():
+        x = _xml_name(name)
+        if kind == "colour":
+            note = " <!-- fills and lines only, never text -->" if _is_not_text(name) else ""
+            lines.append('    <color name="%s">#%08X</color>%s' % (x, value, note))
+        elif kind == "sp":
+            lines.append('    <dimen name="%s">%ssp</dimen>' % (x, value))
+        elif kind == "ms":
+            lines.append('    <integer name="%s_ms">%d</integer>' % (x, value))
+        elif kind == "em":
+            lines.append('    <item name="%s_em" format="float" type="dimen">%s</item>' % (x, value))
+        else:
+            lines.append('    <string name="%s" translatable="false">%s</string>' % (x, escape(value)))
+    lines.append("</resources>")
+    return "\n".join(lines) + "\n"
+
+
+__all__ = [n for n in dir() if n.isupper()] + ["css_root_block", "js_names_block", "tm", "spoken",
+                                               "tokens_json", "token_hash", "compose_kotlin",
+                                               "android_values_xml", "text_colour_ok"]

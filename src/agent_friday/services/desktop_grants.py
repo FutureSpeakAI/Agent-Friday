@@ -561,6 +561,15 @@ def classify(tool: str, args: Optional[dict]) -> tuple:
             return OUTWARD, f"it presses Delete outside a text field in {shown}"
     if kind == "pointer" and ctl is not None and RISKY_WORDS.search(ctl.name or ""):
         return OUTWARD, f"it clicks \u201c{ctl.name}\u201d in {shown}"
+    if kind in ("pointer", "type", "keys"):
+        # Windows settings, an installer, a permission prompt or an app frame Friday cannot name: acting there is
+        # the owner's call each time, whatever the grant (NS-20.6-3). Checked last, so it only turns "no decision"
+        # into "ask": a refusal above (an unidentified focus, an ungranted app) is never lowered to an ask.
+        from agent_friday.services import sensitive_context as _sc
+        for app in apps:
+            sk = _sc.desktop_kind(app)
+            if sk:
+                return OUTWARD, f"it acts in {_sc.LABELS[sk]} ({app}), which always asks"
     return INTERNAL, f"{shown}: granted '{tier_for(apps[0])}'"
 
 

@@ -364,7 +364,25 @@ def refocus(hwnd):
         return False
 
 
-def insert_text(text, send_input=None, clipboard=None, target=None):
+def _password_focus(probe, target):
+    """True when the control that would receive the paste is a password field (NS-22.10-5).
+
+    Asked of the same desktop probe the computer-control gate uses (UI Automation IsPassword, or a Win32 edit with
+    ES_PASSWORD). A control that cannot be identified is not treated as a password field: Windows cannot name the
+    focus in many applications, and refusing there would break dictation almost everywhere."""
+    try:
+        if probe is None:
+            from agent_friday.services.desktop_grants import probe as _probe
+            probe = _probe()
+        if target is not None:
+            refocus(target)
+        ctl = probe.focused_control()
+        return bool(getattr(ctl, "identified", False) and getattr(ctl, "is_password", False))
+    except Exception:
+        return False
+
+
+def insert_text(text, send_input=None, clipboard=None, target=None, probe=None):
     """Put ``text`` into the window the person was looking at.
 
     ``target`` is the window that had focus when the key went down. It is not
@@ -384,12 +402,23 @@ def insert_text(text, send_input=None, clipboard=None, target=None):
     character lives. The previous clipboard contents are put back afterwards,
     because silently eating what someone had copied is its own small betrayal.
 
+    A password field that Windows can recognise as one (UI Automation
+    IsPassword, or a Win32 edit with ES_PASSWORD) never gets the words, and they
+    are not left on the clipboard either: dictating a password is a mistake, and
+    leaving it on the clipboard would make the mistake worse (NS-22.10-5). The
+    field is looked at before the clipboard is touched, and again just before
+    the paste, in case focus moved into one in between. A field Windows cannot
+    identify is not treated as a password field.
+
     Returns ``(ok, note)``. ``ok`` False means the words are on the clipboard
-    and the caller should say so rather than pretend.
+    (or, for a password field, nowhere) and the caller should say so rather
+    than pretend.
     """
     text = (text or "").strip()
     if not text:
         return False, "nothing was said"
+    if _password_focus(probe, target):
+        return False, "not typed: that is a password field"
 
     clip = clipboard or _Clipboard()
     previous = None
@@ -407,6 +436,14 @@ def insert_text(text, send_input=None, clipboard=None, target=None):
         # The words are already on the clipboard above, so they are not lost.
         return False, (_why_refused() + " — the text is on your clipboard, "
                        "press Ctrl+V")
+
+    if _password_focus(probe, None):
+        # focus moved into a password field after the first look: put back what was there and type nothing
+        try:
+            clip.set(previous if previous is not None else "")
+        except Exception:
+            pass
+        return False, "not typed: that is a password field"
 
     try:
         (send_input or _send_ctrl_v)()
@@ -527,8 +564,12 @@ class PushToTalk:
     def __init__(self, hotkey=DEFAULT_HOTKEY, hold_ms=DEFAULT_HOLD_MS,
                  transcribe=None, insert=None, indicator=None,
                  recorder_factory=None, modifiers_held=None, replay=None,
-                 clock=None, mask=None):
+                 clock=None, mask=None, denylist=(), app_probe=None, review=None):
         self.set_hotkey(hotkey)
+        self.set_review(review)
+        self._reviewing = False
+        self._app_probe = app_probe
+        self.set_denylist(denylist)
         self.hold_ms = int(hold_ms)
         self._transcribe = transcribe
         self._insert = insert or insert_text
@@ -553,6 +594,34 @@ class PushToTalk:
         self.mods, self.vk = parse_hotkey(spec)
         self.hotkey = str(spec)
 
+    def set_denylist(self, names):
+        """Applications in which the key never opens the microphone (NS-22.10-6). Names are normalised the way
+        computer-control grants are (``C:\\Apps\\KeePass.EXE`` -> ``keepass.exe``). The desktop probe is resolved
+        here, on the caller's thread, never inside the keyboard hook."""
+        from agent_friday.services.desktop_grants import normalize_app
+        self._deny = frozenset(n for n in (normalize_app(x) for x in (names or ())) if n and n != "*")
+        if self._deny and self._app_probe is None:
+            try:
+                from agent_friday.services.desktop_grants import probe as _probe
+                self._app_probe = _probe()
+            except Exception as e:
+                log.info("push-to-transcribe cannot see the foreground app: %s", e)
+
+    def set_review(self, review):
+        """Review before typing (NS-22.10-4), off unless the owner turns it on. ``review(text)`` is shown what was
+        heard and returns the words to type, or None (Esc, or no answer in time) to type nothing. The tray passes
+        the card's editable field (ptt_indicator.Indicator.review)."""
+        self._review = review if callable(review) else None
+
+    def _denied(self):
+        if not self._deny or self._app_probe is None:
+            return False
+        try:
+            from agent_friday.services.desktop_grants import normalize_app
+            return normalize_app(self._app_probe.foreground_app()) in self._deny
+        except Exception:
+            return False
+
     # -- the one place that looks at a key ---------------------------------
     def on_key_event(self, vk, is_down):
         """Handle one key event. Returns PASS_THROUGH or SUPPRESS.
@@ -573,6 +642,10 @@ class PushToTalk:
                     return SUPPRESS          # auto-repeat while held
                 if not self._modifiers_held(self.mods):
                     return PASS_THROUGH      # the bare key belongs to the app
+                if self._denied():
+                    return PASS_THROUGH      # a denied application: the key is its own, the microphone stays shut
+                if self._reviewing:
+                    return PASS_THROUGH      # the review field is open: the key belongs to it, the microphone stays shut
                 self.state = PENDING
                 # Whose window this sentence belongs to is decided now, while
                 # the person is looking at it — not later, when the transcript
@@ -712,6 +785,24 @@ class PushToTalk:
         if not text:
             self._notify("idle", "Nothing was said")
             return
+        review = self._review
+        if review is not None:
+            # The owner reads and edits the words before anything is typed. Cancelling never reaches insert_text,
+            # so nothing is typed and the clipboard is not touched. The edited words then go through insert_text
+            # like any others: back to the window chosen at key-down, and never into a password field.
+            self._reviewing = True
+            try:
+                edited = review(text)
+            except Exception as e:
+                log.info("push-to-transcribe review failed: %s", type(e).__name__)
+                edited = None
+            finally:
+                self._reviewing = False
+            text = edited.strip() if isinstance(edited, str) else ""
+            if not text:
+                self.last_result = {"text": "", "ok": False, "note": "cancelled"}
+                self._notify("idle", "Cancelled: nothing was typed")
+                return
         ok, note = self._insert(text, target=self._target)
         self.last_result = {"text": text, "ok": bool(ok), "note": note}
         self._notify("done" if ok else "clipboard", note or text)

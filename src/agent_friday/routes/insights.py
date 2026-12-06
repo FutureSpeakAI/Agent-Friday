@@ -386,8 +386,14 @@ def get_vault_status():
                     pass
     except OSError:
         pass
+    try:
+        from agent_friday.services import vault_lock as _vault_lock
+        relock = _vault_lock.status()
+    except Exception:
+        relock = {"locked": False}
     return jsonify({
-        "locked": bool(encrypted_count and key is None),
+        "locked": bool(encrypted_count and key is None) or bool(relock.get("locked")),
+        "relock": relock,
         "encryption": "AES-256-GCM" if enc.get("enabled") else "None",
         "entry_count": entry_count,
         "encrypted_count": encrypted_count,

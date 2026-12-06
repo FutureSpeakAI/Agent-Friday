@@ -338,6 +338,21 @@ def bench_route(model_id):
         return api_error(e, "Couldn't measure the model", shape="bare")
 
 
+@models_screen_bp.route("/api/models/local-adapters/<path:adapter_id>/add", methods=["POST"])
+@login_required
+def add_local_adapter(adapter_id):
+    """Register one of Friday's own adapters whose pinned files are on this computer (FridayWeaver 2.0).
+    Nothing is downloaded; the base is hashed in full first (services/local_adapters)."""
+    try:
+        from agent_friday.services import local_adapters
+        if local_adapters.spec(adapter_id) is None:
+            return jsonify({"ok": False, "error": "no such adapter"}), 404
+        out = local_adapters.add(adapter_id)
+        return jsonify(public_result(out, "Couldn't add the model")), (200 if out.get("ok") else 409)
+    except Exception as e:
+        return api_error(e, "Couldn't add the model", shape="bare")
+
+
 @models_screen_bp.route("/api/models/<path:model_id>", methods=["DELETE"])
 @login_required
 def remove_route(model_id):

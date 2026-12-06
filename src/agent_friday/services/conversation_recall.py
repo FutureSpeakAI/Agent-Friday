@@ -115,7 +115,7 @@ def recent_voice_pin(max_sessions: int = 3, max_chars: int = 900, windows=None) 
         picked.append((conv, cid, m))
     try:
         from agent_friday.services import conversation_fts as _fts
-        gone = _fts.forgotten_ids([m.get("id") for _c, _i, m in picked if m.get("id")])
+        gone = _fts.forgotten_messages([m for _c, _i, m in picked])   # a branch copy too (copied_from)
     except Exception:
         gone = set()                     # fail open, as the chat's replay does
     sessions = {}

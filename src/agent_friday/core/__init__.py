@@ -2676,6 +2676,12 @@ DEFAULT_SETTINGS = {
     # A tap shorter than this is replayed to the focused window, so Alt+T keeps
     # working in applications that wanted it.
     "push_to_transcribe_hold_ms": 150,
+    # Programs in which the key never opens the microphone (a password manager, say). Empty by default; the
+    # owner adds names in Settings. A password field anywhere is never typed into, list or no list.
+    "push_to_transcribe_denylist": [],
+    # Review before typing (NS-22.10-4): the words appear in an editable field on the card first; Enter types them,
+    # Esc types nothing. Off by default, so dictation stays one motion for anyone who never turns it on.
+    "push_to_transcribe_review": False,
     "local_voice_tts_voice": "en_US-amy-medium",  # Tier-1 Piper voice id
     # Which synthesizer local voice speaks with. Piper is the default: it is
     # what the CPU tier installs (voice-local-lite), so a fresh machine speaks.
@@ -2810,6 +2816,12 @@ DEFAULT_SETTINGS = {
     "offline_voice_fallback": True,        # fall back to local pyttsx3 TTS when Gemini is unreachable
     # ── Privacy / Context Log ──
     "context_logging_enabled": True,       # master switch for the append-only event log
+    # The vault re-locks after this many minutes without a read; 0 never re-locks. 15 is the recommended default
+    # (services/vault_lock, NS-26.6-3; Stephen 2026-12-02).
+    "vault_relock_minutes": 15,
+    # What Friday weighs when she orders Home's cards, 0-3 each (services/priority_weights, NS-4.3-3): the
+    # recommended weights, which leave today's order as it is.
+    "priority_weights": {"needs_you": 3, "time": 3, "goals": 2, "from_you": 2, "recent": 1},
     "context_retention_days": 0,           # 0 = keep forever; 30 / 90 / 180 / 365 = prune older
     # Full tool output kept on disk when a result is cut (services/tool_output.py);
     # day folders older than this are deleted. 0 = keep forever.
@@ -3001,6 +3013,9 @@ DEFAULT_SETTINGS = {
         "capture_reasoning": True,
         "encrypt_at_rest": True,
     },
+    # Deep-research commissions (services/research/objects.apply_retention): 0 keeps every finished
+    # commission's folder; a positive number of days the owner chose removes those that ended before it.
+    "research": {"retention_days": 0},
     # Reasoning traces (services/reasoning_trace.py): every model call's
     # reasoning, streamed to the tray and archived encrypted + hash-chained.
     # retention_days 0 keeps everything; the user chooses a threshold.

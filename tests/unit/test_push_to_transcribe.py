@@ -646,3 +646,266 @@ def test_a_tap_needs_no_mask_because_the_chord_is_replayed():
     svc.on_key_event(VK_T, False)
     assert spy.replayed, "a tap is replayed"
     assert not masked
+
+
+# ── Never into a password field, never in a denied application (NS-22.10-5, NS-22.10-6) ─────────
+
+from agent_friday.services.desktop_grants import Control  # noqa: E402
+
+
+class FakeProbe:
+    def __init__(self, app=None, password=False, identified=True):
+        self.app = app
+        self.control = Control(identified=identified, is_password=password)
+
+    def foreground_app(self):
+        return self.app
+
+    def focused_control(self):
+        return self.control
+
+
+def test_dictation_is_not_pasted_into_a_password_field():
+    clip, sent = FakeClip("old"), []
+    ok, note = ptt.insert_text("hello", send_input=lambda: sent.append(1), clipboard=clip,
+                               probe=FakeProbe(password=True))
+    assert not ok and sent == []
+    assert "hello" not in clip.history and clip.value == "old", "the words never reach the clipboard either"
+    assert "password" in note
+
+
+def test_an_ordinary_field_still_gets_the_words():
+    clip, sent = FakeClip("old"), []
+    ok, _note = ptt.insert_text("hello", send_input=lambda: sent.append(1), clipboard=clip,
+                                probe=FakeProbe(password=False))
+    assert ok and sent == [1]
+
+
+def test_a_field_that_cannot_be_identified_still_gets_the_words():
+    # Windows cannot always say what has focus; refusing then would break dictation in most apps.
+    clip, sent = FakeClip("old"), []
+    ok, _note = ptt.insert_text("hello", send_input=lambda: sent.append(1), clipboard=clip,
+                                probe=FakeProbe(identified=False))
+    assert ok and sent == [1]
+
+
+def _denying_svc(spy, denylist, app):
+    return ptt.PushToTalk(
+        hotkey="alt+t", hold_ms=40, transcribe=lambda pcm: "hello there",
+        insert=spy.insert, indicator=spy, replay=spy.replay, recorder_factory=FakeRecorder,
+        modifiers_held=lambda mods: True, denylist=denylist, app_probe=FakeProbe(app=app))
+
+
+def test_a_denied_application_never_opens_the_microphone():
+    svc = _denying_svc(Spy(), ["keepass.exe"], "keepass.exe")
+    assert svc.on_key_event(VK_T, True) == ptt.PASS_THROUGH
+    assert FakeRecorder.instances == [] and svc.state == ptt.IDLE
+
+
+def test_denylist_names_are_normalized():
+    svc = _denying_svc(Spy(), ["KeePass.EXE"], "C:\Apps\keepass.exe")
+    assert svc.on_key_event(VK_T, True) == ptt.PASS_THROUGH
+    assert FakeRecorder.instances == []
+
+
+def test_an_application_not_on_the_denylist_still_records():
+    svc = _denying_svc(Spy(), ["keepass.exe"], "notepad.exe")
+    assert svc.on_key_event(VK_T, True) == ptt.SUPPRESS
+    assert len(FakeRecorder.instances) == 1
+
+
+def test_the_denylist_ships_empty():
+    from agent_friday.core import DEFAULT_SETTINGS
+    assert DEFAULT_SETTINGS["push_to_transcribe_denylist"] == []
+
+
+class SwitchingProbe(FakeProbe):
+    """Focus moves into a password field between the first look and the paste."""
+
+    def __init__(self):
+        super().__init__(password=False)
+        self.looks = 0
+
+    def focused_control(self):
+        self.looks += 1
+        return Control(identified=True, is_password=self.looks > 1)
+
+
+def test_focus_that_moves_into_a_password_field_before_the_paste_gets_nothing():
+    clip, sent = FakeClip("old"), []
+    ok, note = ptt.insert_text("hello", send_input=lambda: sent.append(1), clipboard=clip, probe=SwitchingProbe())
+    assert not ok and sent == [] and "password" in note
+    end = time.time() + 2
+    while time.time() < end and clip.value != "old":
+        time.sleep(0.02)
+    assert clip.value == "old", "the words do not stay on the clipboard"
+
+
+def test_the_settings_copy_promises_only_what_the_code_does():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    for page in ("index.html", "ui_parts/app.html"):
+        html = (root / page).read_text(encoding="utf-8")
+        assert "a password field that Windows can recognise as one" in html, page
+        assert "It never types into a password field, and" not in html, page
+
+
+# ── Review before typing (NS-22.10-4) ───────────────────────────────────────────────────────────
+
+class Reviewer:
+    """Stands in for the card's editable field: records what it was shown, answers with `answer`."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.shown = []
+
+    def __call__(self, text):
+        self.shown.append(text)
+        return self.answer(text) if callable(self.answer) else self.answer
+
+
+def _review_svc(spy, review, insert=None):
+    return ptt.PushToTalk(
+        hotkey="alt+t", hold_ms=30, transcribe=lambda pcm: "hello there",
+        insert=insert or spy.insert, indicator=spy, replay=spy.replay, recorder_factory=FakeRecorder,
+        modifiers_held=lambda mods: True, review=review)
+
+
+def _dictate(svc):
+    svc.on_key_event(VK_T, True)
+    time.sleep(0.12)
+    svc.on_key_event(VK_T, False)
+    _settle(svc)
+
+
+def test_review_mode_inserts_the_edited_text_not_the_raw_text():
+    spy, rev = Spy(), Reviewer(lambda t: "Hello there, Sam.")
+    svc = _review_svc(spy, rev)
+    _dictate(svc)
+    assert rev.shown == ["hello there"], "the field opens with what was heard"
+    assert spy.inserted == ["Hello there, Sam."]
+    assert spy.target is svc._target, "the edited words go to the window chosen at key-down"
+
+
+def test_review_cancel_inserts_nothing_and_leaves_clipboard_alone():
+    spy, clip, sent = Spy(), FakeClip("old"), []
+
+    def real_insert(text, target=None):
+        return ptt.insert_text(text, send_input=lambda: sent.append(1), clipboard=clip, probe=FakeProbe())
+
+    svc = _review_svc(spy, Reviewer(None), insert=real_insert)
+    _dictate(svc)
+    assert sent == [] and clip.history == [] and clip.value == "old"
+    assert svc.last_result["ok"] is False and svc.last_result["text"] == ""
+    assert any(state == "idle" and "nothing was typed" in msg.lower() for state, msg in spy.notes)
+
+
+def test_an_edit_cleared_to_nothing_types_nothing():
+    spy = Spy()
+    svc = _review_svc(spy, Reviewer("   "))
+    _dictate(svc)
+    assert spy.inserted == []
+
+
+def test_review_off_by_default_keeps_todays_flow():
+    from agent_friday.core import DEFAULT_SETTINGS
+    assert DEFAULT_SETTINGS["push_to_transcribe_review"] is False
+    spy = Spy()
+    svc = _svc(spy, hold_ms=30)
+    assert svc._review is None
+    _dictate(svc)
+    assert spy.inserted == ["hello there"]
+
+
+def test_review_still_refuses_password_fields():
+    spy, clip, sent = Spy(), FakeClip("old"), []
+
+    def real_insert(text, target=None):
+        return ptt.insert_text(text, send_input=lambda: sent.append(1), clipboard=clip,
+                               probe=FakeProbe(password=True))
+
+    svc = _review_svc(spy, Reviewer("my edited words"), insert=real_insert)
+    _dictate(svc)
+    assert sent == [] and "my edited words" not in clip.history
+    assert "password" in svc.last_result["note"]
+
+
+def test_the_key_does_not_open_the_microphone_while_a_review_is_open():
+    spy, gate, seen = Spy(), threading.Event(), threading.Event()
+
+    def slow_review(text):
+        seen.set()
+        gate.wait(2.0)
+        return text
+
+    svc = _review_svc(spy, slow_review)
+    svc.on_key_event(VK_T, True)
+    time.sleep(0.12)
+    svc.on_key_event(VK_T, False)
+    assert seen.wait(2.0)
+    before = len(FakeRecorder.instances)
+    assert svc.on_key_event(VK_T, True) == ptt.PASS_THROUGH, "Alt+T while editing belongs to the edit field"
+    assert len(FakeRecorder.instances) == before
+    gate.set()
+    _settle(svc)
+    assert spy.inserted == ["hello there"]
+
+
+def test_set_review_turns_it_on_and_off():
+    spy = Spy()
+    svc = _svc(spy, hold_ms=30)
+    svc.set_review(lambda t: "edited")
+    _dictate(svc)
+    assert spy.inserted == ["edited"]
+    svc.set_review(None)
+    svc.last_result = None
+    _dictate(svc)
+    assert spy.inserted == ["edited", "hello there"]
+
+
+class _FakeService:
+    def __init__(self):
+        self.reviews = []
+
+    def set_hotkey(self, spec):
+        pass
+
+    def set_denylist(self, names):
+        pass
+
+    def set_review(self, fn):
+        self.reviews.append(fn)
+
+
+class _FakeCard:
+    def review(self, text):
+        return text
+
+
+#: friday_tray imports pystray, which pyproject declares for win32 only (the Linux CI runners do not have it).
+TRAY_WINDOWS_ONLY = pytest.mark.skipif(
+    __import__("sys").platform != "win32",
+    reason="friday_tray needs pystray, which is Windows only; Q3 exception, expires 2027-06-01")
+
+
+@TRAY_WINDOWS_ONLY
+@pytest.mark.parametrize("value,wired", [(True, True), (False, False), ("yes", False), (None, False)])
+def test_the_tray_hands_the_card_field_only_when_review_is_on(monkeypatch, value, wired):
+    from agent_friday import friday_tray
+    tray = friday_tray.PushToTranscribe(server_url="http://127.0.0.1:1")
+    card = _FakeCard()
+    tray.service, tray.indicator = _FakeService(), card
+    monkeypatch.setattr(tray, "_settings", lambda: {"push_to_transcribe": True, "push_to_transcribe_review": value})
+    assert tray.apply() == tray.ACTIVE
+    fn = tray.service.reviews[-1]
+    assert (fn == card.review) if wired else fn is None
+
+
+@TRAY_WINDOWS_ONLY
+def test_with_review_on_and_no_card_nothing_unseen_is_typed(monkeypatch):
+    from agent_friday import friday_tray
+    tray = friday_tray.PushToTranscribe(server_url="http://127.0.0.1:1")
+    tray.service, tray.indicator = _FakeService(), None
+    monkeypatch.setattr(tray, "_settings", lambda: {"push_to_transcribe": True, "push_to_transcribe_review": True})
+    tray.apply()
+    assert tray.service.reviews[-1]("hello") is None

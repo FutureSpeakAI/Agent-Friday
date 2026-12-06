@@ -16,13 +16,13 @@ avatar plus a voice control, one line of caption, and whatever is waiting on a
 decision. Everything else is gone, not shrunk.
 """
 import functools
-import http.server
 import pathlib
 import re
 import socketserver
 import threading
 
 import pytest
+from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 INDEX = REPO / "index.html"
@@ -89,7 +89,7 @@ def test_document_picture_in_picture_is_actually_attempted():
 
 # ─── behavioural: drive a browser and measure ───────────────────────────────
 
-class _Handler(http.server.SimpleHTTPRequestHandler):
+class _Handler(KeepAliveHandler):
     def log_message(self, *a):
         pass
 

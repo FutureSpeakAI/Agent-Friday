@@ -2643,6 +2643,22 @@ function ChatSurface({mode,convId,chatEpoch,openConversation,refreshConvs,traySi
     owner.alive = true;
     return () => { owner.alive = false; owner.revision += 1; };
   }, []);
+  // "Branch from here" (NS-21.4-5): a new chat with this one's lines up to this message. The copies are a
+  // transcript only: the server never indexes or remembers them twice (services/conversations.branch).
+  const branchFrom = async (m) => {
+    if (!m || !m.id || !convId) return;
+    try {
+      const r = await apiFetch('/api/conversations/' + encodeURIComponent(convId) + '/branch', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message_id:m.id})});
+      const d = await r.json();
+      const id = d && d.conversation && d.conversation.id;
+      if (!r.ok || d.status !== 'ok' || typeof id !== 'string' || !id) throw new Error((d && d.error) || 'not confirmed');
+      openConversation(id);
+      refreshConvs();
+    } catch (e) {
+      setChatMsgs(p => [...p, {role:'system', kind:'notice', text:'Could not branch from that message: ' + ((e && e.message) || 'try again') + '. This conversation is unchanged.'}]);
+    }
+  };
   const createNewChat = async () => {
     if (newChatRequest.current) return;
     const owner = newChatOwner.current;
@@ -2731,6 +2747,7 @@ function ChatSurface({mode,convId,chatEpoch,openConversation,refreshConvs,traySi
                 :m.role==='friday'?fridayTM(m.text):m.text}
             </div>
             {m.role!=='user'&&<SendTo content={m.text} dataType="general" options={[{label:'Copy to Clipboard',dest:'clipboard',ico:'📋'}]}/>}
+            {m.id&&!m.streaming&&mode!=='code'&&<button type="button" data-testid="branch-from-here" onClick={()=>branchFrom(m)} title="Branch from here: a new chat with this conversation up to this message. Nothing is remembered twice." aria-label="Branch from here" style={{background:'none',border:'none',color:'#9fb4c8',cursor:'pointer',fontSize:12,lineHeight:1,padding:'2px 4px'}}>{'⑂'}</button>}
           </div>
           {/* local_only refused (no local seat available) rather than
              silently answering from the cloud — offer the explicit choice
@@ -18994,9 +19011,42 @@ function SetupChat({ onDone }) {
 }
 
 // ── Settings: the setup checklist and "Your profile" ────────────────────────
+// "Complete your sovereignty setup" (NS-37.9-2): the newer first-run steps, for an install that predates them.
+// Each step's state is read by the server from the module that owns it (services/sovereignty_setup.py); a mark
+// needs a press on this PC. Shown only on an existing install, and only while a step still waits.
+function SovereigntySetupCard() {
+  const [v, setV] = React.useState(null);
+  const [msg, setMsg] = React.useState('');
+  const load = () => fetch('/api/sovereignty-setup').then(r => r.json()).then(d => { if (d && d.status === 'ok') setV(d); }).catch(() => {});
+  React.useEffect(() => { load(); }, []);
+  if (!v || !v.applies || !v.waiting) return null;
+  const mark = (step, what) => {
+    setMsg('');
+    fetch('/api/sovereignty-setup', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({step, mark: what})})
+      .then(r => r.json()).then(d => { if (d && d.status === 'ok') setV(d); else setMsg((d && d.error) || 'Could not save that.'); })
+      .catch(() => setMsg('Could not save that.'));
+  };
+  const words = {to_do: 'To do', done: 'Done', skipped: 'Skipped, waiting here', not_available: 'Not available yet', unknown: 'Could not be checked'};
+  const h = React.createElement;
+  return h('div', {className: 'card', 'data-testid': 'sovereignty-setup', style: {marginBottom: 12}},
+    h('div', {style: {fontWeight: 600, fontSize: 13, marginBottom: 4}}, 'Complete your sovereignty setup'),
+    h('div', {style: {fontSize: 11, opacity: 0.8, marginBottom: 8}},
+      'This install predates some setup steps. Each line shows what is true now. ' + v.waiting + ' still waiting.'),
+    (v.steps || []).map(st => h('div', {key: st.id, 'data-step': st.id, style: {padding: '6px 0', borderTop: '1px solid rgba(255,255,255,0.05)'}},
+      h('div', {style: {display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap'}},
+        h('span', {style: {fontSize: 12}}, st.title),
+        h('span', {style: {fontSize: 11, opacity: 0.8}}, words[st.state] || st.state)),
+      h('div', {style: {fontSize: 11, opacity: 0.75, marginTop: 2, overflowWrap: 'anywhere'}}, st.detail || ''),
+      st.state !== 'done' && st.state !== 'not_available' && h('div', {style: {display: 'flex', gap: 6, marginTop: 4}},
+        st.can_mark_done && h('button', {className: 'btn', style: {fontSize: 10}, onClick: () => mark(st.id, 'done')}, 'I have reviewed this'),
+        st.can_skip && st.state !== 'skipped' && h('button', {className: 'btn', style: {fontSize: 10}, onClick: () => mark(st.id, 'skipped')}, 'Skip for now'),
+        st.state === 'skipped' && h('button', {className: 'btn', style: {fontSize: 10}, onClick: () => mark(st.id, 'clear')}, 'Undo skip')))),
+    msg && h('div', {role: 'alert', style: {fontSize: 11, color: '#ffab9f', marginTop: 6}}, msg));
+}
 function SettingsSetupChecklist({s}) {
   return (
     <StSection title="Setup checklist" desc={("Everything " + fridayName() + " can connect to, with exactly what each one asks for. Anything you skipped in the setup chat waits here.")}>
+      <SovereigntySetupCard />
       <SetupConnectionsPanel />
       <QuietHoursOffer s={s} />
     </StSection>
@@ -19898,6 +19948,23 @@ function VoiceSetupWizard({onClose}){
 // is pasted into whatever window had focus. The copy here says exactly what
 // the keyboard hook does, because detecting a HELD key requires a low-level
 // hook and such a hook is necessarily handed every key in the system.
+function PushToTranscribeDenyRow({s,save}){
+  const list=Array.isArray(s.push_to_transcribe_denylist)?s.push_to_transcribe_denylist:[];
+  const [draft,setDraft]=useState(null);
+  return <StRow label="Never listen in" desc="Programs where the key is left to the program and the microphone never opens, e.g. a password manager. Separate names with commas.">
+    <input className="input" style={{width:'100%',fontFamily:'JetBrains Mono',fontSize:12}}
+      value={draft===null?list.join(', '):draft} placeholder="keepass.exe, 1password.exe"
+      onChange={e=>setDraft(e.target.value)}
+      onBlur={()=>{if(draft!==null)save({push_to_transcribe_denylist:draft.split(',').map(x=>x.trim()).filter(Boolean)});setDraft(null);}}/>
+  </StRow>;
+}
+function PushToTranscribeReviewRow({s,save}){
+  const on=s.push_to_transcribe_review===true;
+  return <StRow label="Review before typing" desc="Off: the words are typed as soon as they are heard. On: they first appear in an editable field on the card. Enter types what is there, Esc types nothing and leaves your clipboard alone. The edited words still never go into a password field.">
+    <button className={`settings-btn ${on?'active':''}`} style={{fontSize:11,padding:'5px 10px'}}
+      onClick={()=>save({push_to_transcribe_review:!on})}>{on?'On: edit, then Enter':'Off'}</button>
+  </StRow>;
+}
 function PushToTranscribeRows({s,save}){
   const [draft,setDraft]=useState(null);
   const on=s.push_to_transcribe!==false;
@@ -19938,6 +20005,8 @@ function PushToTranscribeRows({s,save}){
         ))}
       </div>
     </StRow>}
+    {on&&<PushToTranscribeDenyRow s={s} save={save}/>}
+    {on&&<PushToTranscribeReviewRow s={s} save={save}/>}
     {on&&<StRow label="What the keyboard hook sees">
       <div style={{fontSize:11,opacity:0.8,lineHeight:1.6}}>
         <div>Noticing that a key is being <i>held</i> needs a low-level keyboard hook, and Windows hands such a hook every key in the system. So rather than claim it cannot see your typing, here is what it does with it:</div>
@@ -19946,6 +20015,7 @@ function PushToTranscribeRows({s,save}){
           <li>Nothing is written to a file, a log, or any buffer that outlives the keypress. There is no keystroke history here.</li>
           <li>Your speech is transcribed by a model on this machine. No audio and no transcript is sent anywhere.</li>
           <li>The recording is discarded as soon as it has been transcribed.</li>
+          <li>It never types into a password field that Windows can recognise as one, and the words are not left on the clipboard there.</li>
           <li>Turning Push-to-Transcribe off removes the hook entirely.</li>
         </ul>
       </div>
@@ -21564,6 +21634,10 @@ function SettingsTabPrivacy({s,save}){
         </div>
       </div>}
       {!vaultStatus&&<div style={{fontSize:12,color:'var(--st-dim)',marginBottom:14}}>Reading the vault’s status…</div>}
+      {vaultStatus&&vaultStatus.relock&&vaultStatus.relock.say&&<div role="status" style={{fontSize:12,color:'#f59e0b',marginBottom:10,lineHeight:1.5}}>{vaultStatus.relock.say}</div>}
+      <StRow label="Lock the vault after" desc={"The vault locks itself when nothing has read it for this long. To open it again, approve the card on your phone or tablet with its unlock (your PIN, or your fingerprint or face). 15 minutes is the recommended setting."}>
+        <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{[{v:5,l:'5 minutes'},{v:15,l:'15 minutes (recommended)'},{v:30,l:'30 minutes'},{v:60,l:'1 hour'},{v:240,l:'4 hours'},{v:0,l:'Never'}].map(o=><button key={o.v} className={`settings-btn ${(s.vault_relock_minutes??15)===o.v?'active':''}`} style={{fontSize:11}} onClick={()=>save({vault_relock_minutes:o.v})}>{o.l}</button>)}</div>
+      </StRow>
       {vaultStatus&&!armed&&<div style={{padding:'12px 14px',background:'rgba(245,158,11,0.06)',border:'1px solid rgba(245,158,11,0.25)',borderRadius:8,marginBottom:14}}>
         <div style={{fontSize:11,color:'rgba(255,210,140,0.9)',marginBottom:8,lineHeight:1.6}}>Your vault is <b>not encrypted at rest</b>. Set a passphrase to protect finance, health, and private notes with AES-256-GCM (stored in your OS keychain, with an encrypted on-disk backup only this account can read — never sent anywhere).</div>
         <div style={{display:'flex',gap:6}}>
@@ -26049,7 +26123,7 @@ function KnowledgeSettings({
       color: 'var(--st-label)',
       margin: '14px 0 2px'
     }
-  }, "Sources to index"), [['wiki', 'Wiki'], ['soul', 'SOUL.md'], ['conversations', 'Conversations'], ['cognitive', 'Memories']].map(([k, label]) => /*#__PURE__*/React.createElement(StToggle, {
+  }, "Sources to index"), [['wiki', 'Wiki'], ['soul', 'SOUL.md'], ['conversations', 'Conversations'], ['cognitive', 'Memories'], ['media', 'What ' + fridayName() + ' made']].map(([k, label]) => /*#__PURE__*/React.createElement(StToggle, {
     key: k,
     label: label,
     value: src[k] !== false,
@@ -27103,6 +27177,76 @@ function SettingsWS() {
     save: save
   }))), settingsShowHeldFeatures() && tab === 'federation' && /*#__PURE__*/React.createElement(SettingsTabFederation, null), settingsShowHeldFeatures() && tab === 'economy' && /*#__PURE__*/React.createElement(SettingsTabEconomy, null), tab === 'about' && /*#__PURE__*/React.createElement(SettingsTabAbout, null))));
 }
+// What Friday weighs when she orders Home's cards (services/priority_weights, NS-4.3-3): shell-owned controls.
+function PriorityWeightsSection({
+  s,
+  save
+}) {
+  const REC = {
+    needs_you: 3,
+    time: 3,
+    goals: 2,
+    from_you: 2,
+    recent: 1
+  };
+  const F = [['needs_you', 'Needs you', 'Something failed, was interrupted or is waiting on you.'], ['time', 'Time', 'Due, starting or running within the next day.'], ['goals', 'Your goals', 'Tied to a goal you set.'], ['from_you', 'Who it is from', 'Something you asked to track ranks above what was noticed on its own.'], ['recent', 'Recent', 'Changed in the last six hours.']];
+  const W = ['Off', 'Low', 'Normal', 'High'];
+  const cur = Object.assign({}, REC, s.priority_weights || {});
+  const set = (k, v) => save({
+    priority_weights: Object.assign({}, cur, {
+      [k]: v
+    })
+  });
+  return /*#__PURE__*/React.createElement(StSection, {
+    title: "What " + fridayName() + " weighs on Home",
+    desc: "How Home's cards are ordered. Each factor has a recommended weight; at the recommended weights the order is the one " + fridayName() + " uses by default."
+  }, F.map(([k, label, means]) => /*#__PURE__*/React.createElement(StRow, {
+    key: k,
+    label: label,
+    desc: means
+  }, /*#__PURE__*/React.createElement("div", {
+    role: "radiogroup",
+    "aria-label": label,
+    style: {
+      display: 'flex',
+      gap: 6,
+      flexWrap: 'wrap'
+    }
+  }, W.map((w, i) => /*#__PURE__*/React.createElement("button", {
+    key: i,
+    type: "button",
+    role: "radio",
+    "aria-checked": cur[k] === i,
+    className: 'settings-btn' + (cur[k] === i ? ' active' : ''),
+    style: {
+      fontSize: 11
+    },
+    onClick: () => set(k, i)
+  }, w + (REC[k] === i ? ' (recommended)' : '')))))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 8,
+      marginTop: 8
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "settings-btn",
+    style: {
+      fontSize: 12
+    },
+    onClick: () => save({
+      priority_weights: Object.assign({}, REC)
+    })
+  }, "Back to recommended"), /*#__PURE__*/React.createElement("a", {
+    href: "/liquid/priorities",
+    target: "_blank",
+    rel: "noopener",
+    className: "settings-btn",
+    style: {
+      fontSize: 12
+    }
+  }, "Open the priorities view")));
+}
 // Appearance: the dock, how far it stands out, and the 3D effects.
 function SettingsTabAppearance({
   s,
@@ -27164,7 +27308,10 @@ function SettingsTabAppearance({
         }
       }));
     }
-  }, FRIDAY_LANDING_MODE_NAMES[v]))))), /*#__PURE__*/React.createElement(StSection, {
+  }, FRIDAY_LANDING_MODE_NAMES[v]))))), /*#__PURE__*/React.createElement(PriorityWeightsSection, {
+    s: s,
+    save: save
+  }), /*#__PURE__*/React.createElement(StSection, {
     title: "Text size"
   }, /*#__PURE__*/React.createElement(StRow, {
     label: "Text size",

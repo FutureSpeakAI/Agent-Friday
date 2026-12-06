@@ -145,6 +145,20 @@ def _excluded(root_real: Path = None) -> list:
     return out
 
 
+#: stat.FILE_ATTRIBUTE_REPARSE_POINT: a junction, mount point or other link Windows resolves elsewhere.
+_REPARSE_POINT = 0x400
+
+
+def _is_reparse_point(de) -> bool:
+    """True for a Windows directory junction or any other reparse point. os.DirEntry.is_symlink() is False for a
+    junction, so a scan that skipped only symlinks walked through one out of its root, past the exclusions and the
+    owner's private marks (#1206 critic; tests/unit/test_pc_files.py: test_a_junction_out_of_a_root_or_into_the_vault_is_never_walked)."""
+    try:
+        return bool(getattr(de.stat(follow_symlinks=False), "st_file_attributes", 0) & _REPARSE_POINT)
+    except OSError:
+        return True
+
+
 def _under(child: str, parent: str) -> bool:
     return child == parent or child.startswith(parent.rstrip('\\/') + os.sep)
 
@@ -296,7 +310,7 @@ def scan(root_id: str, rel: str = '', *, limit: int = DEFAULT_LIMIT,
                 truncated = True
                 break
             try:
-                is_link = de.is_symlink()
+                is_link = de.is_symlink() or _is_reparse_point(de)
                 is_dir = de.is_dir(follow_symlinks=False)
             except OSError:
                 continue

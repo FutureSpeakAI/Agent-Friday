@@ -110,8 +110,8 @@ def vault_key() -> Optional[bytes]:
         except Exception:
             return None
     try:
-        from agent_friday.services import agent
-        k = agent._get_vault_key()
+        from agent_friday.services import vault_lock
+        k = vault_lock.key_if_open("Laya's personal store")      # None while the vault is locked (NS-26.6-3)
         return k if isinstance(k, (bytes, bytearray)) and len(k) == 32 else None
     except Exception:
         return None

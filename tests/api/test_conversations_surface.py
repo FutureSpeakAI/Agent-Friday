@@ -142,3 +142,27 @@ def test_a_missing_conversation_is_a_404_not_an_empty_success(client):
     assert client.get("/api/conversations/conv-nope/messages").status_code == 404
     assert client.patch("/api/conversations/conv-nope",
                         json={"title": "x"}).status_code == 404
+
+
+def test_branch_route_copies_up_to_the_message_and_opens_a_new_chat(client):
+    """POST /api/conversations/<cid>/branch {message_id}: the UI opens the returned id (NS-21.4-5)."""
+    cid = _json(client.post("/api/conversations", json={"title": "Source"}))["conversation"]["id"]
+    a = convs.append(cid, {"role": "user", "text": "first"})
+    convs.append(cid, {"role": "friday", "text": "second"})
+    resp = client.post("/api/conversations/%s/branch" % cid, json={"message_id": a["id"]})
+    assert resp.status_code == 201
+    d = _json(resp)
+    assert d["status"] == "ok"
+    new = d["conversation"]["id"]
+    assert new != cid
+    assert [m["text"] for m in convs.messages(new)] == ["first"]
+
+
+def test_branch_route_404s_unknown_message(client):
+    cid = _json(client.post("/api/conversations", json={"title": "Source"}))["conversation"]["id"]
+    convs.append(cid, {"role": "user", "text": "first"})
+    resp = client.post("/api/conversations/%s/branch" % cid, json={"message_id": "nope"})
+    assert resp.status_code == 404
+    assert _json(resp)["status"] == "error"
+    assert client.post("/api/conversations/conv-missing/branch", json={"message_id": "x"}).status_code == 404
+    assert client.post("/api/conversations/%s/branch" % cid, json={}).status_code == 404

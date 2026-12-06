@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Optional, Tuple
 
@@ -94,7 +95,8 @@ def classify_open(args) -> Tuple[str, str]:
     bare file names found in the creations and user folders, explicit paths),
     then judges the real target. A known application from the handler's fixed
     list is internal: it is a named program with no arguments, not a file the
-    model chose. A target that resolves to nothing opens nothing.
+    model chose. Any other installed app (services/app_index) waits for the
+    owner. A target that resolves to nothing opens nothing.
     """
     from agent_friday.governance.action_gate import INTERNAL, OUTWARD
     a = args or {}
@@ -105,6 +107,12 @@ def classify_open(args) -> Tuple[str, str]:
     key = re.sub(r"\s+", " ", target.lower())
     if key in _agent._OPEN_APPS or key in _agent._OPEN_SHELL_APPS:
         return INTERNAL, "a known application from Friday's fixed list"
+    if sys.platform == "win32":
+        from agent_friday.services import app_index as _apps
+        found = _apps.resolve(target)
+        if found.kind == "launch":
+            return OUTWARD, (f"it launches {found.app.name}, an installed program "
+                             "Friday's fixed list does not name")
     try:
         resolved = _agent._resolve_open_target(target)
     except Exception as e:

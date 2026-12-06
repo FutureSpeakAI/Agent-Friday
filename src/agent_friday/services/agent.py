@@ -957,7 +957,7 @@ CLAUDE_TOOLS = [
          "detail": {"type": "string", "enum": ["brief", "full"], "description": "brief (default): a few lines; full: the structured snapshot."},
          "look": {"type": "string", "enum": ["screen"], "description": "screen: what the user's open workspace shows now (rows, ticks, filters), as counts for voice."},
          "pin": {"type": "boolean"}}}},
-    {"name": "set_setting", "description": "Change one Settings row by its path; op=undo changes nothing and says where the row's own Undo is (30 days). It shows old and new and waits for the user's own yes (SETTING_NEEDS_YES); a conditional yes does not count. Paths: settings.models.chat_model, .display.start_screen, .display.workspace_layout.<ws>, .accessibility.big_mode, .hologram.window.<dial>, .calls.stand_back, .podcasts.format.<show>, .podcasts.hosts.<a|b> (host name), .display.dock.<ws> (value show or hide; op=list says what the dock shows and hides), .laya.check.library_evidence or .laya.check.citation_support (on, watching or off; no value says it and the recommended one), .spending.provider_cap.<provider> (a provider's own daily cap: an amount a day or off, always on a card the owner says Yes to; no value says the cap, today's spend and the recommendation).",
+    {"name": "set_setting", "description": "Change one Settings row by its path; op=undo changes nothing and says where the row's own Undo is (30 days). It shows old and new and waits for the user's own yes (SETTING_NEEDS_YES); a conditional yes does not count. Paths: settings.models.chat_model, .display.start_screen, .display.workspace_layout.<ws>, .accessibility.big_mode, .hologram.window.<dial>, .calls.stand_back, .podcasts.format.<show>, .podcasts.hosts.<a|b> (host name), .display.dock.<ws> (value show or hide; op=list says what the dock shows and hides), .laya.check.library_evidence or .laya.check.citation_support (on, watching or off; no value says it and the recommended one), .privacy.research_retention (how long finished research is kept: a number of days or keep, on a card the owner says Yes to; no value says it), .spending.provider_cap.<provider> (a provider's own daily cap: an amount a day or off, always on a card the owner says Yes to; no value says the cap, today's spend and the recommendation).",
      "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "value": {"type": "string"}, "op": {"type": "string"}}, "required": ["path"]}},
     {"name": "task_control", "description": "Stop or steer background work. op=stop ends a running workflow or task after the step it is on: that step finishes, the next never starts, nothing done is undone; with no target it stops the steps on the user's screen. op=stop_all stops everything at once (only when the user asks to stop everything). op=steer messages a running task without stopping it. target: workflow name, task id, or words from a task's name. TASK_STOPPED, TASK_STEERED and TASK_NONE report what happened.",
      "input_schema": {"type": "object", "properties": {
@@ -3696,9 +3696,10 @@ _OPEN_SHELL_APPS = {
 }
 
 
-def _open_app(name):
+def _open_app(name, index=True):
     """Launch a known GUI app by friendly name. Returns a confirmation string, or
-    None if the name isn't a recognized app."""
+    None if the name isn't a recognized app. `index` False leaves out the
+    installed-app index (services/app_index.py): only the fixed lists answer."""
     key = re.sub(r'\s+', ' ', (name or '').lower().strip())
     # Kiosk image (FRIDAY_OS_MODE=1): there is no desktop and nothing is
     # installed to launch, even on a machine where sys.platform == 'win32'
@@ -3729,6 +3730,20 @@ def _open_app(name):
             return f"Done — I launched **{name.strip()}** for you."
         except Exception as e:
             return ExceptionText(f"I tried to launch {name.strip()} but hit an error: {e}")
+    # Any other installed app, by its exact name (services/app_index.py). A name
+    # that only resembles one is asked about in _perform_open, after the files.
+    if not index:
+        return None
+    from agent_friday.services import app_index as _apps
+    found = _apps.resolve(name)
+    if found.kind == "refuse":
+        return _apps.AppIndex.answer(found)
+    if found.kind == "launch":
+        try:
+            subprocess.Popen(found.app.command())
+            return f"Done — I launched **{found.app.name}** for you."
+        except Exception as e:
+            return ExceptionText(f"I tried to launch {found.app.name} but hit an error: {e}")
     return None
 
 
@@ -3855,20 +3870,29 @@ def _browser_command():
     return None
 
 
-def _perform_open(target, in_browser=False):
+def _perform_open(target, in_browser=False, *, index_launch=True, index_ask=True):
     """Open an app or a resolved path. Returns a human-facing confirmation, or
     None if nothing concrete could be resolved.
 
     `in_browser` opens the file as a file:// URL in a browser tab (Chrome when
     it is installed) instead of handing it to the OS default application.
+    `index_launch` / `index_ask`: whether an installed app from the index may be
+    launched by its exact name, and whether a near name is asked about. The
+    chat fast path turns them down (see _maybe_handle_open_intent).
     """
     if not target:
         return "open_path error: no path/target provided."
-    app = _open_app(target)
+    app = _open_app(target, index=index_launch)
     if app is not None:
         return app
     resolved = _resolve_open_target(target)
     if not resolved:
+        # No app by that exact name and no file or folder: name the apps it resembles.
+        if index_ask and sys.platform == 'win32':
+            from agent_friday.services import app_index as _apps
+            found = _apps.resolve(target)
+            if found.kind == "ask":
+                return _apps.AppIndex.answer(found)
         return None
     # The target may have been a bare name or alias that only now resolved to a
     # path; key material is refused whatever name found it (services/credential_paths).
@@ -3958,7 +3982,10 @@ def _maybe_handle_open_intent(message):
 
     Deliberately conservative: only fires when the target actually resolves, so
     phrases like 'open the news' or 'show me my calendar' fall through to the
-    model rather than being hijacked."""
+    model rather than being hijacked. The installed-app index is used here only
+    after an explicit "open" or "launch" ("show me the weather" is a question,
+    not the Weather app), and a near name is never asked about here: the model
+    answers it. Held by tests/unit/test_app_index.py."""
     if not message:
         return None
     m = _OPEN_VERB_RE.match(message.strip())
@@ -3978,7 +4005,8 @@ def _maybe_handle_open_intent(message):
                 # handles it through open_path, where the governance
                 # checkpoint asks the owner before anything runs.
                 return None
-    return _perform_open(target)
+    explicit = m.group(1).lower() in ("open", "open up", "launch")
+    return _perform_open(target, index_launch=explicit, index_ask=False)
 
 
 # ── Friday UI workspace navigation (in-app deep-link targets) ──
@@ -5123,6 +5151,46 @@ except Exception:
     pass
 
 
+def _switch_version(mid, label):
+    """The highest dotted version a catalogue id or label names ("FridayWeaver 2.0" -> (2, 0)), or ()."""
+    import re as _re
+    vs = [tuple(int(x) for x in v.split('.')) for v in _re.findall(r'\d+(?:\.\d+)+', '%s %s' % (mid, label))]
+    return max(vs) if vs else ()
+
+
+def _switch_pick(want, ids):
+    """The catalogue entry the owner named, as (id, label, provider), or None.
+
+    Exact id or label, then id/label containment, then all words present. First match in catalogue
+    order wins, local models ahead of cloud ones, first-party ids ahead of aggregator ones ("Sonnet 5"
+    finds claude-sonnet-5 on Anthropic, not anthropic/claude-sonnet-5 on an OpenRouter account the user
+    may have no key for). When the words name no version and several versions of one model contain them,
+    the newest wins: "switch to FridayWeaver" means FridayWeaver 2.0, "FridayWeaver 1" still finds 1.0.
+    """
+    def norm(x):
+        return ''.join(ch for ch in str(x).lower() if ch.isalnum())
+
+    nw = norm(want)
+    ranked = sorted(ids, key=lambda t: (not t[2], '/' in t[0], t[0]))
+    for mid, label, is_local, prov in ranked:
+        if norm(mid) == nw or norm(label) == nw:
+            return (mid, label, prov)
+    contains = [(mid, label, prov) for mid, label, is_local, prov in ranked
+                if nw and (nw in norm(mid) or nw in norm(label))]
+    if contains:
+        if len(contains) > 1 and not any(ch.isdigit() for ch in want):
+            best = max(_switch_version(m, l) for m, l, _ in contains)
+            if best:
+                return next(c for c in contains if _switch_version(c[0], c[1]) == best)
+        return contains[0]
+    toks = [t for t in ''.join(c if c.isalnum() else ' ' for c in want.lower()).split() if t]
+    for mid, label, is_local, prov in ranked:
+        blob = norm(mid) + ' ' + norm(label)
+        if toks and all(norm(t) in blob for t in toks):
+            return (mid, label, prov)
+    return None
+
+
 def _tool_switch_model(inp):
     """Change the chat model seat by name.
 
@@ -5159,34 +5227,8 @@ def _tool_switch_model(inp):
     except Exception as e:
         return f"SWITCH_FAIL: cannot read the catalogue ({e})."
 
-    def norm(x):
-        return ''.join(ch for ch in str(x).lower() if ch.isalnum())
-
-    nw = norm(want)
-    # Exact id, then id/label containment, then all-tokens-present. First match
-    # in catalogue order wins, and local models sort ahead of cloud ones.
-    # Local first, then first-party ids over aggregator ones: "Sonnet 5" should
-    # find claude-sonnet-5 on Anthropic, not anthropic/claude-sonnet-5 on an
-    # OpenRouter account the user may have no key for.
     ranked = sorted(ids, key=lambda t: (not t[2], '/' in t[0], t[0]))
-    hit = None
-    for mid, label, is_local, prov in ranked:
-        if norm(mid) == nw or norm(label) == nw:
-            hit = (mid, label, prov)
-            break
-    if hit is None:
-        for mid, label, is_local, prov in ranked:
-            if nw and (nw in norm(mid) or nw in norm(label)):
-                hit = (mid, label, prov)
-                break
-    if hit is None:
-        toks = [t for t in ''.join(
-            c if c.isalnum() else ' ' for c in want.lower()).split() if t]
-        for mid, label, is_local, prov in ranked:
-            blob = norm(mid) + ' ' + norm(label)
-            if toks and all(norm(t) in blob for t in toks):
-                hit = (mid, label, prov)
-                break
+    hit = _switch_pick(want, ids)
     if hit is None:
         locals_ = [m for m, l, loc, pr in ranked if loc][:8]
         return ("SWITCH_FAIL: nothing in the catalogue matches %r. "
@@ -6244,6 +6286,14 @@ def _restore_tasks_from_journal(announce=True, limit=200):
                 with TASKS_LOCK:
                     for tid in removed:
                         TASKS.pop(tid, None)
+        except Exception:
+            pass
+        # Research commissions follow the owner's own retention setting, at the same moment (NS-16.4-10).
+        try:
+            from agent_friday.services.research import objects as research_objects
+            gone = research_objects.apply_retention()
+            if gone:
+                summary['research_retention_deleted'] = gone
         except Exception:
             pass
         return summary
@@ -13966,6 +14016,16 @@ def _vault_read_text(path) -> str:
     during rollover). Raises on an encrypted blob with no/incorrect key.
     """
     raw = Path(path).read_bytes()
+    # A read of the owner's sealed files is a privileged vault read: refused while the vault is locked, and counted
+    # as use otherwise (services/vault_lock, NS-26.6-3). A plain file is not the vault.
+    try:
+        from agent_friday.services import keystore as _ks0
+        _sealed = _ks0.is_keystore_blob(raw)
+    except ImportError:
+        _sealed = False
+    if _sealed or (_HAS_VAULT_CRYPTO and _vc.is_encrypted(raw)):
+        from agent_friday.services import vault_lock as _vault_lock
+        _vault_lock.check_open(str(path))
     # KEYSTORE FIRST. A file re-sealed under Friday's own root key
     # (privacy/vault_rekey.py) carries the keystore envelope, and the whole
     # point of moving it there is that reading it no longer depends on a
@@ -18350,11 +18410,14 @@ def _kg_fastpath_prefill(convo, session_ctx, model, pii_lookup, tool_trace, orb_
     try:
         from agent_friday.services import kg_fastpath as _kf
         text = _kf.last_user_text(convo)
-        if not _kf.eligible(text, session_ctx):
+        _not = _kf.why_not_eligible(text, session_ctx)
+        if _not is not None:
+            # Not a person's chat turn is the common case (every background loop): not worth a line.
+            (_log.debug if _not == "not_chat" else _log.info)("kg fast path not tried: %s", _not)
             return convo
         provider = (session_ctx or {}).get("provider", "cloud")
 
-        def read(rel):
+        def read(rel, why):
             _t = _time.time()
             args = {"path": rel}
             ctx = session_ctx
@@ -18366,11 +18429,21 @@ def _kg_fastpath_prefill(convo, session_ctx, model, pii_lookup, tool_trace, orb_
                     taint_key=_taint_mod.ledger_key(session_ctx),
                     author_provider=_LOOP_PROVIDER.get() or provider, author_model=str(model or ""))
                 if not ok:
+                    why.append("refused")
                     return None
                 ctx = _cloud_send_ctx(session_ctx, detail)
             result = _execute_tool("read_wiki", args, pii_lookup=pii_lookup, session_ctx=ctx)
-            if (not isinstance(result, str) or isinstance(result, _untrusted.FridaysWords)
-                    or result.startswith(("Wiki file not found", "Read error", "Path escapes"))):
+            if isinstance(result, _untrusted.FridaysWords):
+                why.append("own_words")         # a gate in _execute_tool held or refused the read
+                return None
+            if not isinstance(result, str) or not result.strip():
+                why.append("empty")
+                return None
+            if result.startswith(("Wiki file not found", "Path escapes")):
+                why.append("not_found")
+                return None
+            if result.startswith("Read error"):
+                why.append("error")
                 return None
             _ms = int((_time.time() - _t) * 1000)
             tool_trace.append({"name": "read_wiki", "input": args, "result": clip(result, 2000), "prefetched": True})
@@ -18379,12 +18452,12 @@ def _kg_fastpath_prefill(convo, session_ctx, model, pii_lookup, tool_trace, orb_
             page = str(result)[:_kf.MAX_CHARS_PER_PAGE]
             return _untrusted.wrap(_qgate.read_through("read_wiki", args, page, session_ctx))
 
-        pages = _kf.prefetch(text, read)
-        if pages:
-            _log.info("kg fast path: %d page(s) read before round 1", len(pages))
+        why = []
+        pages = _kf.prefetch(text, read, why=why)
+        _kf.log_outcome(pages, why)
         return _kf.with_pages(convo, pages)
     except Exception as e:  # noqa: BLE001  fail open: the fast path is optional, so any error leaves the turn exactly as before (until 2027-02-28; approval asked of the release lead 2026-11-29)
-        _log.debug("kg fast path skipped: %s", e)
+        _log.info("kg fast path read nothing: error (%s)", type(e).__name__)
         return convo
 
 
@@ -19890,8 +19963,10 @@ def _oai_agentic_loop_run(convo, oai_tools, send_fn, *, provider, model,
                 _query = ""
                 try:
                     _raw0 = fn.get("arguments")
-                    _a = (json.loads(_raw0) if isinstance(_raw0, str)
-                          else (_raw0 or {}))
+                    # The same reading every other call gets (services/tool_args.py).
+                    _a = _tool_args.parse(_raw0)
+                    if isinstance(_a, _tool_args.ParseFailure):
+                        _a = {}
                     _want = _a.get("names") or []
                     if isinstance(_want, str):
                         _want = [_want]

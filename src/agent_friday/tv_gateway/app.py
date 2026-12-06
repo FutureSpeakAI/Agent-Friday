@@ -32,7 +32,7 @@ _AUTH_RATE = 600      # requests per paired device per minute (an app that polls
 # Body, depth and connection limits (threat assessment 2026-11-21, fix 3).
 MAX_OPEN_BODY_BYTES = 16 * 1024          # a body on a path anyone may reach (pair/start ...)
 MAX_JSON_BODY_BYTES = 2 * 1024 * 1024    # a JSON body from a paired device
-RAW_BODY_PATHS = frozenset({"/tv/v1/stt", "/tv/v1/channels"})   # audio and channel uploads check their own size
+RAW_BODY_PATHS = frozenset({"/tv/v1/stt", "/tv/v1/channels", "/tv/v1/files/inbox"})   # these uploads check their own size
 MAX_JSON_DEPTH = 32
 MAX_PER_SOURCE = 16                      # connections held at once by one address
 MAX_CONNECTIONS = 96                     # connections held at once, all addresses
@@ -431,6 +431,10 @@ def create_app(tailnet: bool = False) -> Flask:
     ws_view.register(app)                    # a workspace as an A2UI document, and the one-tap signed edit
     from agent_friday.tv_gateway import ws_private
     ws_private.register(app)                 # a private workspace opens only after a signed device unlock
+    from agent_friday.tv_gateway import pc_files
+    pc_files.register(app)                   # PC files, read-only: browse and search by handle (MP-5a)
+    from agent_friday.tv_gateway import pc_inbox
+    pc_inbox.register(app)                   # files from the owner's device to the PC's Inbox folder (MP-5c)
     from agent_friday.tv_gateway import ws_graph
     ws_graph.register(app)                   # the knowledge graph by level of detail
     from agent_friday.tv_gateway import pc_orbs

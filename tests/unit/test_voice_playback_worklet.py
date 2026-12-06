@@ -20,7 +20,6 @@ Both detectors are proved able to fire against deliberately damaged audio
 first, so a clean verdict means something.
 """
 import functools
-import http.server
 import json
 import pathlib
 import re
@@ -28,6 +27,7 @@ import socketserver
 import threading
 
 import pytest
+from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 INDEX = REPO / "index.html"
@@ -149,7 +149,7 @@ window.selftest = () => {
 </script></body>"""
 
 
-class _Handler(http.server.SimpleHTTPRequestHandler):
+class _Handler(KeepAliveHandler):
     """Serves the repo, so /static/js/... is fetched exactly as the app does."""
 
     def do_GET(self):                                          # noqa: N802

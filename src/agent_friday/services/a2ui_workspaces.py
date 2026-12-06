@@ -108,13 +108,31 @@ def _governance() -> list:
     })
 
 
-BUILTINS = {"knowledge": _knowledge, "futurespeak": _futurespeak, "governance": _governance}
+def _priorities() -> list:
+    """What Friday weighs when she orders Home's cards (NS-4.3-3): each factor, its weight and the recommended one.
+    The weights are changed in Settings, Appearance (shell-owned); this view only shows them. This PC only."""
+    return _surface([
+        {"id": "root", "component": "column", "children": ["title", "about", "factors"]},
+        {"id": "title", "component": "text_block", "style": "heading", "text": "Priorities"},
+        {"id": "about", "component": "text_block", "style": "body",
+         "text": "What Friday weighs when she orders Home. Change a weight in Settings, Appearance."},
+        {"id": "factors", "component": "status_block", "title": "What she weighs", "children": ["factors_table"]},
+        {"id": "factors_table", "component": "record_table", "rows": {"@path": "/priorities/factors"},
+         "columns": ["factor", "weight", "recommended", "means"],
+         "@accessibility": {"label": "Each factor Friday weighs, its weight and the recommended weight"}},
+    ], {
+        "factors": {"path": "/priorities/factors", "query": "priorities.factors", "params": {}},
+    })
+
+
+BUILTINS = {"knowledge": _knowledge, "futurespeak": _futurespeak, "governance": _governance,
+            "priorities": _priorities}
 #: The registry's names (static/workspace_registry.js) of the designed documents.
-LABELS = {"knowledge": "Knowledge", "futurespeak": "Sites", "governance": "Governance"}
+LABELS = {"knowledge": "Knowledge", "futurespeak": "Sites", "governance": "Governance", "priorities": "Priorities"}
 #: Views drawn on this PC only: no device block serves them, and the desktop route answers this PC alone.
 #: tests/unit/test_governance_view.py: test_the_governance_view_is_never_served_to_a_device;
 #: tests/api/test_governance_view_route.py: test_the_governance_view_opens_on_this_pc_only.
-DESKTOP_ONLY = frozenset({"governance"})
+DESKTOP_ONLY = frozenset({"governance", "priorities"})
 #: Rows a generated document shows per section; the shell's own browser (its nav_link) pages through the rest.
 ROWS_SHOWN = 20
 #: Generated table columns: (row key from the broker's ws.rows, the device-block role that fills it).

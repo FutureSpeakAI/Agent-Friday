@@ -8,7 +8,6 @@ list, the Settings section is on screen, and the page's answer says so, or
 says honestly that a workspace cannot report what it shows.
 """
 import functools
-import http.server
 import json
 import pathlib
 import socketserver
@@ -17,11 +16,12 @@ import time
 import urllib.parse
 
 import pytest
+from tests.keepalive_page_server import KeepAliveHandler
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
 
-class _Handler(http.server.SimpleHTTPRequestHandler):
+class _Handler(KeepAliveHandler):
     def log_message(self, *a):
         pass
 

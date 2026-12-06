@@ -23,6 +23,7 @@ from agent_friday.services import cloud_intent as _cloud_intent
 from agent_friday.services import off_record as _off_record_mod
 from agent_friday.services import phone_outside_text as _phone_outside_text
 from agent_friday.services import local_offer as _local_offer
+from agent_friday.services.turn_context import TURN_CONTEXT_CLOSE, TURN_CONTEXT_OPEN
 from agent_friday.services import outage_fallback as _outage_fallback
 import difflib as _difflib
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -278,8 +279,7 @@ except Exception:
 #: The marks around the per-turn context at the top of the newest user turn
 #: (see _prep_for). The opening line says who wrote it, so the clock and the
 #: retrieved notes are read as Friday's context, never as the user's words.
-TURN_CONTEXT_OPEN = "[CONTEXT FOR THIS TURN — retrieved by Friday, not written by the user]"
-TURN_CONTEXT_CLOSE = "[END OF CONTEXT]"
+#: Defined in services/turn_context (imported above), which kg_fastpath also reads.
 
 
 def turn_context_block(tail: str) -> str:
@@ -502,7 +502,8 @@ def _forgotten_ids(rows):
     before rather than the chat failing."""
     try:
         from agent_friday.services import conversation_fts as _fts
-        return _fts.forgotten_ids([m.get('id') for m in rows if m.get('id')])
+        # by its own id or, for a line copied into a branch, the turn it came from (meta.copied_from)
+        return _fts.forgotten_messages(rows)
     except Exception:
         return set()
 
@@ -653,6 +654,19 @@ def _offer_turn_response(message, text, offer, *, conversation_id, workspace='',
 #: chat() on a worker thread under a copied request context, which shares the
 #: request's environ but not flask.g.
 _ACCEPTED_ENV = "friday.accepted_user_msg"
+
+#: The paired phone or tablet a turn came from, set on the environ by tv_gateway/owner_turn (an in-process caller);
+#: an HTTP request cannot set an environ key like this, whatever headers it sends (NS-42.1-2).
+_DEVICE_ENV = "friday.device"
+
+
+def _device_from_environ(environ) -> dict:
+    """{device_id, device_kind} for the tool context when the turn came from a paired device; {} otherwise. Read by
+    provenance.requested(), so what the turn makes names the device and its member."""
+    dev = (environ or {}).get(_DEVICE_ENV)
+    if not isinstance(dev, dict) or not dev.get("id"):
+        return {}
+    return {"device_id": str(dev["id"])[:80], "device_kind": str(dev.get("kind") or "device")[:40]}
 
 _CLIENT_ID_UNSAFE = re.compile(r"[^A-Za-z0-9_.:-]")
 
@@ -2767,6 +2781,8 @@ def chat():
                 _sess_ctx['key_profile'] = _cb_rec.get('key_profile') or 'mine'
         except Exception:
             pass
+        # A turn the owner sent from a paired phone or tablet names that device, for what the turn makes.
+        _sess_ctx.update(_device_from_environ(request.environ))
         # Wire this turn into the ask-first action flow: stamps the session id so
         # the confirmation gate is live, and grants a pending action when this
         # message is the user's "yes" to a question Friday asked last turn.

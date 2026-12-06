@@ -1105,9 +1105,18 @@ def handle(inp: dict) -> str:
         return "live_laya error: mode must be one of " + ", ".join(MODES)
     if mode == cur:
         return "Already set: on cloud calls I %s." % REFLEX_SAID[cur]
-    if MODES.index(mode) < MODES.index(cur):                # narrowing needs no card
+    if MODES.index(mode) < MODES.index(cur):                # narrowing needs no card (PF-28: off by voice)
         set_reflex_mode(mode)
-        return "Done. On cloud calls I will %s." % REFLEX_SAID[mode]
+        undo_note = ""
+        try:
+            from agent_friday.services import setting_proposals as _sp
+            _sp.record_change("live_laya", label=_sp.LABELS.get("live_laya", "Laya acting on her own"), old=cur,
+                              new=mode, snapshot={"voice_live_reflex": cur},
+                              by="Friday, on your words (turning it down needs no card)", power_off=True)
+        except Exception as e:
+            _log.warning("live Laya turned down: its Undo row was not written (%s)", type(e).__name__)
+            undo_note = " Its Undo record could not be written."
+        return "Done. On cloud calls I will %s.%s" % (REFLEX_SAID[mode], undo_note)
     from agent_friday.services import setting_proposals as _sp
     held = _sp.hold("live_laya", inp, old=cur, new=mode,
                     consequence="From then on, on cloud calls I would %s." % REFLEX_SAID[mode])

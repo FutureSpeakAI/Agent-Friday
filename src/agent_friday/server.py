@@ -197,7 +197,7 @@ from flask import Blueprint as _Blueprint
 # is the frozen fallback. tests/unit/test_blueprint_discovery.py fails if it
 # drifts from the actual routes/ directory, so it can't silently go stale.
 ROUTE_MODULES = [
-    'actions', 'agent_workspaces', 'activity', 'ai_history_import', 'first_synthesis', 'arbiter', 'artifacts', 'avatar', 'codebases', 'publish', 'ambient',
+    'actions', 'agent_workspaces', 'activity', 'api_v1', 'ai_history_import', 'first_synthesis', 'arbiter', 'artifacts', 'avatar', 'codebases', 'publish', 'ambient',
     'briefing_sections',
     'browser', 'budget_policy', 'calendar', 'channels', 'chat', 'cloud_voice_routes', 'code', 'compute',
     'connect_services', 'connectors', 'contacts', 'content_pipeline', 'context', 'conversations', 'control', 'core_memory', 'core_routes', 'desktop',
@@ -206,7 +206,7 @@ ROUTE_MODULES = [
     'instructions', 'intelligence', 'jobs', 'lanes', 'liquid_views', 'knowledge_graph', 'laya_learning', 'laya_settings', 'learning', 'ledger', 'library', 'liveness', 'local_address', 'locks', 'media', 'meetings', 'memory_forget', 'memory_proposals',
     'memtrace', 'messages', 'models_screen', 'news', 'notifications', 'orchestrator', 'owner_security', 'ownership', 'persona', 'phone',
     'platform', 'podcasts', 'privacy_consent', 'privacy_map', 'projects', 'remote_image', 'research', 'residency', 'scheduler', 'seat_gate',
-    'setup_chat', 'sites', 'skills', 'soul', 'startup_report', 'studio_files', 'tasks', 'tasks_inbox', 'todos', 'traces',
+    'setup_chat', 'sites', 'skills', 'soul', 'sovereignty_setup', 'startup_report', 'studio_files', 'tasks', 'tasks_inbox', 'todos', 'traces',
     'work_plan', 'updates', 'user_model', 'voice', 'voice_context', 'wiki', 'work_log', 'workflows',
     'workspace_bundles', 'workspace_studio', 'workspace_undo',
 ]
@@ -1252,6 +1252,13 @@ if __name__ == '__main__':
                              % type(_e).__name__)
         except Exception:
             pass
+
+    # A running Friday never carries the test suite's flag: it switches the vault's idle lock off (#1215 critic).
+    from agent_friday.services.vault_lock import testing_flag_refusal as _testing_flag_refusal
+    _testing_refused = _testing_flag_refusal()
+    if _testing_refused:
+        sys.stderr.write("[FRIDAY] Not starting: %s\n" % _testing_refused)
+        sys.exit(2)
 
     # Single-instance guard — FIRST, before anything else can hang or race.
     _instance_lock_fh = _acquire_single_instance_lock()

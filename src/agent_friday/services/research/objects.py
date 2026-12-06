@@ -16,6 +16,11 @@ ledger.
 from __future__ import annotations
 
 import json
+import logging
+import math
+import os
+import shutil
+import stat
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -32,6 +37,14 @@ SYNTHESIZING = "synthesizing"
 VERIFYING = "verifying"
 DELIVERED = "delivered"
 FAILED = "failed"
+TERMINAL = frozenset({DELIVERED, FAILED})
+
+# What two findings disagree about (NS-16.10-3). EMPIRICAL: what happened or what is measured; more evidence could
+# settle it. VALUE: what matters or what should be done; evidence alone cannot settle it. UNCLEAR: not said which.
+EMPIRICAL, VALUE, UNCLEAR = "empirical", "value", "unclear"
+DISAGREEMENT_KINDS = (EMPIRICAL, VALUE, UNCLEAR)
+
+_log = logging.getLogger(__name__)
 
 # Confidence on a finding.
 CONFIRMED = "confirmed"
@@ -138,6 +151,8 @@ class Finding:
     confidence: str = SINGLE_SOURCE
     contradicts: list[str] = field(default_factory=list)
     struck_reason: str = ""          # set by verification when a receipt fails
+    # other finding id -> what the disagreement with it is about (EMPIRICAL, VALUE, UNCLEAR); harness.link_disagreements
+    disagreement_kinds: dict[str, str] = field(default_factory=dict)
 
 
 class Commission:
@@ -159,6 +174,10 @@ class Commission:
         self.styled_path: str | None = None
         self.colophon: dict = {}
         self.failure: str | None = None
+        # [{a, b, kind, why}]: the findings that disagree and about what (harness.link_disagreements, NS-16.10-3)
+        self.disagreements: list[dict] = []
+        # When it reached a terminal status (delivered or failed): what retention counts from.
+        self.ended_at: float | None = None
         # Where this commission reports, and the background task that runs it
         # (set when the deep_research tool started it). Persisted, so a run
         # adopted after a restart still reports to the conversation that
@@ -203,6 +222,8 @@ class Commission:
             "plan": self.plan.to_dict() if self.plan else None,
             "report_path": self.report_path, "styled_path": self.styled_path,
             "colophon": self.colophon, "failure": self.failure,
+            "disagreements": self.disagreements,
+            "ended_at": self.ended_at,
             "progress": self.progress,
             "conversation_id": self.conversation_id, "task_id": self.task_id,
             "steps": self.steps,
@@ -228,6 +249,8 @@ class Commission:
         c.styled_path = d.get("styled_path")
         c.colophon = d.get("colophon") or {}
         c.failure = d.get("failure")
+        c.disagreements = list(d.get("disagreements") or [])
+        c.ended_at = d.get("ended_at")
         c.progress = d.get("progress") or c.progress
         c.conversation_id = d.get("conversation_id")
         c.task_id = d.get("task_id")
@@ -266,6 +289,8 @@ class Commission:
 
     def set_stage(self, stage: str, **progress) -> None:
         self.status = stage
+        if stage in TERMINAL and self.ended_at is None:
+            self.ended_at = time.time()
         self.progress["stage"] = stage
         self.progress.update(progress)
         self.save()
@@ -316,6 +341,12 @@ class Commission:
         tmp.replace(self.findings_path)
         self.progress["findings"] = len(keep)
         return dropped
+
+    def rewrite_findings(self, findings: list[Finding]) -> None:
+        """Write the findings back whole (atomic), for a pass that links them; the claims and quotes never change."""
+        tmp = self.findings_path.with_suffix(".jsonl.tmp")
+        tmp.write_text("".join(json.dumps(asdict(f)) + "\n" for f in findings), encoding="utf-8")
+        tmp.replace(self.findings_path)
 
     # ── findings: append-only ──
     def add_finding(self, f: Finding) -> None:
@@ -371,3 +402,162 @@ def list_commissions(limit: int = 50) -> list[dict]:
                         "created_at": c.created_at,
                         "report_path": c.report_path})
     return out
+
+
+# ── retention (NS-16.4-10) ────────────────────────────────────────────────────
+#
+# How long research is kept is the owner's setting, never an invented threshold, as for the task records
+# (services/task_journal.apply_retention): `research.retention_days` of 0 (the default) keeps everything; a positive
+# number removes commissions that ended (delivered or failed) more than that many days ago, counted from when they
+# ended. A commission still running is never removed.
+#
+# In scope: a commission's own folder under <home>/research/<id>/ (commission.json, findings.jsonl, log.jsonl and
+# the sealed source snapshots), and the page cache under <home>/research/sources/ (services/web_fetch: the plain text
+# of each page Friday read), whose pages fetched before the period are removed too, so nothing under research/ outlives
+# the period the privacy map shows. A page fetched since the oldest still-running commission started is kept, because
+# that commission may still verify a finding against it. Not in scope: the report a delivered commission landed in the wiki
+# (Research/<title>.md, services/research/deliver.land) and whatever the knowledge graph learned from that page.
+# Those are the owner's wiki pages, kept and deleted through the wiki like any other page; the privacy map says so.
+# Nothing else is touched: other files and folders, and any link or junction, are left alone. Retention is applied
+# when Friday starts and when the owner changes the period, as the task records' is.
+# tests/unit/test_research_retention.py holds each rule. The link rule is held three times (_is_link here,
+# commission_dir's realpath containment, and shutil.rmtree's own refusal of a link), and
+# test_a_link_in_the_research_folder_is_never_followed checks the outcome end to end.
+
+RETENTION_MAX_DAYS = 36500
+
+
+def retention_days(settings: dict | None = None) -> int:
+    """The owner's research retention in whole days; 0 (keep everything) for none or for anything unreadable."""
+    if settings is None:
+        from agent_friday.core import _load_settings
+        settings = _load_settings() or {}
+    block = settings.get("research") if isinstance(settings, dict) else None
+    raw = block.get("retention_days") if isinstance(block, dict) else None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw):
+        return 0
+    days = int(raw)
+    return days if 0 < days <= RETENTION_MAX_DAYS and days == raw else 0
+
+
+def _is_link(p: Path) -> bool:
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return True
+    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & reparse)
+
+
+def _ended(c: "Commission") -> float | None:
+    if c.status not in TERMINAL:
+        return None
+    if isinstance(c.ended_at, (int, float)) and not isinstance(c.ended_at, bool):
+        return float(c.ended_at)
+    try:
+        return c.meta_path.stat().st_mtime        # a commission from before ended_at: its last save
+    except OSError:
+        return None
+
+
+def due_for_removal(days: int, now: float | None = None) -> list["Commission"]:
+    """The commissions a retention of `days` would remove now: ended before the cutoff, never running."""
+    if days <= 0:
+        return []
+    cutoff = (now if now is not None else time.time()) - days * 86400
+    root = research_root()
+    out = []
+    try:
+        entries = sorted(root.iterdir())
+    except OSError:
+        return []
+    for d in entries:
+        if d.name == "sources" or _is_link(d) or not d.is_dir():
+            continue
+        try:
+            commission_dir(d.name)
+        except ValueError:
+            continue
+        c = Commission.load(d.name) if (d / "commission.json").is_file() else None
+        if c is None or c.id != d.name:
+            continue
+        ended = _ended(c)
+        if ended is not None and ended < cutoff:
+            out.append(c)
+    return out
+
+
+def _running_since() -> float | None:
+    """When the oldest commission still running started, or None when none is running."""
+    starts = []
+    try:
+        entries = list(research_root().iterdir())
+    except OSError:
+        return None
+    for d in entries:
+        if d.name == "sources" or _is_link(d) or not (d / "commission.json").is_file():
+            continue
+        c = Commission.load(d.name)
+        if c is not None and c.status not in TERMINAL:
+            starts.append(float(c.created_at))
+    return min(starts) if starts else None
+
+
+def prune_page_cache(days: int, now: float | None = None) -> int:
+    """Remove cached pages (services/web_fetch, research/sources) fetched more than `days` ago, never one fetched
+    since the oldest running commission started. 0 keeps every page. Returns how many pages were removed."""
+    if days <= 0:
+        return 0
+    from agent_friday.services import web_fetch
+    root = web_fetch._store_root()
+    if _is_link(root) or not root.is_dir():
+        return 0
+    cutoff = (now if now is not None else time.time()) - days * 86400
+    running = _running_since()
+    if running is not None:
+        cutoff = min(cutoff, running)
+    removed = 0
+    for meta in root.glob("*.json"):
+        text = meta.with_suffix(".txt")
+        if _is_link(meta) or (text.exists() and _is_link(text)):
+            continue
+        try:
+            fetched = float(json.loads(meta.read_text(encoding="utf-8")).get("fetched_at"))
+        except (OSError, ValueError, TypeError, AttributeError):
+            try:
+                fetched = meta.stat().st_mtime
+            except OSError:
+                continue
+        if not math.isfinite(fetched) or fetched >= cutoff:
+            continue
+        try:
+            text.unlink(missing_ok=True)
+            meta.unlink()
+            removed += 1
+        except OSError as e:
+            _log.warning("research retention: could not remove a cached page: %s", type(e).__name__)
+    return removed
+
+
+def apply_retention(now: float | None = None) -> list[str]:
+    """Remove commissions that ended more than research.retention_days ago, and cached pages fetched before it.
+    0 (the default) keeps everything. Returns the commission ids removed. Never raises: what cannot be removed is
+    logged and kept."""
+    gone = []
+    days = retention_days()
+    try:
+        pages = prune_page_cache(days, now)
+    except Exception as e:  # noqa: BLE001 - retention never breaks a start; logged, the cache stays
+        _log.warning("research retention: page cache not pruned: %s", type(e).__name__)
+        pages = 0
+    if pages:
+        _log.info("research retention removed %d cached page(s)", pages)
+    for c in due_for_removal(days, now):
+        try:
+            shutil.rmtree(c.dir)
+            gone.append(c.id)
+        except OSError as e:
+            _log.warning("research retention: could not remove a commission: %s", type(e).__name__)
+    if gone:
+        _log.info("research retention removed %d finished commission(s)", len(gone))
+    return gone

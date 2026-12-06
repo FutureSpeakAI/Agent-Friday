@@ -262,6 +262,10 @@ def _indexable(m: dict) -> bool:
         return False
     if m.get("off_record") or meta.get("off_record"):
         return False
+    # A line copied into a branch (conversations.branch): the original is already searchable and remembered, so
+    # the copy is neither, and a turn the owner forgot never comes back under a copy's new id (NS-21.4-5).
+    if meta.get("copied_from"):
+        return False
     return meta.get("kind") in (None, "turn")
 
 
@@ -582,7 +586,11 @@ def delete_message(cid: str, mid: str) -> Dict[str, Any]:
     if not changed:
         return {"ok": False, "error": "that message is not in this conversation"}
     out = _drop_everywhere([(mid, gone["text"] or "")], main=str(cid) == cv.MAIN_ID)
-    return {"ok": True, "deleted": mid, "vector_rows": out["vector_rows"]}
+    # Its copies in branches go with it (#1200 follow-up): a branch's lines are copies, kept under the original's id.
+    copies = 0
+    for bid, copy_id in cv.copies_of(str(cid), mid):
+        copies += cv.delete_lines(bid, lambda m, _c=copy_id: str(m.get("id")) == _c)
+    return {"ok": True, "deleted": mid, "vector_rows": out["vector_rows"], "copies_deleted": copies}
 
 
 def _norm_text(text: Any) -> str:
@@ -977,6 +985,34 @@ def forgotten_ids(mids: Iterable[str]) -> set:
     if not want:
         return set()
     return (_read_durable(strict=False) & set(want)) | _mirror_ids(want)
+
+
+def forgotten_ids_strict(mids: Iterable[str]) -> set:
+    """`forgotten_ids`, but the durable list is read strictly: ForgottenListUnreadable when it cannot be read. For a
+    path that copies turns somewhere new (conversations.branch), where failing open would carry a forgotten turn
+    out under a new id."""
+    want = [str(m) for m in (mids or ()) if str(m or "").strip()]
+    if not want:
+        return set()
+    return (_read_durable(strict=True) & set(want)) | _mirror_ids(want)
+
+
+def _source_mid(m: Dict[str, Any]) -> str:
+    src = ((m or {}).get("meta") or {}).get("copied_from") or {}
+    return str(src.get("mid") or "") if isinstance(src, dict) else ""
+
+
+def forgotten_messages(msgs: Iterable[Dict[str, Any]]) -> set:
+    """The ids of the messages in `msgs` that forget-person took out: by their own id, or, for a line copied into a
+    branch (conversations.branch, meta.copied_from), by the id of the turn it was copied from. A copy has a new id,
+    so a turn forgotten after the branch is still caught. Fails open like `forgotten_ids` (the live replay paths)."""
+    msgs = [m for m in (msgs or ()) if isinstance(m, dict)]
+    asked = {str(m.get("id")) for m in msgs if m.get("id")} | {s for s in map(_source_mid, msgs) if s}
+    gone = forgotten_ids(asked)
+    if not gone:
+        return set()
+    return {str(m.get("id")) for m in msgs
+            if m.get("id") and (str(m.get("id")) in gone or _source_mid(m) in gone)}
 
 
 def is_forgotten(mid) -> bool:

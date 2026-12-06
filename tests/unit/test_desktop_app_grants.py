@@ -282,3 +282,43 @@ def test_a_desktop_connector_tool_needs_the_computer_control_grant(monkeypatch):
         assert not allowed and "Computer control is off" in reason
     finally:
         agent._mcp_unregister_server_tools("windows_desktop")
+
+
+# ── Sensitive screens ask each time, whatever the grant (NS-20.6-3) ─────────
+
+@pytest.mark.parametrize("app", ["systemsettings.exe", "msiexec.exe", "consent.exe", "regedit.exe"])
+def test_acting_on_a_sensitive_screen_asks_even_with_every_app_granted(app):
+    dg.set_grant("*", "act")
+    dg.set_probe(FakeProbe(fg=app))
+    klass, why = action_gate.classify("click", {"x": 10, "y": 10})
+    assert klass == action_gate.OUTWARD and app in why
+    assert _klass("press_key", {"key": "tab"}) == action_gate.OUTWARD
+    assert _klass("type_text", {"text": "hello"}) == action_gate.OUTWARD
+
+
+def test_looking_at_a_sensitive_screen_still_needs_no_decision():
+    dg.set_grant("*", "act")
+    dg.set_probe(FakeProbe(fg="systemsettings.exe"))
+    assert _klass("screenshot") == action_gate.INTERNAL
+
+
+def test_an_ordinary_app_is_unchanged():
+    dg.set_grant("*", "act")
+    dg.set_probe(FakeProbe(fg="notepad.exe"))
+    assert _klass("click", {"x": 10, "y": 10}) == action_gate.INTERNAL
+
+
+@pytest.mark.parametrize("app", ["credentialuibroker.exe", "systemsettings.exe"])
+def test_typing_into_an_unknown_control_in_a_sensitive_app_stays_refused(app):
+    # the sensitive-screen rule only raises "no decision" to "ask"; it never turns a refusal into an approvable ask
+    dg.set_grant("*", "act")
+    dg.set_probe(FakeProbe(fg=app, focus=Control(False)))
+    assert _klass("type_text", {"text": "hello"}) == "forbidden"
+
+
+def test_a_windows_app_frame_asks_because_settings_runs_inside_one():
+    # Windows 11 Settings is a store app: its window belongs to ApplicationFrameHost.exe, not SystemSettings.exe
+    dg.set_grant("*", "act")
+    dg.set_probe(FakeProbe(fg="applicationframehost.exe"))
+    assert _klass("click", {"x": 10, "y": 10}) == action_gate.OUTWARD
+    assert _klass("press_key", {"key": "tab"}) == action_gate.OUTWARD

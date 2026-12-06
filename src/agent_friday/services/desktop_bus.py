@@ -23,6 +23,10 @@ from typing import Any
 
 #: A page that has not reported for this long is taken to be gone.
 STALE_AFTER_S = 120.0
+#: A page silent this long with no open event stream is forgotten. Every page load picks a new client
+#: id, and one that is killed or loses its closing report would otherwise stay here for the life of the
+#: process. Held by tests/unit/test_desktop_bus_forgets_gone_pages.py.
+FORGET_AFTER_S = 3 * STALE_AFTER_S
 #: How long a sender waits for the page to say what it did. The page itself
 #: gives up at five seconds (a large folder's scan, a slow thread fetch), so
 #: a spoken request still answers well inside the voice bridge's limit.
@@ -67,6 +71,14 @@ def unsubscribe(client_id: str, q: _queue.Queue) -> None:
             rec["queue"] = None
 
 
+def _forget_gone(now: float) -> None:
+    """Drop the records of pages that stopped reporting and hold no event stream. Under _LOCK."""
+    gone = [cid for cid, rec in _CLIENTS.items()
+            if rec.get("queue") is None and now - (rec.get("state_at") or 0) > FORGET_AFTER_S]
+    for cid in gone:
+        _CLIENTS.pop(cid, None)
+
+
 def report_state(client_id: str, state: dict) -> bool:
     """What a page says about itself: open windows, the focused one, sections,
     and now and then the manifest of what every workspace can be opened to.
@@ -80,6 +92,7 @@ def report_state(client_id: str, state: dict) -> bool:
         if state.get("closed"):
             _CLIENTS.pop(client_id, None)
             return False
+        _forget_gone(now)
         rec = _record(client_id)
         before = (rec.get("state") or {}).get("landing") or {}
         landing = state.get("landing") if isinstance(state.get("landing"), dict) else {}

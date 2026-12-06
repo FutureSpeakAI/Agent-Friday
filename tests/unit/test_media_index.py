@@ -320,3 +320,122 @@ def test_the_calendar_shows_only_timed_cards(home):
     mi.patch(post["id"], status="scheduled", when="2026-10-02 09:00")
     cal = mi.calendar("2026-09-28", "2026-10-11")
     assert [c["kind"] for c in cal] == ["post"], "finished-and-kept creations stay in the Library"
+
+
+# -- production runs: the run card shows what its steps wrote, and each step is its own card (NS-42.1-4) -----------
+# A run is written by services/creative_pipeline: its outputs live in run["context"][output_key] and
+# run["stage_results"], its stage definitions in run["stages"], its pipeline in pipeline_id/name and its state in
+# "state". The fixture makes a real run through that module, with the model stubbed.
+
+def _a_run(home, monkeypatch, *, steps=4, fail_at=None):
+    from agent_friday.services import creative_pipeline as crp
+    monkeypatch.setattr(crp, "RUNS_DIR", home["fd"] / "pipelines" / "runs")
+
+    def executor(mode):
+        def run_stage(stage, prompt, context):
+            if fail_at is not None and stage["id"] == fail_at:
+                raise RuntimeError("the model said no")
+            return "%s: the 06:40 ferry, %s" % (stage["name"], "x" * 10)
+        return run_stage
+    monkeypatch.setattr(crp, "_stage_executor", executor)
+    run = crp.create_run("research-brief-draft-review", {"topic": "the harbour ferry"})
+    for _ in range(steps):
+        run = crp.advance(run["run_id"])
+        if run.get("state") in (crp.COMPLETED, crp.FAILED):
+            break
+    return crp.get_run(run["run_id"])
+
+
+def _run_cards(cards):
+    return [c for c in cards if c["source_kind"] == "pipeline_run"], [c for c in cards if c["source_kind"] == "pipeline_step"]
+
+
+def test_pipeline_run_card_text_comes_from_what_its_steps_wrote(home, monkeypatch):
+    _a_run(home, monkeypatch)
+    mi.reindex()
+    runs, _steps = _run_cards(mi.query(view="all")["cards"])
+    assert len(runs) == 1
+    body = mi.get(runs[0]["id"])["body"]
+    for name in ("Research", "Brief", "Draft", "Review"):
+        assert "%s: the 06:40 ferry" % name in body, name
+
+
+def test_pipeline_run_card_title_and_template_use_the_pipeline(home, monkeypatch):
+    _a_run(home, monkeypatch)
+    mi.reindex()
+    run = _run_cards(mi.query(view="all")["cards"])[0][0]
+    assert run["title"] != "production run"
+    assert "the harbour ferry" in run["title"]
+    assert run["extra"]["template"] == "Research → Brief → Draft → Review"
+
+
+def test_a_failed_run_says_so(home, monkeypatch):
+    _a_run(home, monkeypatch, fail_at="draft")
+    mi.reindex()
+    run = _run_cards(mi.query(view="all")["cards"])[0][0]
+    assert run["status"] == "draft" and "failed" in run["badges"]
+    assert run["extra"]["run_status"] == "failed"
+
+
+def test_each_pipeline_step_is_its_own_card(home, monkeypatch):
+    _a_run(home, monkeypatch)
+    counts = mi.reindex()
+    assert counts["pipeline_runs"] == 1, "the count is runs, not steps"
+    _runs, steps = _run_cards(mi.query(view="all")["cards"])
+    assert sorted(s["extra"]["stage_id"] for s in steps) == ["brief", "draft", "research", "review"]
+    research = [s for s in steps if s["extra"]["stage_id"] == "research"][0]
+    assert "Research: the 06:40 ferry" in mi.get(research["id"])["body"]
+
+
+def test_step_cards_link_to_the_run_with_step_of(home, monkeypatch):
+    _a_run(home, monkeypatch)
+    mi.reindex()
+    runs, steps = _run_cards(mi.query(view="all")["cards"])
+    run_id = runs[0]["id"]
+    assert len(steps) == 4, "one card per step that ran"
+    for s in steps:
+        assert {"id": run_id, "how": "step_of"} in [{"id": r["id"], "how": r["how"]} for r in mi.get(s["id"])["relations"]]
+    back = [r for r in mi.get(run_id)["relations"] if r["how"] == "has_step"]
+    assert sorted(r["id"] for r in back) == sorted(s["id"] for s in steps)
+
+
+def test_run_card_lists_its_steps_in_order(home, monkeypatch):
+    _a_run(home, monkeypatch)
+    mi.reindex()
+    run = _run_cards(mi.query(view="all")["cards"])[0][0]
+    assert run["extra"]["steps"] == ["Research", "Brief", "Draft", "Review"]
+
+
+def test_an_unfinished_run_has_cards_only_for_the_steps_it_ran(home, monkeypatch):
+    _a_run(home, monkeypatch, steps=2)        # stops at the Brief checkpoint
+    mi.reindex()
+    run, steps = _run_cards(mi.query(view="all")["cards"])
+    assert sorted(s["extra"]["stage_id"] for s in steps) == ["brief", "research"]
+    assert run[0]["status"] == "draft", "a run waiting at a checkpoint is not kept work yet"
+
+
+def test_a_step_that_saved_an_image_links_to_that_creation_card(home, monkeypatch):
+    """NS-42.1-4: every step output is a Library card linked to the result. A step that saved a file (an image, a
+    video, a score) links to that creation's card (turned_into), and the creation is a step_of the run."""
+    from agent_friday.services import creative_pipeline as crp
+    from agent_friday.services import creative_engine
+    monkeypatch.setattr(crp, "RUNS_DIR", home["fd"] / "pipelines" / "runs")
+
+    def generate_image(prompt, **k):
+        (home["creations"] / "friday-image-keyframe.png").write_bytes(b"\x89PNG keyframe")
+        return {"status": "ok", "files": [{"filename": "friday-image-keyframe.png", "url": "/c/friday-image-keyframe.png"}]}
+    monkeypatch.setattr(creative_engine, "generate_image", generate_image)
+    text = lambda stage, prompt, context: "%s for the harbour" % stage["name"]
+    monkeypatch.setattr(crp, "_stage_executor", lambda mode: crp._exec_image_stage if mode == "image" else text)
+    run = crp.create_run("full-production", {"logline": "a ferry at dawn"})
+    for _ in range(3):
+        run = crp.advance(run["run_id"])
+    mi.reindex()
+    cards = mi.query(view="all")["cards"]
+    step = [c for c in cards if c["source_kind"] == "pipeline_step" and c["extra"]["stage_id"] == "keyframe"][0]
+    made = [c for c in cards if c["source_ref"] == "friday-image-keyframe.png"][0]
+    run_card = [c for c in cards if c["source_kind"] == "pipeline_run"][0]
+    assert {"id": made["id"], "how": "turned_into"} in [{"id": r["id"], "how": r["how"]} for r in mi.get(step["id"])["relations"]]
+    assert {"id": run_card["id"], "how": "step_of"} in [{"id": r["id"], "how": r["how"]} for r in mi.get(made["id"])["relations"]]
+    text_step = [c for c in cards if c["source_kind"] == "pipeline_step" and c["extra"]["stage_id"] == "script"][0]
+    assert not [r for r in mi.get(text_step["id"])["relations"] if r["how"] == "turned_into"], "a text step saved no file"
