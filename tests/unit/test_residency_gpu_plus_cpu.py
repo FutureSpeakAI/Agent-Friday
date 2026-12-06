@@ -32,15 +32,18 @@ def test_an_override_replacing_a_partly_offloaded_seat_gives_its_card_space_back
              "measured": [], "artifact_bytes": 4_000_000_000, "params_total_b": 4.0}
     seen = {}
 
+    free = {0: 2000}
+
     def sized(e, role, status, **kw):
         seen["idx"] = kw.get("idx")
+        seen["free_while_sizing"] = free[0]
         return None, None
 
-    free = {0: 2000}
     rp._apply_overrides(seats, [], {"interactive_brain": "fixture-new"}, [entry], free, {0: 2000}, 0,
                         sized=sized, small=lambda e: True)
     assert seen["idx"] == 0, "the card the old seat sat on is the one offered back"
-    assert free[0] == 5000, "its 3000 MiB went back to that card"
+    assert seen["free_while_sizing"] == 5000, "its 3000 MiB was on that card while the new seat was sized"
+    assert free[0] == 2000, "nothing placed, so the give-back is taken again"
 
 
 def test_no_reader_parses_the_card_index_by_hand():
