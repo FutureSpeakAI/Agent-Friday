@@ -363,6 +363,7 @@
   "chat_tool_routing": {
    "enum": [
     "laya",
+    "shadow",
     "model",
     ""
    ],
