@@ -942,7 +942,10 @@ BUDGET_KEYS = ("daily", "monthly", "daily_enabled", "monthly_enabled",
                # is set from the same panel, because it is the other thing that
                # can stop his work. Without it listed here the toggle would POST
                # and be silently dropped.
-               "loop_guard_enabled")
+               "loop_guard_enabled",
+               # the no-surprise rule (services/cost_estimate, NS-12.9-7): refuse a cloud
+               # model call whose cost cannot be estimated. Off unless the owner turns it on.
+               "no_surprise_enabled")
 
 
 def get_budget():
@@ -956,7 +959,8 @@ def get_budget():
             "hard_stop_daily": cfg.get("hard_stop_daily", 0),
             "hard_stop_monthly": cfg.get("hard_stop_monthly", 0),
             "hard_stop_daily_enabled": cfg.get("hard_stop_daily_enabled", False),
-            "hard_stop_monthly_enabled": cfg.get("hard_stop_monthly_enabled", False)}
+            "hard_stop_monthly_enabled": cfg.get("hard_stop_monthly_enabled", False),
+            "no_surprise_enabled": bool(cfg.get("no_surprise_enabled", False))}
 
 
 def set_budget(patch):
