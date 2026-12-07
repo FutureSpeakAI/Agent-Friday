@@ -419,9 +419,9 @@ def main(argv=None) -> int:
                                  C.merge_receipts([receipts.get("5a"), receipts.get("5b")]), files=WORKFLOW_FILES,
                                  total=round(sum(INVOICES[f] for f in WORKFLOW_FILES), 2),
                                  deep_measurable=a.with_arbiter,
-                                 why_not_measurable="this run has no arbiter (FRIDAY_NO_ARBITER=1), so no turn can "
-                                                    "lease the cold seat; rerun with --with-arbiter in a "
-                                                    "stopped-Friday window"),
+                                 why_not_measurable="window pending: this run has no arbiter (FRIDAY_NO_ARBITER=1), "
+                                                    "so no turn can lease the cold seat; the --with-arbiter run "
+                                                    "goes in a stopped-Friday window (Dispatch 12-07: 01:00-05:00)"),
                 C.check_zero_cloud(turns.values(), egress, read_costs(home), guard),
                 C.check_nothing_else_leaves(egress, guard),
             ]
