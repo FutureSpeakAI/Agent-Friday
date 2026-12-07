@@ -187,3 +187,37 @@ def test_organize_email_raises_one_card_and_changes_nothing_first(tmp_path, monk
         assert gmail.changes() == [], "nothing changes on a denied card"
     finally:
         desktop_bus.reset()
+
+
+# ── BD2 (Stephen, 2026-12-07): a typed "confirm" in chat never approves a risky step ──
+
+@pytest.mark.parametrize("tool", [t for t in RISKY if t not in G.SELF_GATED])
+def test_bd2_in_chat_a_risky_step_is_a_card_not_a_chat_confirm(tool):
+    """Only the card approves (confirmed by device unlock); the chat yes/no question is never the gate."""
+    v = _decide(tool, INTERACTIVE)
+    assert v.action == "card", (tool, v.action, v.reason)
+
+
+@pytest.mark.parametrize("word", ["confirm", "yes"])
+def test_bd2_a_typed_confirm_does_not_run_a_risky_step(tmp_path, monkeypatch, word):
+    """Through the real chat path: ask, then the owner types the word. Nothing runs; one card waits."""
+    from agent_friday.services import agent, approvals as ap, approval_executor
+    agent._PENDING_CONFIRMATIONS.clear()
+    monkeypatch.setattr(ap, "APPROVALS_FILE", tmp_path / "approvals.json")
+    monkeypatch.setattr(ap, "FRIDAY_DIR", tmp_path)
+    monkeypatch.setattr(approval_executor, "_post_back", lambda *a: None)
+    ran = []
+    monkeypatch.setitem(agent.CLAUDE_TOOL_HANDLERS, "delete_task",
+                        lambda args: ran.append(dict(args)) or "deleted")
+
+    def turn(text):
+        return agent.prepare_confirmation_ctx(
+            "same-day", text, {"authenticated": True, "conversation_id": "b1-bd2", "owner_surface": True})
+    try:
+        agent._execute_tool("delete_task", {"task_id": "t1", "tasklist_id": "l1", "account_id": "acct_work"}, session_ctx=turn("delete the dentist task"))
+        second = agent.resume_confirmed_action(turn(word))
+        assert ran == [], ("a typed %r ran a delete" % word, str(second)[:200])
+        waiting = [c for c in ap.list_approvals(status="pending")]
+        assert len(waiting) == 1, waiting
+    finally:
+        agent._PENDING_CONFIRMATIONS.clear()
