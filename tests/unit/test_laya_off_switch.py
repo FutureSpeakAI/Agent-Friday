@@ -162,6 +162,25 @@ def test_the_off_route_needs_the_owners_press_on_screen(client, saved):
     assert saved["settings"]["chat_tool_routing"] == "model"
 
 
+def test_off_is_said_only_when_everything_landed_narrow(saved, monkeypatch):
+    """GOVERNANCE-2 note on #1256: a refused bars change or a dropped write must never read as off."""
+    from agent_friday.services import laya_settings as lset
+    monkeypatch.setattr(lset, "set_bars", lambda *a, **k: {"ok": False, "why": "held"})
+    rec = ls.turn_off(by="press")
+    assert rec["off"] is False and rec["after"]["bars_mode"] == "act"
+    saved["bars"]["mode"] = "shadow"
+    assert ls.turn_off(by="press")["off"] is True
+
+
+def test_the_route_says_off_only_when_it_is(client, saved, monkeypatch):
+    from agent_friday.services import laya_settings as lset
+    client.press[0] = True
+    monkeypatch.setattr(lset, "set_bars", lambda *a, **k: {"ok": False, "why": "held"})
+    r = client.post("/api/laya/settings/off")
+    assert r.status_code == 500 and r.get_json()["status"] == "partial"
+    assert r.get_json()["receipt"]["off"] is False
+
+
 def test_the_off_route_is_the_owners_on_this_pc_only(client, saved):
     client.press[0] = True
     client.who[0] = "observer"
