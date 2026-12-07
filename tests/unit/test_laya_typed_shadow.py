@@ -129,6 +129,64 @@ def test_a_file_edited_wider_with_no_press_reads_as_the_model(settings_file):
     assert ctr.mode(core._load_settings()) == "model"
 
 
+# ── two owner-only switches share one record file (GOVERNANCE-2 critic, #1252 @ 8eca0faf7) ──────────────────
+
+def test_pressing_one_switch_up_keeps_the_others_record(settings_file):
+    assert gs.record_owner_choice("laya_safe_writes", "on")
+    assert gs.record_owner_choice("chat_tool_routing", "shadow")
+    gs.invalidate()
+    assert gs.owner_choice("laya_safe_writes", block=True) == "on"
+    assert gs.owner_choice("chat_tool_routing", block=True) == "shadow"
+
+
+def test_narrowing_one_switch_leaves_the_other_alone(settings_file):
+    gs.record_owner_choice("laya_safe_writes", "on")
+    gs.record_owner_choice("chat_tool_routing", "shadow")
+    assert gs.narrow_record("laya_safe_writes", "off")
+    gs.invalidate()
+    assert gs.owner_choice("laya_safe_writes", block=True) == "off"
+    assert gs.owner_choice("chat_tool_routing", block=True) == "shadow"
+    assert gs.narrow_record("chat_tool_routing", "model")
+    gs.invalidate()
+    assert gs.owner_choice("chat_tool_routing", block=True) == "model"
+
+
+def test_removing_one_record_removes_only_its_own_key(settings_file):
+    gs.record_owner_choice("laya_safe_writes", "on")
+    gs.record_owner_choice("chat_tool_routing", "shadow")
+    assert gs._remove_record("laya_safe_writes")
+    gs.invalidate()
+    assert gs.owner_choice("laya_safe_writes", block=True) == "off"
+    assert gs.owner_choice("chat_tool_routing", block=True) == "shadow"
+    assert gs._remove_record("chat_tool_routing")
+    assert not gs._record_path().exists(), "the file goes when no record is left in it"
+
+
+def test_a_press_that_cannot_be_recorded_turns_off_only_its_own_key(settings_file, monkeypatch):
+    gs.record_owner_choice("laya_safe_writes", "on")
+
+    def boom(n):
+        raise OSError("disk full")
+    monkeypatch.setattr(gs, "_store_nonce", boom)
+    assert gs.record_owner_choice("chat_tool_routing", "shadow") is False
+    gs.invalidate()
+    assert gs.owner_choice("chat_tool_routing", block=True) == "model"
+    assert gs.owner_choice("laya_safe_writes", block=True) == "on"
+
+
+def test_an_old_pair_put_back_still_reads_off_for_every_key(settings_file):
+    gs.record_owner_choice("laya_safe_writes", "on")
+    gs.record_owner_choice("chat_tool_routing", "laya")
+    old_record, old_nonce = gs._record_path().read_text(encoding="utf-8"), gs._load_nonce()
+    gs.narrow_record("laya_safe_writes", "off")
+    gs.narrow_record("chat_tool_routing", "model")
+    gs._record_path().write_text(old_record, encoding="utf-8")        # the whole pair, as it was
+    gs._store_nonce(old_nonce)
+    gs.invalidate()
+    assert gs.owner_choice("laya_safe_writes", block=True) == "off"
+    assert gs.owner_choice("chat_tool_routing", block=True) == "model"
+
+
 def test_a_whole_file_write_cannot_turn_it_up():
     assert gs.clamp({"chat_tool_routing": "laya"}, {"chat_tool_routing": "shadow"})["chat_tool_routing"] == "shadow"
     assert gs.clamp({"chat_tool_routing": "shadow"}, {})["chat_tool_routing"] == "model"
