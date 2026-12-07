@@ -1649,6 +1649,19 @@ function fridaySetTvMemory(mode) {
     return d;
   }).catch(() => null);
 }
+// Settings > Laya > Instant answers: who picks the tool for a typed turn (model | shadow | laya, D1/L2).
+// Turning it up is accepted only with this owner_action on a press on Friday's own page (routes/core_routes.py);
+// turning it down always goes through. Held by tests/unit/test_laya_typed_shadow.py.
+function fridaySetChatToolRouting(value) {
+  return apiFetch('/api/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ owner_action: 'chat_tool_routing', settings: { chat_tool_routing: value } })
+  }).then(r => r.json()).then(d => {
+    try { window.dispatchEvent(new CustomEvent('friday:settings-changed')); } catch (_) {}
+    return d;
+  }).catch(() => null);
+}
 function fridaySetRoomApprovals(requireName) {
   return apiFetch('/api/settings', {
     method: 'POST',
@@ -22368,7 +22381,7 @@ function LayaReflexPanel({s, save}) {
   const toolChoice = s.chat_tool_routing;
   const pickTool = (value, label, desc) => E('button', {
     type:'button', className:'settings-btn', 'aria-pressed': toolChoice === value,
-    onClick:() => save({chat_tool_routing:value}),
+    onClick:() => fridaySetChatToolRouting(value),
     style:{display:'block',textAlign:'left',width:'100%',marginBottom:6,fontSize:12,
       borderColor: toolChoice === value ? 'var(--st-accent, #00d4ff)' : undefined}},
     E('span', {style:{display:'block',fontWeight:600}}, label),
@@ -22392,10 +22405,13 @@ function LayaReflexPanel({s, save}) {
     E('div', {style:{fontSize:12,margin:'16px 0 6px'}}, 'When you ask ' + fridayName() + ' to look something up in chat, like \u201cwhat\u2019s on my calendar\u201d, who picks the tool?'),
     pickTool('laya', 'Laya picks it (Recommended)',
       'A small model on this PC reads your line first. For a plain lookup it runs the tool itself, through the same approvals, and your chat model answers from the result. Anything it is unsure of goes to the chat model, as today.'),
+    pickTool('shadow', 'Laya watches (shadow)',
+      'Nothing changes in your chats: the chat model picks, as today. Laya reads your line on this PC and notes what she would have picked, so you can see how often she would have been right before you let her pick.'),
     pickTool('model', 'The chat model picks it',
       'Slower for simple lookups, but nothing changes from today.'),
     E('div', {style:{fontSize:11,lineHeight:1.6,color:'var(--st-dim)',marginTop:4}},
       toolChoice === 'laya' ? 'Laya picks. A cloud model still holds its full toolbox and is only spared a round when Laya is very sure.'
+        : toolChoice === 'shadow' ? 'Laya watches. Nothing she picks runs; she only notes her pick beside the one the chat model made. One press on “The chat model picks it” turns this off.'
         : toolChoice === 'model' ? 'The chat model picks.'
         : 'You have not chosen yet. Until you do, the chat model picks, as it does today.')
   );

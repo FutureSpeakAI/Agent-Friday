@@ -4417,7 +4417,8 @@ def _save_settings(data, *, _internal_cloud_consent_write: bool = False,
                    routing_change_via: str = "",
                    owner_room_approvals_change: bool = False,
                    owner_fallback_order_change: bool = False,
-                   owner_tv_memory_change: bool = False):
+                   owner_tv_memory_change: bool = False,
+                   owner_chat_routing_change: bool = False):
     """Serialize read/merge/replace so simultaneous partial saves keep siblings."""
     with _SETTINGS_WRITE_LOCK:
         out = _save_settings_locked(data,
@@ -4427,7 +4428,8 @@ def _save_settings(data, *, _internal_cloud_consent_write: bool = False,
             routing_change_via=routing_change_via,
             owner_room_approvals_change=owner_room_approvals_change,
             owner_fallback_order_change=owner_fallback_order_change,
-            owner_tv_memory_change=owner_tv_memory_change)
+            owner_tv_memory_change=owner_tv_memory_change,
+            owner_chat_routing_change=owner_chat_routing_change)
     # A16a: a verified pick, once made, stays made. Kept in the install record
     # (which no client and no whole-file settings rewrite can touch), so a
     # later routing change that cannot be tied to a screen (the chat's mode
@@ -4481,7 +4483,8 @@ def _save_settings_locked(data, *, _internal_cloud_consent_write: bool = False,
                    routing_change_via: str = "",
                    owner_room_approvals_change: bool = False,
                    owner_fallback_order_change: bool = False,
-                   owner_tv_memory_change: bool = False):
+                   owner_tv_memory_change: bool = False,
+                   owner_chat_routing_change: bool = False):
     """`_internal_cloud_consent_write` exists for exactly one caller:
     `privacy.cloud_consent.record_consent()`. Every other path into this
     function — the generic `/api/settings` POST included — has
@@ -4681,6 +4684,26 @@ def _save_settings_locked(data, *, _internal_cloud_consent_write: bool = False,
                 _routing_mode_caller())
             data = dict(data)
             data.pop("laya_safe_writes", None)
+    # WHO PICKS THE TOOL FOR A TYPED TURN TURNS UP ONLY ON THE OWNER'S PRESS (D1/L2).
+    #
+    # `chat_tool_routing` is model | shadow | laya (services/guarded_settings.GUARDED). Turning it up takes the
+    # Settings control's own `owner_action` on a press on Friday's page; any other write that carries a wider
+    # value has the key dropped and logged, the laya_safe_writes rule. Turning it down is always allowed, from
+    # anywhere: that is the one-step off. The shipped unchosen "" counts as model; any other word is dropped.
+    if data and "chat_tool_routing" in data:
+        from agent_friday.services import guarded_settings as _gs_ctr
+        _new_ctr = data.get("chat_tool_routing")
+        _old_ctr = existing.get("chat_tool_routing", "")
+        if _new_ctr not in _gs_ctr.GUARDED["chat_tool_routing"] or (
+                _gs_ctr.widens("chat_tool_routing", _new_ctr, _old_ctr) and not owner_chat_routing_change):
+            import logging as _lg
+            _lg.getLogger("friday.settings").warning(
+                "REFUSED a change of chat_tool_routing %r -> %r: %s (caller %s); the rest of the write is kept",
+                _old_ctr, _new_ctr,
+                "not one of model, shadow or laya" if _new_ctr not in _gs_ctr.GUARDED["chat_tool_routing"]
+                else "not the owner's press", _routing_mode_caller())
+            data = dict(data)
+            data.pop("chat_tool_routing", None)
     # WHO MAY APPROVE OUT LOUD IN A ROOM LOOSENS ONLY ON THE OWNER'S CLICK.
     #
     # `voice_room_approvals_require_name` False lets anyone the microphone hears approve a
@@ -4806,6 +4829,15 @@ def _save_settings_locked(data, *, _internal_cloud_consent_write: bool = False,
             if merged.get("laya_safe_writes") != "on":
                 from agent_friday.services import laya_safe_writes as _lsw
                 _lsw.expire_pending_cards()         # nothing she proposed under the old setting stays approvable
+        except Exception:
+            pass
+    if data and "chat_tool_routing" in data:
+        try:
+            from agent_friday.services import guarded_settings as _gs
+            if owner_chat_routing_change:
+                _gs.record_owner_choice("chat_tool_routing", merged.get("chat_tool_routing"))
+            else:
+                _gs.narrow_record("chat_tool_routing", merged.get("chat_tool_routing"))
         except Exception:
             pass
     # Switching off the record off drops what the session kept in memory.
