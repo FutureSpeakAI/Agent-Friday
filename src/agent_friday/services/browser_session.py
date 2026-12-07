@@ -398,6 +398,53 @@ def _ax_value(node: dict, key: str) -> str:
     return "" if v is None else str(v)
 
 
+#: A field that asks for a one-time code or a PIN: shown only as filled or empty, like a password.
+_ONE_TIME = re.compile(r"\b(otp|one time|passcode|verification code|verify code|security code|"
+                       r"auth(?:entication)? code|two factor|2fa|mfa|totp|pin)\b")
+
+
+def _ax_editable(node: dict) -> bool:
+    """A node the user types into: a field role, or any node Chromium marks editable (contenteditable)."""
+    if _ax_value(node, "role") in _AX_FIELD_ROLES:
+        return True
+    return any(p.get("name") == "editable" for p in node.get("properties") or [])
+
+
+_MARKER_START = re.compile(r"\[(?=\s*(?:end of web page content|web page content below))", re.I)
+
+
+def _defang(text) -> str:
+    """Page text that spells Friday's data markers loses its opening bracket, so it cannot end (or restart) the
+    untrusted-data wrapper early. The words stay readable."""
+    return _MARKER_START.sub("(", str(text or ""))
+
+
+#: A path segment this long and opaque is a token or a one-time link, not a place name.
+_OPAQUE_SEGMENT = re.compile(r"^[A-Za-z0-9_\-=.~%+]{24,}$")
+
+
+def _tab_url(url: str) -> str:
+    """A tab's address as browser_tabs shows it: scheme, host and path. The query, the fragment, any user:password
+    and long opaque path segments are where reset links and session tokens live, so they become "…"."""
+    u = str(url or "")
+    try:
+        p = urlsplit(u)
+        port = p.port
+    except ValueError:
+        return "(address hidden)"
+    if p.scheme not in ("http", "https"):
+        if u == "about:blank":
+            return u
+        return f"{p.scheme}:…" if p.scheme else "(address hidden)"
+    host = p.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"                               # an IPv6 literal keeps its brackets
+    if port:
+        host += f":{port}"
+    path = "/".join("…" if _OPAQUE_SEGMENT.match(seg) else seg for seg in p.path.split("/"))
+    return f"{p.scheme}://{host}{path}" + ("?…" if p.query else "") + ("#…" if p.fragment else "")
+
+
 # ── Page scripts ────────────────────────────────────────────────────────────
 
 _BANNER_JS = r"""
@@ -1133,13 +1180,15 @@ class BrowserSession:
                 role = _ax_value(n, "role")
                 if role == "InlineTextBox":
                     return
+                editable = _ax_editable(n)
                 shown = not n.get("ignored") and role not in _AX_SKIP_ROLES
                 if shown:
                     name = re.sub(r"\s+", " ", _ax_value(n, "name")).strip()
                     rows.append({"depth": depth, "role": _AX_ROLE_NAMES.get(role, role), "name": name[:200],
-                                 "value": self._ax_field_value(cdp, n, name) if role in _AX_FIELD_ROLES else None})
-                    if role in _AX_FIELD_ROLES:
-                        return
+                                 "value": self._ax_field_value(cdp, n, name) if editable else None})
+                if editable:
+                    # Never below a field, shown or not: its children echo what was typed (a card number in full).
+                    return
                 for child in n.get("childIds") or []:
                     walk(child, depth + 1 if shown else depth)
 
@@ -1165,7 +1214,8 @@ class BrowserSession:
             # Unclassifiable: shown only as filled or empty, never the value.
             return "(filled)" if value else "(empty)"
         kind, _cat = field_kind(el)
-        if kind == "password":
+        asks_code = _ONE_TIME.search(_words(name, el.get("field"), el.get("placeholder"), el.get("autocomplete")))
+        if kind == "password" or asks_code:
             return "(filled)" if value else "(empty)"
         if kind == "payment":
             return _mask(value) if value else "(empty)"
@@ -2051,12 +2101,12 @@ def tool_accessibility() -> str:
     lines = [UNTRUSTED_OPEN, f"--- accessibility tree ({len(rows)} nodes"
              + (", cut short" if len(rows) >= AX_MAX_ROWS else "") + "; read only) ---"]
     for r in rows:
-        line = "  " * r["depth"] + r["role"] + (f' "{r["name"]}"' if r["name"] else "")
+        line = "  " * r["depth"] + r["role"] + (f' "{_defang(r["name"])}"' if r["name"] else "")
         v = r["value"]
         if v in ("(filled)", "(empty)"):
             line += f": {v}"
         elif v:
-            line += ": " + json.dumps(v, ensure_ascii=False)
+            line += ": " + json.dumps(_defang(v), ensure_ascii=False)
         lines.append(line)
     lines.append(UNTRUSTED_CLOSE)
     return "\n".join(lines)
@@ -2073,7 +2123,7 @@ def tool_tabs() -> str:
         return f"browser_tabs error: {e}"
     lines = [UNTRUSTED_OPEN, f"--- open tabs ({len(rows)}) ---"]
     for r in rows:
-        lines.append(f"[{r['index']}] {r['title'] or '(no title)'} | {r['url']}"
+        lines.append(f"[{r['index']}] {_defang(r['title']) or '(no title)'} | {_tab_url(r['url'])}"
                      + (" (current)" if r["current"] else ""))
     lines.append(UNTRUSTED_CLOSE)
     return "\n".join(lines)
