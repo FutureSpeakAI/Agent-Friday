@@ -321,3 +321,16 @@ def test_the_deep_seat_preflight_names_what_is_missing(tmp_path):
     # No declared engine is fine (the arbiter's default engine order applies).
     assert C.deep_seat_ready("m", {"gguf": str(gguf)}, {})[0] is True
     assert C.deep_seat_ready("", {"gguf": str(gguf)}, {})[0] is False
+
+
+# ── --with-arbiter: the deep turn's lease is given back before the run ends ──
+
+def test_the_arbiter_is_settled_only_with_no_lease_and_the_default_plan():
+    assert C.arbiter_settled({"state": "DEFAULT", "lease": None})[0] is True
+    r = C.arbiter_settled({"state": "LEASED", "lease": {"kind": "heavy_turn", "displaced": ["fw2"]}})
+    assert r[0] is False and "heavy_turn" in r[1], r
+    # Lease gone but the parked seats not yet back.
+    r = C.arbiter_settled({"state": "RESTORING", "lease": None})
+    assert r[0] is False and "RESTORING" in r[1], r
+    assert C.arbiter_settled(None)[0] is False
+    assert C.arbiter_settled({})[0] is False
