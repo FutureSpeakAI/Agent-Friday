@@ -171,6 +171,54 @@ def arbiter_preflight(python: str, tree: Path, env: Dict[str, str], home: Path, 
     return C.deep_seat_ready(model, seen.get("files"), seen.get("record"))
 
 
+def settle_arbiter(inst: "Instance", limit_s: int = 300) -> dict:
+    """--with-arbiter only. A deep turn's lease is given back by the product
+    itself when the turn ends (heavy_turn.give_back), and the arbiter then puts
+    the seats it parked back. Wait for that before stopping anything, so the
+    run never ends mid-restore. Releases nothing itself."""
+    end, last, why = time.time() + limit_s, None, "no arbiter status"
+    while time.time() < end:
+        try:
+            with inst._req("GET", "/api/arbiter/status?fresh=1", timeout=10) as r:
+                last = (json.loads(r.read().decode("utf-8", "replace")) or {}).get("arbiter")
+        except Exception as e:
+            why = "status unreadable: %s" % (str(e)[:120],)
+            last = None
+        if last is not None:
+            ok, why = C.arbiter_settled(last)
+            if ok:
+                break
+        time.sleep(5)
+    else:
+        why = "not settled after %d s: %s" % (limit_s, why)
+    return {"why": why, "state": (last or {}).get("state"), "lease": (last or {}).get("lease"),
+            "resident_llama_server": (last or {}).get("resident_llama_server"),
+            "transitions": ((last or {}).get("transitions") or [])[-6:]}
+
+
+def stop_keeping_seats(root_pid: int) -> List[str]:
+    """--with-arbiter only. Stop the scratch Friday (its Python processes) but
+    never a llama-server: a seat that is up stays up for the owner's arbiter to
+    adopt at restart (RELEASE LEAD 14:17: no model process is killed by hand).
+    Returns the llama-servers that were in the scratch tree and still run."""
+    ps = ("$all = Get-CimInstance Win32_Process; $ids = @(%d); $grew = $true; "
+          "while ($grew) { $grew = $false; foreach ($p in $all) { if ($ids -contains $p.ParentProcessId -and "
+          "-not ($ids -contains $p.ProcessId)) { $ids += $p.ProcessId; $grew = $true } } }; "
+          "$all | Where-Object { $ids -contains $_.ProcessId } | ForEach-Object { [string]$_.ProcessId + '|' + $_.Name }"
+          % int(root_pid))
+    try:
+        rows = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+                              timeout=60).stdout.splitlines()
+    except Exception:
+        rows = []
+    tree = [r.strip().split("|", 1) for r in rows if "|" in r]
+    seats = ["pid %s" % pid for pid, name in tree if name.lower() == "llama-server.exe"]
+    for pid, name in reversed(tree):
+        if name.lower() != "llama-server.exe":
+            subprocess.run(["taskkill", "/PID", pid, "/F"], capture_output=True)
+    return seats
+
+
 def child_env(scratch: Path, port: int) -> Dict[str, str]:
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith(("FRIDAY_", "ONEDRIVE", "XDG_")) and k.upper() not in _PROFILE_VARS
@@ -464,10 +512,15 @@ def main(argv=None) -> int:
             ]
             results = [r for r in results if r["id"].rstrip("ab") in only | {"6"}]
     finally:
-        try:
-            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
-        except Exception:
-            proc.kill()
+        if a.with_arbiter:
+            notes["arbiter_end"] = settle_arbiter(inst)
+            print("[offline-mvp] arbiter at the end: %s" % notes["arbiter_end"]["why"])
+            notes["seats_left_running"] = stop_keeping_seats(proc.pid)
+        else:
+            try:
+                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+            except Exception:
+                proc.kill()
         log.close()
 
     head = git_head(tree)
