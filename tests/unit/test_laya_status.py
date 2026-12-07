@@ -56,13 +56,35 @@ def _tr(decision="tool", action="run", cloud=False, layer="laya2", off_record=Fa
 
 # ── what she routes ──────────────────────────────────────────────────────────
 
-def test_routing_reads_the_settings_that_exist_with_their_shipped_defaults(home):
+@pytest.fixture
+def owner_pressed(monkeypatch):
+    """The owner's own press recorded this value for typed routing (services/guarded_settings)."""
+    from agent_friday.services import guarded_settings as gs
+    monkeypatch.setattr(gs, "follow_file", lambda *a, **k: None)
+
+    def _press(value):
+        monkeypatch.setattr(gs, "owner_choice", lambda key, block=False: value)
+    return _press
+
+
+def test_routing_reads_the_settings_that_exist_with_their_shipped_defaults(home, owner_pressed):
+    owner_pressed("laya")
     r = ls.status({}, now=NOW)["routing"]
     assert r == {"typed": "model", "spoken": "laya", "tool_head": "shadow", "summary": r["summary"]}
     assert "shadow" in r["summary"].lower()
     r = ls.status({"chat_tool_routing": "laya", "voice_tool_routing": "model", "laya_tool_head": "nonsense"},
                   now=NOW)["routing"]
     assert (r["typed"], r["spoken"], r["tool_head"]) == ("laya", "model", "off")      # unknown reads as off
+
+
+def test_typed_routing_in_shadow_says_she_only_watches(home, owner_pressed):
+    owner_pressed("shadow")
+    r = ls.status({"chat_tool_routing": "shadow"}, now=NOW)["routing"]
+    assert r["typed"] == "shadow"
+    assert "watch" in r["summary"].lower() and "nothing she picks runs" in r["summary"].lower()
+    # a file that says shadow with no press behind it reads as the model's own choice
+    owner_pressed("model")
+    assert ls.status({"chat_tool_routing": "shadow"}, now=NOW)["routing"]["typed"] == "model"
 
 
 # ── what she did ─────────────────────────────────────────────────────────────
@@ -104,6 +126,41 @@ def test_a_typed_turn_records_its_seat_and_outcome_but_never_off_the_record(home
     assert len(rows) == 5 and all("text" not in json.loads(r) for r in rows)
     seats = ls.status({}, now=datetime.now() + timedelta(minutes=1))["typed_seats"]
     assert seats == {"ran_local": 1, "ran_cloud": 1, "model_local": 1, "model_cloud": 1, "asked": 1}
+
+
+def _shadow(home, rows):
+    p = home / "runtime" / "laya2" / ctr.SHADOW_LOG
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("".join(json.dumps(r) + "
+" for r in rows), encoding="utf-8")
+
+
+def _srow(mins_ago, would="run", tool="query_calendar", model_tools=("query_calendar",), seat="local"):
+    at = (NOW - timedelta(minutes=mins_ago)).strftime("%Y-%m-%dT%H:%M:%S")
+    t = tool if would == "run" else None
+    return {"at": at, "surface": "chat", "seat": seat, "would": would, "decision": "tool" if t else "defer",
+            "tool": t, "layer": "laya2", "confidence": 0.9, "model_tools": list(model_tools),
+            "agree": (t in model_tools) if would == "run" else None}
+
+
+def test_shadow_counts_put_her_picks_beside_the_models_since_the_reset(home):
+    _shadow(home, [_srow(90),                                              # before the reset: not counted
+                   _srow(40), _srow(30, model_tools=("check_email",)),     # agreed once, disagreed once
+                   _srow(20, model_tools=()),                              # she would run; the model called none
+                   _srow(10, would="model", model_tools=("web_search",)),  # she would hand it on
+                   _srow(5, would="ask", model_tools=())])
+    ls.reset(now=NOW - timedelta(minutes=60))
+    sh = ls.status({}, now=NOW)["shadow"]
+    assert (sh["turns"], sh["would_run"], sh["agreed"], sh["model_other"], sh["model_none"],
+            sh["would_ask"], sh["would_hand_on"]) == (5, 3, 1, 1, 1, 1, 1)
+    assert set(sh) == {"turns", "would_run", "agreed", "model_other", "model_none", "would_ask", "would_hand_on"}
+
+
+def test_the_voice_readout_says_how_often_her_shadow_pick_matched(home):
+    _shadow(home, [_srow(40), _srow(30, model_tools=("check_email",))])
+    said = ls.spoken(ls.status({}, now=NOW))
+    assert "shadow" in said.lower() and "1 of 2" in said
+    assert "query_calendar" not in said and "check_email" not in said        # counts, not her picks
 
 
 def test_the_savings_figure_is_labelled_an_estimate_with_its_basis(home):
