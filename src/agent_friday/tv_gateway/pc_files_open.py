@@ -68,11 +68,9 @@ _LOCK = threading.Lock()
 _GRANTS: dict = {}
 
 
-def device_unlock_key(dev: Optional[dict]) -> bool:
-    """The device's approval key asks for its own unlock on every use (PIN, or a fingerprint or face): never a
-    fingerprint-only key, never a key that asks for nothing. The rule vault_lock.unlock_refusal holds for the vault."""
-    key = device_pairing.approval_key(dev)
-    return key is not None and not key.biometric and key.unlock == device_pairing.DEVICE_UNLOCK
+#: The device's approval key asks for its own unlock on every use (PIN, or a fingerprint or face): never a
+#: fingerprint-only key, never a key that asks for nothing. One rule, shared with the vault and private workspaces.
+device_unlock_key = device_pairing.device_unlock_key
 
 
 def _key_refusal(dev: dict) -> Optional[Response]:
