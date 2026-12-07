@@ -131,8 +131,7 @@ def test_a_typed_turn_records_its_seat_and_outcome_but_never_off_the_record(home
 def _shadow(home, rows):
     p = home / "runtime" / "laya2" / ctr.SHADOW_LOG
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text("".join(json.dumps(r) + "
-" for r in rows), encoding="utf-8")
+    p.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
 
 def _srow(mins_ago, would="run", tool="query_calendar", model_tools=("query_calendar",), seat="local"):
