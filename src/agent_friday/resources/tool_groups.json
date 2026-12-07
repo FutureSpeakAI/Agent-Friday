@@ -80,6 +80,9 @@
   "browse_web": [
    "web"
   ],
+  "browser_accessibility": [
+   "web"
+  ],
   "browser_click": [
    "web"
   ],

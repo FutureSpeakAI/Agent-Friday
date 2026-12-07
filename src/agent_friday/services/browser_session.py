@@ -382,6 +382,22 @@ def _mask(value: str) -> str:
     return "••••" if value else "(empty)"
 
 
+# ── The accessibility tree (NS-20.2-8) ──────────────────────────────────────
+
+#: At most this many nodes leave op_accessibility; a longer page says it was cut short.
+AX_MAX_ROWS = 400
+#: Roles that carry a value Friday must judge (field_kind) before showing it.
+_AX_FIELD_ROLES = frozenset({"textbox", "searchbox", "combobox", "spinbutton", "TextField"})
+#: Layout-only nodes: not shown, their children are.
+_AX_SKIP_ROLES = frozenset({"generic", "none", "presentation", "LabelText", "LineBreak"})
+_AX_ROLE_NAMES = {"RootWebArea": "document", "StaticText": "text"}
+
+
+def _ax_value(node: dict, key: str) -> str:
+    v = (node.get(key) or {}).get("value")
+    return "" if v is None else str(v)
+
+
 # ── Page scripts ────────────────────────────────────────────────────────────
 
 _BANNER_JS = r"""
@@ -1095,6 +1111,65 @@ class BrowserSession:
             rows.append({"index": len(rows) + 1, "title": title[:200],
                          "url": str(page.url or ""), "current": page is self._page})
         return rows
+
+    def op_accessibility(self) -> List[dict]:
+        """The current tab's accessibility tree as rows {depth, role, name, value} (NS-20.2-8). Reads only.
+
+        Chromium's own tree over CDP, not Playwright's aria_snapshot(), which prints filled passwords and card
+        numbers in clear. Chromium carries a password as bullets; it leaves here as "(filled)". A payment or
+        identity-number value is masked like browser_read's (field_kind, _mask). A field's children (the text it
+        echoes of its own value) are not walked."""
+        self._need_running()
+        cdp = self._ctx.new_cdp_session(self._page)
+        try:
+            nodes = cdp.send("Accessibility.getFullAXTree").get("nodes") or []
+            by_id = {n.get("nodeId"): n for n in nodes}
+            rows: List[dict] = []
+
+            def walk(node_id, depth):
+                n = by_id.get(node_id)
+                if n is None or len(rows) >= AX_MAX_ROWS:
+                    return
+                role = _ax_value(n, "role")
+                if role == "InlineTextBox":
+                    return
+                shown = not n.get("ignored") and role not in _AX_SKIP_ROLES
+                if shown:
+                    name = re.sub(r"\s+", " ", _ax_value(n, "name")).strip()
+                    rows.append({"depth": depth, "role": _AX_ROLE_NAMES.get(role, role), "name": name[:200],
+                                 "value": self._ax_field_value(cdp, n, name) if role in _AX_FIELD_ROLES else None})
+                    if role in _AX_FIELD_ROLES:
+                        return
+                for child in n.get("childIds") or []:
+                    walk(child, depth + 1 if shown else depth)
+
+            if nodes:
+                walk(nodes[0].get("nodeId"), 0)
+            return rows
+        finally:
+            try:
+                cdp.detach()
+            except Exception:
+                pass
+
+    def _ax_field_value(self, cdp, node: dict, name: str) -> Optional[str]:
+        value = _ax_value(node, "value")
+        el = {"name": name}
+        try:
+            d = cdp.send("DOM.describeNode", {"backendNodeId": node["backendDOMNodeId"]}).get("node") or {}
+            a = d.get("attributes") or []
+            attrs = dict(zip(a[0::2], a[1::2]))
+            el.update(type=attrs.get("type"), autocomplete=attrs.get("autocomplete"),
+                      field=attrs.get("name") or attrs.get("id"), placeholder=attrs.get("placeholder"))
+        except Exception:
+            # Unclassifiable: shown only as filled or empty, never the value.
+            return "(filled)" if value else "(empty)"
+        kind, _cat = field_kind(el)
+        if kind == "password":
+            return "(filled)" if value else "(empty)"
+        if kind == "payment":
+            return _mask(value) if value else "(empty)"
+        return value[:120] if value else None
 
     def op_scroll(self, direction: str) -> dict:
         self._need_running()
@@ -1962,6 +2037,29 @@ def tool_read(text_offset: int = 0) -> str:
     except Exception as e:
         return f"browser_read error: {e}"
     return _read_out(s, snap, int(text_offset or 0))
+
+
+def tool_accessibility() -> str:
+    """The current tab's accessibility tree, indented by nesting (NS-20.2-8)."""
+    s = session(create=False)
+    if s is None or not s.running:
+        return "Friday's browser is not open. Use browser_open(url) first."
+    try:
+        rows = s.call(s.op_accessibility)
+    except Exception as e:
+        return f"browser_accessibility error: {e}"
+    lines = [UNTRUSTED_OPEN, f"--- accessibility tree ({len(rows)} nodes"
+             + (", cut short" if len(rows) >= AX_MAX_ROWS else "") + "; read only) ---"]
+    for r in rows:
+        line = "  " * r["depth"] + r["role"] + (f' "{r["name"]}"' if r["name"] else "")
+        v = r["value"]
+        if v in ("(filled)", "(empty)"):
+            line += f": {v}"
+        elif v:
+            line += ": " + json.dumps(v, ensure_ascii=False)
+        lines.append(line)
+    lines.append(UNTRUSTED_CLOSE)
+    return "\n".join(lines)
 
 
 def tool_tabs() -> str:

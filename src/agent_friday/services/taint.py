@@ -831,7 +831,8 @@ TOOL_ROLES: Dict[str, Dict[str, str]] = {
     "browser_open": {"url": "fetch_url"},
     "browser_type": {"text": "detail"},
     "browser_select": {"option": "detail"},
-    "browser_read": {}, "browser_click": {}, "browser_scroll": {}, "browser_tabs": {}, "browser_close": {},
+    "browser_read": {}, "browser_click": {}, "browser_scroll": {}, "browser_tabs": {}, "browser_accessibility": {},
+    "browser_close": {},
 }
 
 #: Tools that create their own approval card. A flag on these goes ON that
