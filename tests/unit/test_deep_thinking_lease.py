@@ -115,8 +115,11 @@ def test_the_local_dispatch_releases_the_lease_even_when_the_turn_fails(monkeypa
         served["provider"] = k.get("provider")
         raise RuntimeError("seat dropped mid-turn")
     monkeypatch.setattr(model_router, "_call_openai", boom)
+    # The body, not the scheduler's wrapper: admission waits for a local-turn slot,
+    # which is the turn queue's business, not this test's (on CI it waited forever).
+    body = model_router._call_ollama.__wrapped__
     with pytest.raises(RuntimeError, match="mid-turn"):
-        model_router._call_ollama([{"role": "user", "content": "hi"}], model="fixture-deep")
+        body([{"role": "user", "content": "hi"}], model="fixture-deep")
     assert served["provider"] == {"base_url": "http://127.0.0.1:1/v1"}
     assert ("release", "heavy_turn") in arb.calls
     assert arb.lease is None
