@@ -416,7 +416,9 @@ def _ax_editable(node: dict) -> bool:
     return any(p.get("name") == "editable" for p in node.get("properties") or [])
 
 
-_MARKER_START = re.compile(r"\[(?=\s*(?:end of web page content|web page content below))", re.I)
+#: The words may be split by any run of spaces, tabs or line breaks: a reader takes "[end  of web\npage content]"
+#: for the marker just the same.
+_MARKER_START = re.compile(r"\[(?=\s*(?:end\s+of\s+web\s+page\s+content|web\s+page\s+content\s+below))", re.I)
 
 
 def _defang(text) -> str:
