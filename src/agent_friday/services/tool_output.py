@@ -174,9 +174,14 @@ def window_lines(text: str, offset: int = 1, limit: Optional[int] = None, *,
 
 
 def page_note(info: dict, tool: str = "read_file") -> str:
-    """The trailing line a self-windowed reader adds when the page is partial."""
+    """The trailing line a self-windowed reader adds to every page.
+
+    A whole file says how many lines it has, too. Without it a model asked
+    "how many lines?" has no number to quote and makes one up (live 12-07:
+    FridayWeaver answered 4,961 for a 260-line file it had just read)."""
     if info["first"] == 1 and info["next_offset"] is None:
-        return ""
+        n = info["total"]
+        return f"\n[Whole file: {_fmt(n)} line{'' if n == 1 else 's'}.]"
     if info["next_offset"] is None:
         return (f"\n[Showing lines {_fmt(info['first'])}-{_fmt(info['last'])} of "
                 f"{_fmt(info['total'])}: the end of the file.]")
