@@ -8,6 +8,9 @@ breaking changes. So:
   test fails when they differ. A Flask route under /api/v1 with no declaration fails a test too.
 * Every answer carries ``Friday-API-Version: 1``. Errors are typed: ``{"error": {"code", "message"}}`` with
   ``bad_request`` (400), ``not_found`` (404) or ``unavailable`` (503).
+* Every write (POST, PATCH) takes an optional ``Idempotency-Key``: core's layer (services/idempotency) runs the
+  same key and request once and replays the kept answer marked ``Idempotent-Replayed: true``. On v1 its refusals
+  are typed like any v1 error, and the contract names them on each write route.
 * v1 answers are projections: closed objects that name each field, so nothing (a local file path, a settings
   snapshot) reaches a v1 caller unless the contract shows it. A forgotten turn's text is withheld.
 * The existing /api routes do not change. v1 sits under /api/, so core's sign-in and request guards apply to it
@@ -24,6 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from flask import Blueprint, jsonify, request
 
+from agent_friday.services import idempotency as _idem
 from agent_friday.services.api_types import Bool, Int, Json, ListOf, Nullable, Num, Obj, Str, T
 
 VERSION = 1
@@ -111,8 +115,12 @@ def _route(path: str, *, summary: str, response: T, query: Optional[Dict[str, Pa
         view.__name__ = "v1_" + fn.__name__
         api_v1_bp.add_url_rule(path, view.__name__, view, methods=[method])
         bad = {"bad_request"} if (query or body is not None) else set()
+        idem = _idem.applies(method, path)          # the writes core's Idempotency-Key layer covers
+        if idem:
+            bad |= set(_idem.REFUSALS)
         _ROUTES.append({"method": method, "path": path, "summary": summary, "query": query, "response": response,
-                        "body": body, "status": status, "errors": tuple(sorted(set(errors) | bad))})
+                        "body": body, "status": status, "idempotent": idem,
+                        "errors": tuple(sorted(set(errors) | bad))})
         return fn
     return wrap
 
@@ -133,10 +141,12 @@ def contract() -> Dict[str, Any]:
     return {
         "version": VERSION, "base": BASE, "header": HEADER,
         "error": ERROR.describe(),
+        "idempotency": {"header": _idem.HEADER, "replayed_header": _idem.REPLAYED, "kept_s": _idem.TTL_S,
+                        "errors": dict(sorted(_idem.REFUSALS.items()))},
         "routes": [{"method": r["method"], "path": r["path"], "summary": r["summary"],
                     "query": {k: p.describe() for k, p in sorted(r["query"].items())},
                     "body": r["body"].describe() if r.get("body") is not None else None,
-                    "status": r.get("status", 200),
+                    "status": r.get("status", 200), "idempotent": bool(r.get("idempotent")),
                     "response": r["response"].describe(), "errors": list(r["errors"])}
                    for r in sorted(_ROUTES, key=lambda r: (r["path"], r["method"]))],
     }
