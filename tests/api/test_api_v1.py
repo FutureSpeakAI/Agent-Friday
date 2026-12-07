@@ -249,3 +249,38 @@ def test_the_v0_conversation_writes_do_not_change(client, store):
     assert r.status_code == 201 and r.get_json()["status"] == "ok"
     cid = r.get_json()["conversation"]["id"]
     assert client.patch("/api/conversations/%s" % cid, json={"title": "v0 again"}).get_json()["status"] == "ok"
+
+
+# -- slice 3: tasks and approvals, read-only (NS-31.1-3) ----------------------------------------------------------
+
+def test_tasks_list_leaves_out_prompts_results_and_logs(client, monkeypatch):
+    from agent_friday.services import agent
+    monkeypatch.setattr(agent, "_task_snapshot", lambda *a, **k: [
+        {"task_id": "t1", "name": "Summarise the harbour report", "status": "running", "created": 1000.0,
+         "started": 1001.0, "ended": None, "elapsed": 42, "prompt": "PRIVATE PROMPT", "result": "PRIVATE RESULT",
+         "log": ["PRIVATE LOG"], "description": "PRIVATE DESCRIPTION"}])
+    r = client.get("/api/v1/tasks")
+    assert r.status_code == 200
+    _typed(client, "GET", "/api/v1/tasks", r)
+    assert r.get_json()["tasks"] == [{"id": "t1", "name": "Summarise the harbour report", "status": "running",
+                                      "created": 1000.0, "started": 1001.0, "ended": None, "elapsed_s": 42}]
+    assert "PRIVATE" not in r.get_data(as_text=True)
+    assert client.get("/api/v1/tasks?status=running").status_code == 200
+
+
+def test_approvals_list_hides_private_detail_and_payload(client):
+    from agent_friday.services import approvals
+    plain = approvals.create_approval(kind="external_message", subject_type="email", subject_id="m:1",
+                                      title="Send email to the harbour board", action_description="send it",
+                                      force_gate=True, payload={"to": "PRIVATE ADDRESS"})
+    private = approvals.create_approval(kind="tool_confirm", subject_type="tool_action", subject_id="t:1",
+                                        title="Write PRIVATE PATH", action_description="write", force_gate=True)
+    r = client.get("/api/v1/approvals?status=pending")
+    assert r.status_code == 200
+    _typed(client, "GET", "/api/v1/approvals", r)
+    by = {a["id"]: a for a in r.get_json()["approvals"]}
+    assert by[plain["approval_id"]]["title"] == "Send email to the harbour board"
+    assert by[plain["approval_id"]]["detail_hidden"] is False
+    assert by[private["approval_id"]]["detail_hidden"] is True
+    assert "PRIVATE" not in r.get_data(as_text=True)
+    assert client.get("/api/v1/approvals?status=nonsense").status_code == 400

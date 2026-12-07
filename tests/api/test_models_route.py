@@ -1,6 +1,8 @@
 """GET /api/models — the catalog endpoint that drives the UI model picker."""
 from __future__ import annotations
 
+import pytest
+
 
 def test_models_route_ok(client):
     resp = client.get("/api/models")
@@ -19,11 +21,44 @@ def test_models_route_reports_selected(client):
         assert key in data["selected"]
 
 
-def test_models_route_no_recalled_models(client):
-    # Mythos 5 was never shipped; Fable 5 is now a live model (added v5.1).
+MYTHOS_LISTING = [{"id": "anthropic/claude-mythos-5.2", "label": "Anthropic: Claude Mythos 5.2"}]
+
+
+@pytest.fixture()
+def aggregator_lists(monkeypatch):
+    """Discovery without the network: an api-discovery aggregator (OpenRouter and the like) lists what the test
+    gives; hosted-native providers and everything else list nothing. The served catalog is recomputed around it,
+    and marked out of date again afterwards so no later test is served the stub."""
+    from agent_friday.services import model_catalog as mc, warm_cache
+
+    def use(listing):
+        def fake(provider):
+            if ((provider.get("discovery") or {}).get("mode") == "api"
+                    and provider.get("type") not in mc.HOSTED_NATIVE_TYPES):
+                return [dict(m) for m in listing], False
+            return [], False
+        monkeypatch.setattr(mc, "_discovered_models", fake)
+        warm_cache.invalidate("model_catalog")
+    yield use
+    warm_cache.invalidate("model_catalog")
+
+
+def test_models_route_no_recalled_models(client, aggregator_lists):
+    # Mythos 5 was never shipped, so nothing Friday itself ships names a Mythos id. Fable 5 is a live model (v5.1).
+    aggregator_lists([])
     data = client.get("/api/models").get_json()
     blob = " ".join(m["id"] + m["label"] for m in data["models"]).lower()
     assert "mythos" not in blob
+
+
+def test_models_route_keeps_an_aggregator_listing_out_of_the_pickers(client, aggregator_lists):
+    aggregator_lists(MYTHOS_LISTING)
+    data = client.get("/api/models").get_json()
+    listed = [m for m in data["models"] if "mythos" in m["id"].lower()]
+    assert listed, "the stubbed aggregator listing did not reach /api/models"
+    assert all(m["curated"] is False for m in listed), listed
+    for role, entries in data["roles"].items():
+        assert not [m["id"] for m in entries if "mythos" in m["id"].lower()], role
 
 
 def test_models_route_includes_sonnet5_and_fable5(client):

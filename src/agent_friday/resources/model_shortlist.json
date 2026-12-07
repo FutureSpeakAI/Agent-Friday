@@ -55,6 +55,29 @@
         }
       },
       "server_binary": {"windows": "llama-server.exe", "linux": "llama-server", "darwin": "llama-server"}
+    },
+    "llama.cpp-qwen4": {
+      "label": "llama.cpp b13004 (Qwen 4's runtime)",
+      "repo": "ggml-org/llama.cpp",
+      "releases_api": "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest",
+      "release_by_tag_api": "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/{tag}",
+      "pinned_tag": "b13004",
+      "pinned_note": "Qwen 4 loads only on builds with ggml-org/llama.cpp#33626 (merged 2026-12-03, merge 74e7f446; b13004 is 35 commits past it). b13004 also has --lazy-mode and --ple (#31185). Every build Friday shipped before it (b10415, b10685, prism-b10754) refuses the architecture. Asset sha256 as the GitHub release publishes it (API 2026-12-04).",
+      "minimum_build": 13004,
+      "known_bad_builds": {},
+      "pinned_sha256": {
+        "llama-b13004-bin-win-cuda-12.4-x64.zip": "cea3f528a004452f593f3c2b81105557b76345de14c22f91e581d8a0266d06e2",
+        "cudart-llama-bin-win-cuda-12.4-x64.zip": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
+        "llama-b13004-bin-win-cpu-x64.zip": "b77d931d78768aa0647e55a594d1fe3edb94f515d57c753e6e7e7c7d85820b94"
+      },
+      "assets": {
+        "windows": {
+          "cpu": "bin-win-cpu-x64.zip",
+          "cuda": "bin-win-cuda-12.4-x64.zip",
+          "cuda_runtime": "cudart-llama-bin-win-cuda-12.4-x64.zip"
+        }
+      },
+      "server_binary": {"windows": "llama-server.exe", "linux": "llama-server", "darwin": "llama-server"}
     }
   },
   "models": [
@@ -181,6 +204,36 @@
         {"file": "flint-UD-IQ3_XXS.gguf", "packing": "UD-IQ3_XXS", "bytes": 14535427520, "sha256": "7a0a095dde1d931063a5d571e19497d997edbc783eb1ed6b86529bfab9d94804", "min_ram_mib": 32768, "note": "16 GB cards"},
         {"file": "flint-UD-Q3_K_XL.gguf", "packing": "UD-Q3_K_XL", "bytes": 18494977472, "sha256": "91b8d85ab6ff7fb095d9a972f9afa6f3fa2b9acb642867a079f3e013ea3c350c", "min_ram_mib": 32768, "note": "16-24 GB cards"},
         {"file": "flint-UD-Q4_K_XL.gguf", "packing": "UD-Q4_K_XL", "bytes": 25054688704, "sha256": "63c2ecc461ca545134b670c660e76fa20f47240f8d39b6510bfd21c4dd6e072f", "min_ram_mib": 49152, "note": "24 GB cards and up"}
+      ]
+    },
+    {
+      "id": "qwen4:35b-a3b",
+      "label": "Qwen 4 35B A3B",
+      "publisher": "Qwen (GGUF by Unsloth)",
+      "roles": ["deep_reasoner"],
+      "roles_note": "Seated COLD like Bonsai (Stephen 12-04 23:05): warms on demand for deep thinking, the main model steps aside while it works (D2). Never a first-run pick, never the default anywhere.",
+      "runtime": "llama.cpp-qwen4",
+      "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+      "repo_url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF",
+      "revision": "85a51187d937d87d799be9a10fa30732ee31432c",
+      "base_repo": "Qwen/Qwen4-35B-A3B",
+      "base_repo_url": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+      "licence": "Apache-2.0",
+      "licence_class": "permissive",
+      "telemetry": "none",
+      "architecture": "qwen4",
+      "params_total_b": 35,
+      "params_active_b": 3,
+      "is_moe": true,
+      "context_training": 1048576,
+      "kv_layout": {"blocks": 40, "full_attention_layers": 10, "kv_heads": 2, "head_dim": 256, "note": "Qwen/Qwen4-35B-A3B config.json (API 2026-12-04): 40 layers, full attention every 4th, the rest linear attention with a fixed state; 256 routed experts, 8 per token"},
+      "split_note": "Every quant is two files. The second (-00002-of-00002, 11.52 GB) holds only the per-layer n-gram table ('engram', per_layer_token_embd), byte-identical across UD-IQ1_S..UD-Q4_K_XL. llama.cpp is given the first file and finds the second beside it; both are fetched and checked (model_download parts).",
+      "serve": {"serve_num_ctx": 65536, "serve_args": ["-np", "1", "-fa", "on", "-ot", "per_layer_token_embd=CPU", "--lazy-mode", "on", "--n-cpu-moe", "26", "--cache-ram", "1024", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"]},
+      "serve_note": "Flags checked against b13004's own arg table (12-04): -ot per_layer_token_embd=CPU keeps the 11.5 GB table off the card (Unsloth engram README) and --lazy-mode on reads its rows from disk on demand instead of holding them in RAM (needs mmap, the default; so no --load-mode). No --mmproj: text turns need no vision tower. --n-cpu-moe 26 is an ESTIMATE (40 layers x ~0.5 GB of experts; 14 on a 12 GB card under the 2.5 GB display reserve), to be swept like Flint's. UNMEASURED: Flint's mmap seat grew to 11.3 GB of host memory, so the dry run compares host working set with lazy mode on.",
+      "memory": {"gpu_mib_measured": null, "host_mib_measured": null, "note": "not yet measured: needs a dry run with the host's RAM back (Stephen's reboot) or a stopped-Friday window"},
+      "files": [
+        {"file": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", "packing": "UD-IQ4_XS", "bytes": 20516282464, "sha256": "513d029c8c267ee07c9d6742dd9958629bb73d4046604524ce3a6734b813120c", "default": true, "min_ram_mib": 32768, "note": "32.0 GB on disk with its table", "parts": [{"file": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf", "bytes": 11520258240, "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"}]},
+        {"file": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf", "packing": "UD-IQ3_XXS", "bytes": 17214963808, "sha256": "5dd9d1b30830d9573649aa1d2d2e5a6533e2f6c8eba27bd6e042c6a2adb50ecb", "min_ram_mib": 32768, "note": "smaller: 28.7 GB on disk with its table", "parts": [{"file": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf", "bytes": 11520258240, "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"}]}
       ]
     }
   ]

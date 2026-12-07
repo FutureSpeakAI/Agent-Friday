@@ -17,6 +17,9 @@ import re
 
 TOOL_NAME = "local_models_advise"
 
+# Roles that never talk with you: a model with only these is not a "biggest" answer.
+_NOT_TALKING = frozenset({"coder", "deep_reasoner"})
+
 
 def _profile(inp: dict) -> dict:
     from agent_friday.services import hardware_profile as hwp
@@ -136,9 +139,9 @@ def advise(inp: dict | None) -> dict:
 
         # biggest, the default
         # "Biggest" is a question about the model that would talk with you, so a
-        # model whose only role is writing code (Flint) is never the answer; ask
-        # "could I run Flint" for that one.
-        cands = [(m, f) for m in models if (m.get("roles") or ["brain"]) != ["coder"]
+        # model whose only roles are writing code (Flint) or cold deep thinking
+        # (Qwen 4) is never the answer; ask "could I run Flint" for that one.
+        cands = [(m, f) for m in models if set(m.get("roles") or ["brain"]) - _NOT_TALKING
                  for f in m["files"]]
         well = [(m, f) for m, f in cands if f["verdict"] == "runs_well"]
         runs = [(m, f) for m, f in cands if f["verdict"] in ("tight", "partial")]

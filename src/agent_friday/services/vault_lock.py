@@ -121,12 +121,12 @@ def minutes() -> int:
 def _reset_for_tests() -> None:
     with _LOCK:
         _STATE.clear()
-        _STATE.update({"last_used": _now(), "locked": False, "said": False, "card": None})
+        _STATE.update({"last_used": _now(), "locked": False, "said": False, "card": None, "why": "idle"})
 
 
 def _state() -> Dict[str, Any]:
     if not _STATE:
-        _STATE.update({"last_used": _now(), "locked": False, "said": False, "card": None})
+        _STATE.update({"last_used": _now(), "locked": False, "said": False, "card": None, "why": "idle"})
     return _STATE
 
 
@@ -134,10 +134,18 @@ def _plain(m: int) -> str:
     return "%d minute%s" % (m, "" if m == 1 else "s")
 
 
-def say_locked(m: Optional[int] = None) -> str:
+_OPEN_IT = ("To open it, approve the \"Open the vault\" card on your phone or tablet with its unlock (your PIN, or "
+            "your fingerprint or face).")
+
+
+def say_locked(m: Optional[int] = None, why: Optional[str] = None) -> str:
+    """The plain sentence for a locked vault: why it is locked (the owner locked it, or it was not used for the idle
+    minutes), and how to open it."""
+    why = why if why is not None else str(_state().get("why") or "idle")
+    if why == "owner":
+        return "You locked the vault. " + _OPEN_IT
     m = minutes() if m is None else m
-    return ("The vault locked itself after %s without use. To open it, approve the \"Open the vault\" card on your "
-            "phone or tablet with its unlock (your PIN, or your fingerprint or face)." % _plain(m))
+    return "The vault locked itself after %s without use. %s" % (_plain(m), _OPEN_IT)
 
 
 def _say(title: str, body: str) -> None:
@@ -160,9 +168,8 @@ def _raise_card() -> None:
             kind=KIND, subject_type="vault", subject_id="vault:%d" % int(_now()),
             title="Open the vault",
             action_description="Open the vault so Friday can read your private files again",
-            description=("The vault locked itself after %s without use. Approve this on your phone or tablet with its "
-                         "unlock to open it. A press on the PC, a spoken yes or a fingerprint-only key does not open it."
-                         % _plain(minutes())),
+            description=(say_locked() + " A press on the PC, a spoken yes or a fingerprint-only key does not "
+                         "open it."),
             force_gate=True, requested_by="vault_lock", payload={"vault_unlock": True})
     except Exception as e:
         _log.warning("vault re-locked: the Open the vault card could not be raised (%s)", type(e).__name__)
@@ -177,6 +184,7 @@ def _locked_now(st: Dict[str, Any]) -> bool:
     if not st["locked"] and _now() - float(st["last_used"]) > m * 60:
         st["locked"] = True
         st["said"] = False
+        st["why"] = "idle"
     return bool(st["locked"])
 
 
@@ -190,8 +198,10 @@ def _refused() -> bool:
             return False
         first = not st["said"]
         st["said"] = True
+        why = st.get("why") or "idle"
     if first:
-        _say("The vault locked itself", say_locked())
+        if why != "owner":          # the owner knows they locked it; a lock they did not make is said once
+            _say("The vault locked itself", say_locked(why=why))
         _raise_card()
     return True
 
@@ -216,10 +226,23 @@ def is_locked() -> bool:
         return _locked_now(_state())
 
 
+def lock_now(by: str = "") -> None:
+    """The owner locks the vault now (NS-26.6-1). Opening it again is the device-unlock card, as for an idle lock; no
+    setting opens it. Recorded in the action ledger."""
+    with _LOCK:
+        st = _state()
+        st.update({"locked": True, "said": False, "why": "owner"})
+    try:
+        from agent_friday.services import action_ledger
+        action_ledger.try_append("vault_lock", {"event": "locked", "by": str(by)[:60]})
+    except Exception:
+        pass
+
+
 def unlock(by: str = "") -> None:
     with _LOCK:
         st = _state()
-        st.update({"locked": False, "said": False, "last_used": _now()})
+        st.update({"locked": False, "said": False, "last_used": _now(), "why": "idle"})
     try:
         from agent_friday.services import action_ledger
         action_ledger.try_append("vault_lock", {"event": "opened", "by": str(by)[:60]})
@@ -232,9 +255,10 @@ def status() -> Dict[str, Any]:
         st = _state()
         locked = _locked_now(st)
         idle = max(0, int(_now() - float(st["last_used"])))
+        why = st.get("why") or "idle"
     m = minutes()
     return {"locked": locked, "minutes": m, "recommended": RECOMMENDED_MINUTES, "choices": list(CHOICES),
-            "idle_s": idle, "say": say_locked(m) if locked else ""}
+            "idle_s": idle, "why": why if locked else None, "say": say_locked(m, why) if locked else ""}
 
 
 # ── who may open it ─────────────────────────────────────────────────────────

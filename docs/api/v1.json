@@ -37,6 +37,71 @@
   "routes": [
     {
       "method": "GET",
+      "path": "/api/v1/approvals",
+      "summary": "Approval cards: kind, title, state and when. Never a card's payload; a card whose title repeats private detail shows a plain title instead.",
+      "query": {
+        "status": {
+          "type": "string",
+          "default": "",
+          "about": "pending, approved, denied, expired..."
+        }
+      },
+      "body": null,
+      "status": 200,
+      "response": {
+        "type": "object",
+        "open": false,
+        "fields": {
+          "approvals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "open": false,
+              "fields": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "detail_hidden": {
+                  "type": "boolean"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "lifecycle": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "created_at": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "decided_at": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "expires_at": {
+                  "type": "number",
+                  "nullable": true
+                }
+              },
+              "optional": []
+            }
+          }
+        },
+        "optional": []
+      },
+      "errors": [
+        "bad_request"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/conversations",
       "summary": "Every conversation, newest first.",
       "query": {
@@ -865,6 +930,65 @@
                 },
                 "undoable": {
                   "type": "boolean"
+                }
+              },
+              "optional": []
+            }
+          }
+        },
+        "optional": []
+      },
+      "errors": [
+        "bad_request"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/tasks",
+      "summary": "Background tasks: what each is called, its state and timings. Never its prompt, result or log.",
+      "query": {
+        "status": {
+          "type": "string",
+          "default": "",
+          "about": "only tasks in this state"
+        }
+      },
+      "body": null,
+      "status": 200,
+      "response": {
+        "type": "object",
+        "open": false,
+        "fields": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "open": false,
+              "fields": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "created": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "started": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "ended": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "elapsed_s": {
+                  "type": "integer",
+                  "nullable": true
                 }
               },
               "optional": []
