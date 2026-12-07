@@ -442,3 +442,59 @@ def goals_list(args):
                     "milestones": len(ms), "milestones_done": sum(1 for m in ms if m.get("status") == "done"),
                     "created_at": _str(g.get("created_at"))})
     return jsonify({"goals": out})
+
+
+# ── slice 3: tasks and approvals, read-only (NS-31.1-3) ───────────────────────
+
+TASK = Obj({"id": Str(), "name": Str(), "status": Str(), "created": Nullable(Num()), "started": Nullable(Num()),
+            "ended": Nullable(Num()), "elapsed_s": Nullable(Int())})
+APPROVAL = Obj({"id": Str(), "kind": Str(), "title": Str(), "detail_hidden": Bool(), "status": Str(),
+                "lifecycle": Nullable(Str()), "created_at": Nullable(Num()), "decided_at": Nullable(Num()),
+                "expires_at": Nullable(Num())})
+#: The title of a card whose own title repeats what the action would carry (approvals.PRIVATE_DETAIL_KINDS).
+HIDDEN_TITLE = "Open Friday to see what this card would do."
+
+
+def _int(v: Any) -> Optional[int]:
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+@_route(BASE + "/tasks", summary="Background tasks: what each is called, its state and timings. Never its prompt, "
+                                 "result or log.",
+        response=Obj({"tasks": ListOf(TASK)}),
+        query={"status": Param("str", default="", about="only tasks in this state")}, errors=())
+def tasks_list(args):
+    from agent_friday.services import agent
+    want = args["status"]
+    out = []
+    for t in agent._task_snapshot() or []:
+        if not isinstance(t, dict) or (want and t.get("status") != want):
+            continue
+        out.append({"id": str(t.get("task_id") or ""), "name": str(t.get("name") or "Task"),
+                    "status": str(t.get("status") or ""), "created": _num(t.get("created")),
+                    "started": _num(t.get("started")), "ended": _num(t.get("ended")),
+                    "elapsed_s": _int(t.get("elapsed"))})
+    return jsonify({"tasks": out})
+
+
+@_route(BASE + "/approvals", summary="Approval cards: kind, title, state and when. Never a card's payload; a card "
+                                     "whose title repeats private detail shows a plain title instead.",
+        response=Obj({"approvals": ListOf(APPROVAL)}),
+        query={"status": Param("str", default="", about="pending, approved, denied, expired...")}, errors=())
+def approvals_list(args):
+    from agent_friday.services import approvals
+    status = args["status"] or None
+    if status and status not in approvals.STATUSES:
+        return _error(400, "bad_request", "status must be one of %s" % ", ".join(sorted(approvals.STATUSES)))
+    out = []
+    for a in approvals.list_approvals(status=status):
+        hidden = a.get("kind") in approvals.PRIVATE_DETAIL_KINDS
+        lc = a.get("lifecycle")
+        out.append({"id": str(a.get("approval_id") or ""), "kind": str(a.get("kind") or ""),
+                    "title": HIDDEN_TITLE if hidden else str(a.get("title") or ""), "detail_hidden": hidden,
+                    "status": str(a.get("status") or ""),
+                    "lifecycle": lc if isinstance(lc, str) else (str(lc.get("state")) if isinstance(lc, dict)
+                                                                 and lc.get("state") else None),
+                    "created_at": _num(a.get("created_at")), "decided_at": _num(a.get("decided_at")),
+                    "expires_at": _num(a.get("expires_at"))})
+    return jsonify({"approvals": out})
