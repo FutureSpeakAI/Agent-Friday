@@ -432,9 +432,12 @@ def _ax_editable(node: dict) -> bool:
 
 
 #: Matched on the text as a reader sees it (``_as_read``): the words may run together or be split by any run of
-#: spaces, tabs or line breaks.
-_MARKER_START = re.compile(r"\[(?=\s*(?:end\s*of\s*web\s*page\s*content|web\s*page\s*content\s*below|"
-                           r"end\s*of\s*wrapper|wrapper\s*[0-9a-f]))", re.I)
+#: spaces, tabs, line breaks, hyphens, underscores or dots.
+_SEP = r"[\s_.\-]*"
+_MARKER_START = re.compile(
+    r"\[(?=" + _SEP + "(?:" + _SEP.join(("end", "of", "web", "page", "content")) + "|"
+    + _SEP.join(("web", "page", "content", "below")) + "|" + _SEP.join(("end", "of", "wrapper")) + "|"
+    + "wrapper" + _SEP + "[0-9a-f]))", re.I)
 
 #: Letters from other scripts that read as the Latin ones in the markers' words.
 _LOOKALIKE = str.maketrans({"\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c",
