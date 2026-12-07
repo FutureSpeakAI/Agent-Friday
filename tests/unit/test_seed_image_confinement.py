@@ -234,7 +234,7 @@ def test_the_engine_does_not_read_an_outside_file_without_a_decision(dirs):
 
 def test_generate_video_refuses_an_outside_seed_before_any_upload(dirs, monkeypatch):
     monkeypatch.setattr(creative_engine, "is_available", lambda: True)
-    monkeypatch.setattr(creative_engine, "_spend_cap_halt", lambda what: None)
+    monkeypatch.setattr(creative_engine, "_spend_cap_halt", lambda what, provider="creative-cloud": None)
     monkeypatch.setattr(creative_engine, "_configured_video_model", lambda: None)
 
     def no_client(*a, **k):

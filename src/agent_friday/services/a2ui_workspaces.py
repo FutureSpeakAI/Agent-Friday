@@ -81,7 +81,7 @@ def _governance() -> list:
     """Governance: what Friday did, which model served it and where it ran, from the receipt store
     (services/governance_receipts). The owner's own record, drawn on this PC only (DESKTOP_ONLY)."""
     return _surface([
-        {"id": "root", "component": "column", "children": ["title", "about", "recent", "models"]},
+        {"id": "root", "component": "column", "children": ["title", "about", "recent", "models", "caps"]},
         {"id": "title", "component": "text_block", "style": "heading", "text": "Governance"},
         {"id": "about", "component": "text_block", "style": "body",
          "text": "What Friday did, which model served it, and where it ran. Newest first."},
@@ -93,9 +93,18 @@ def _governance() -> list:
         {"id": "models_table", "component": "record_table", "rows": {"@path": "/governance/models"},
          "columns": ["model", "where", "turns"],
          "@accessibility": {"label": "Each model that answered you, where it ran, and how many times"}},
+        {"id": "caps", "component": "status_block", "title": "Daily caps for each provider",
+         "children": ["caps_about", "caps_table"]},
+        {"id": "caps_about", "component": "text_block", "style": "caption",
+         "text": "A provider with no cap of its own is held by your daily cap. To change one, ask Friday."},
+        {"id": "caps_table", "component": "record_table", "rows": {"@path": "/governance/provider_caps"},
+         "columns": ["provider", "cap", "spent", "state"],
+         "@accessibility": {"label": "Each provider's own daily spending cap, what it has spent today, and whether "
+                                     "its paid calls are paused"}},
     ], {
         "recent": {"path": "/governance/recent", "query": "governance.recent", "params": {"limit": 40}},
         "models": {"path": "/governance/models", "query": "governance.models", "params": {}},
+        "provider_caps": {"path": "/governance/provider_caps", "query": "governance.provider_caps", "params": {}},
     })
 
 
