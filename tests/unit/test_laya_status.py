@@ -166,7 +166,7 @@ def test_the_savings_figure_is_labelled_an_estimate_with_its_basis(home):
     ctr.record(None, _tr(action="run", cloud=True), ran="query_calendar", outcome="ran")
     est = ls.status({}, now=datetime.now() + timedelta(minutes=1))["estimate"]
     assert est["cloud_rounds_avoided"] == 1
-    assert est["label"] == "estimate" and "one" in est["basis"] and "not measured" in est["basis"]
+    assert est["label"] == "estimate" and "one" in est["basis"].lower() and "not measured" in est["basis"]
 
 
 # ── voice: a read-only tool ──────────────────────────────────────────────────
