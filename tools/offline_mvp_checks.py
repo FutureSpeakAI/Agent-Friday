@@ -23,8 +23,8 @@ DEEP_MODEL = re.compile(r"bonsai[-_ ]?2(\.5)?[:-]?27b|bonsai2:27b|ternary-bonsai
 CLOUD_HOST = re.compile(
     r"(anthropic|openai|openrouter|googleapis|generativelanguage|gemini|elevenlabs|inworld|"
     r"groq|mistral|together|deepseek|x\.ai|perplexity|cohere|fireworks)", re.I)
-#: Providers Friday records for a local seat.
-LOCAL_PROVIDERS = {"local", "llama-cpp-local", "llama_cpp", "llama-cpp", "ollama", "lmstudio", "laya", ""}
+#: Providers Friday records for a local seat (llama-cpp-local, arbiter-local, ollama, ...).
+LOCAL_PROVIDER = re.compile(r"^$|local|llama|ollama|lmstudio|laya", re.I)
 
 _NUMBER_WORDS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
                  "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12}
@@ -286,31 +286,52 @@ def merge_receipts(receipts: List[Optional[dict]]) -> dict:
     return {"models": [m for r in receipts for m in ((r or {}).get("models") or [])]}
 
 
-# ── (6) zero cloud calls ───────────────────────────────────────────────────
+# ── (6) zero cloud calls, (6b) nothing else leaves ─────────────────────────
+
+def is_model_send(row: dict) -> bool:
+    """An egress-log send to a model provider (a cloud model call), as opposed to
+    a feed fetch, a notification or another background request."""
+    if row.get("model"):
+        return True
+    where = " ".join(str(row.get(k) or "") for k in ("provider", "destination", "via"))
+    return bool(CLOUD_HOST.search(where)) and not str(row.get("provider") or "").startswith("feed:")
+
 
 def check_zero_cloud(turns: Iterable[Optional[dict]], egress_rows: List[dict], cost_rows: List[dict],
                      refused: List[dict]) -> dict:
     cid, name = "6", "Zero cloud calls"
     problems = []
-    sends = [r for r in egress_rows if r.get("kind") == "call"]
+    sends = [r for r in egress_rows if r.get("kind") == "call" and is_model_send(r)]
     if sends:
-        problems.append("%d cloud send(s) in egress-log (%s)" % (
+        problems.append("%d cloud model send(s) in egress-log (%s)" % (
             len(sends), sorted({str(r.get("provider")) for r in sends})))
-    paid = [r for r in cost_rows if str(r.get("provider") or "").lower() not in LOCAL_PROVIDERS]
+    paid = [r for r in cost_rows if not LOCAL_PROVIDER.search(str(r.get("provider") or ""))]
     if paid:
         problems.append("%d non-local cost row(s) (%s)" % (len(paid), sorted({str(r.get("provider")) for r in paid})))
     attempts = [r for r in refused if CLOUD_HOST.search(str(r.get("host") or ""))]
     if attempts:
-        problems.append("%d blocked attempt(s) to cloud hosts (%s)" % (
-            len(attempts), sorted({str(r.get("host")) for r in attempts})[:4]))
+        problems.append("%d blocked attempt(s) to cloud model hosts, e.g. a model-catalogue fetch (%s)" % (
+            len(attempts), sorted({"%s from %s" % (r.get("host"), r.get("caller")) for r in attempts})[:3]))
     nonlocal_turns = [answering_model(t) for t in turns if t and t.get("payload") and served_by(t).get("local") is False]
     if nonlocal_turns:
         problems.append("%d turn(s) not served locally (%s)" % (len(nonlocal_turns), nonlocal_turns[:3]))
     if problems:
         return result(cid, name, FAIL, "; ".join(problems))
-    other = len(refused)
-    return result(cid, name, PASS, "no cloud send, no paid row, no cloud host tried"
-                  + (" (%d other connection(s) blocked)" % other if other else ""))
+    return result(cid, name, PASS, "no cloud model send, no paid row, no cloud model host tried, every turn local")
+
+
+def check_nothing_else_leaves(egress_rows: List[dict], refused: List[dict]) -> dict:
+    """Offline means offline: background work (feeds, notifications, discovery)
+    should not keep reaching for the network either. Reported apart from (6) so
+    a feed fetch is never mistaken for a cloud model call."""
+    cid, name = "6b", "Nothing else tries the network"
+    other_sends = [r for r in egress_rows if r.get("kind") == "call" and not is_model_send(r)]
+    other_tries = [r for r in refused if not CLOUD_HOST.search(str(r.get("host") or ""))]
+    if not other_sends and not other_tries:
+        return result(cid, name, PASS, "no other send recorded, no other connection tried")
+    callers = sorted({str(r.get("caller") or "?").split(":")[0] for r in other_tries})
+    return result(cid, name, FAIL, "%d other send(s) logged, %d connection(s) blocked; from %s" % (
+        len(other_sends), len(other_tries), ", ".join(callers[:5]) or "egress-log only"))
 
 
 # ── the report ─────────────────────────────────────────────────────────────

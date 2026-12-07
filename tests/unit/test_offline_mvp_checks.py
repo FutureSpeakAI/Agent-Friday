@@ -185,14 +185,26 @@ def test_qwen4_counts_as_the_deep_seat():
 
 # ── (6) ────────────────────────────────────────────────────────────────────
 
-def test_zero_cloud_fails_on_any_cloud_trace():
-    clean = C.check_zero_cloud([turn()], [{"kind": "decision"}], [{"provider": "llama-cpp-local"}],
+def test_zero_cloud_fails_on_any_cloud_model_trace():
+    feed = {"kind": "call", "provider": "feed:feeds.npr.org", "destination": "feeds.npr.org"}
+    clean = C.check_zero_cloud([turn()], [{"kind": "decision"}, feed],
+                               [{"provider": "llama-cpp-local"}, {"provider": "arbiter-local", "cost_usd": 0}],
                                [{"host": "update.example.org"}])
-    assert clean["verdict"] == C.PASS and "1 other" in clean["why"]
+    assert clean["verdict"] == C.PASS, clean
     assert C.check_zero_cloud([turn()], [{"kind": "call", "provider": "anthropic"}], [], [])["verdict"] == C.FAIL
+    assert C.check_zero_cloud([turn()], [{"kind": "call", "provider": "x", "model": "m"}], [], [])["verdict"] == C.FAIL
     assert C.check_zero_cloud([turn()], [], [{"provider": "openrouter"}], [])["verdict"] == C.FAIL
     assert C.check_zero_cloud([turn()], [], [], [{"host": "api.anthropic.com"}])["verdict"] == C.FAIL
     assert C.check_zero_cloud([turn(local=False)], [], [], [])["verdict"] == C.FAIL
+
+
+def test_background_traffic_is_its_own_check_and_never_a_cloud_call():
+    feed = {"kind": "call", "provider": "feed:feeds.npr.org"}
+    r = C.check_nothing_else_leaves([feed], [{"host": "brutalist.report", "caller": "agent_friday/services/news_engine.py:1719"}])
+    assert r["verdict"] == C.FAIL and "news_engine.py" in r["why"]
+    assert C.check_nothing_else_leaves([{"kind": "decision"}], [])["verdict"] == C.PASS
+    # A cloud model host is (6)'s business, not (6b)'s.
+    assert C.check_nothing_else_leaves([], [{"host": "openrouter.ai"}])["verdict"] == C.PASS
 
 
 def test_the_table_and_the_overall_verdict():

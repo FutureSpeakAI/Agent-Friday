@@ -379,7 +379,7 @@ def main(argv=None) -> int:
     try:
         if not inst.up(a.boot_timeout, home / "friday_server.port", proc):
             results = [C.result(k, "boot", C.BLOCKED, "the instance never served its page (see server.log)")
-                       for k in ("1", "2", "3a", "3b", "4", "5", "6")]
+                       for k in ("1", "2", "3a", "3b", "4", "5", "6", "6b")]
         else:
             inst.fetch_desk_key()
             cid = None
@@ -404,6 +404,10 @@ def main(argv=None) -> int:
                       flush=True)
             inst.flush_costs()
             time.sleep(1)
+            egress = read_jsonl(home / "vault" / "egress-log.jsonl")
+            guard = read_jsonl(home / "offline_guard.jsonl")
+            for name, rows in (("egress-log.jsonl", egress), ("offline_guard.jsonl", guard)):
+                (out / name).write_text("".join(json.dumps(r) + chr(10) for r in rows), encoding="utf-8")
             results = [
                 C.check_fw2_chat(turns.get("1")),
                 C.check_laya_route(turns.get("2"), receipts.get("2"), "search_files"),
@@ -417,8 +421,8 @@ def main(argv=None) -> int:
                                  why_not_measurable="this run has no arbiter (FRIDAY_NO_ARBITER=1), so no turn can "
                                                     "lease the cold seat; rerun with --with-arbiter in a "
                                                     "stopped-Friday window"),
-                C.check_zero_cloud(turns.values(), read_jsonl(home / "vault" / "egress-log.jsonl"),
-                                   read_costs(home), read_jsonl(home / "offline_guard.jsonl")),
+                C.check_zero_cloud(turns.values(), egress, read_costs(home), guard),
+                C.check_nothing_else_leaves(egress, guard),
             ]
             results = [r for r in results if r["id"].rstrip("ab") in only | {"6"}]
     finally:
