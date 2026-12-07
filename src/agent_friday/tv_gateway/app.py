@@ -435,6 +435,8 @@ def create_app(tailnet: bool = False) -> Flask:
     pc_files.register(app)                   # PC files, read-only: browse and search by handle (MP-5a)
     from agent_friday.tv_gateway import pc_inbox
     pc_inbox.register(app)                   # files from the owner's device to the PC's Inbox folder (MP-5c)
+    from agent_friday.tv_gateway import pc_files_open
+    pc_files_open.register(app)              # open a PC file by handle; unlock roots need a fresh device unlock (MP-5b)
     from agent_friday.tv_gateway import ws_graph
     ws_graph.register(app)                   # the knowledge graph by level of detail
     from agent_friday.tv_gateway import pc_orbs

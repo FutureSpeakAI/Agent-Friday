@@ -526,6 +526,10 @@ def _residency_boot():
         print("  Residency seats:\n%s" % _sb.describe(prop))
     except Exception as e:
         print(f"  Residency: planning/binding failed ({e})")
+        # LOGGED too, like a failed boot below: this return leaves no Arbiter,
+        # so no local seat is ever launched (12-04 .. 12-05, '0+cpu').
+        logging.getLogger("friday.residency").warning(
+            "residency planning failed, no Arbiter and no local seat: %s", e)
         return
 
     try:

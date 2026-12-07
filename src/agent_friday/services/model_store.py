@@ -506,8 +506,9 @@ def forget(model_id: str, *, delete_file: bool = False) -> dict:
     _save(data)
     removed = []
     if delete_file:
-        for key in ("path", "mmproj", "lora", "chat_template"):
-            p = entry.get(key)
+        # A split GGUF's other files (origin.parts, e.g. Qwen 4's 11.5 GB table) go with it.
+        extra = list(((entry.get("origin") or {}).get("parts")) or [])
+        for p in [entry.get(k) for k in ("path", "mmproj", "lora", "chat_template")] + extra:
             if p and present(p):
                 try:
                     Path(p).unlink()
