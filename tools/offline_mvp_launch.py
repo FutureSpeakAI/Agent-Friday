@@ -71,19 +71,25 @@ def install() -> None:
     real_gai, real_ghbn, real_ghbn_ex = socket.getaddrinfo, socket.gethostbyname, socket.gethostbyname_ex
     inet = (socket.AF_INET, getattr(socket, "AF_INET6", -1))
 
-    def _check(sock, addr):
+    def _check(sock, addr, kind="connect"):
         if getattr(sock, "family", None) not in inet or not isinstance(addr, tuple) or not addr:
             return
         if not is_local(addr[0]):
-            _record("connect", addr[0], addr[1] if len(addr) > 1 else None)
+            _record(kind, addr[0], addr[1] if len(addr) > 1 else None)
             raise ConnectionRefusedError("offline acceptance run: no connection leaves this machine (%s)" % (addr[0],))
 
+    def _connect_kind(sock):
+        # connect() on a UDP socket only asks the OS for a route (the network
+        # monitor's probe); no packet leaves. Still refused, as on a cut
+        # network, but logged apart so (6b) does not count it. sendto() sends.
+        return "route_probe" if getattr(sock, "type", None) == socket.SOCK_DGRAM else "connect"
+
     def connect(self, addr, *a, **k):
-        _check(self, addr)
+        _check(self, addr, _connect_kind(self))
         return real_connect(self, addr, *a, **k)
 
     def connect_ex(self, addr, *a, **k):
-        _check(self, addr)
+        _check(self, addr, _connect_kind(self))
         return real_connect_ex(self, addr, *a, **k)
 
     def sendto(self, data, *rest):

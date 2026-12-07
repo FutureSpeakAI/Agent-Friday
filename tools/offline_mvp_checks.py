@@ -333,9 +333,12 @@ def check_nothing_else_leaves(egress_rows: List[dict], refused: List[dict]) -> d
     a feed fetch is never mistaken for a cloud model call."""
     cid, name = "6b", "Nothing else tries the network"
     other_sends = [r for r in egress_rows if r.get("kind") == "call" and not is_model_send(r)]
-    other_tries = [r for r in refused if not CLOUD_HOST.search(str(r.get("host") or ""))]
+    probes = [r for r in refused if r.get("kind") == "route_probe"]      # no packet: not a try
+    other_tries = [r for r in refused if r.get("kind") != "route_probe"
+                   and not CLOUD_HOST.search(str(r.get("host") or ""))]
     if not other_sends and not other_tries:
-        return result(cid, name, PASS, "no other send recorded, no other connection tried")
+        return result(cid, name, PASS, "no other send recorded, no other connection tried" + (
+            "; %d route probe(s) not counted (a UDP route lookup sends no packet)" % len(probes) if probes else ""))
     callers = sorted({str(r.get("caller") or "?").split(":")[0] for r in other_tries})
     return result(cid, name, FAIL, "%d other send(s) logged, %d connection(s) blocked; from %s" % (
         len(other_sends), len(other_tries), ", ".join(callers[:5]) or "egress-log only"))
