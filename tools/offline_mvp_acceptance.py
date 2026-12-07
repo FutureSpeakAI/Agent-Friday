@@ -142,6 +142,35 @@ def write_settings(home: Path, as_live: bool) -> Dict[str, object]:
     return notes
 
 
+def arbiter_preflight(python: str, tree: Path, env: Dict[str, str], home: Path, notes: dict):
+    """--with-arbiter only. The scratch runtime has no model store, so its
+    arbiter would have no seats. Copy the owner's store record file (read-only
+    use: it names the weights and engines by absolute path; nothing is linked
+    into or written to the owner's runtime), then ask the product's own
+    model_store, under the scratch home, whether the deep seat can start."""
+    src = OWNER_HOME / "runtime" / "models" / "models.json"
+    if not src.is_file():
+        return False, "the owner has no model store (%s)" % src
+    dst = home / "runtime" / "models"
+    dst.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst / "models.json")
+    model = str((notes.get("deep_seat") or {}).get("model") or "")
+    code = ("import json,sys\n"
+            "from agent_friday.services import model_store as ms\n"
+            "m=sys.argv[1]\n"
+            "print(json.dumps({'files': ms.seat_file_map().get(m), 'record': ms.get(m) or {},"
+            " 'store': str(ms.registry_path())}))\n")
+    try:
+        r = subprocess.run([python, "-c", code, model], cwd=str(tree), env={**env, "PYTHONPATH": str(tree / "src")},
+                           capture_output=True, text=True, timeout=120)
+        seen = json.loads((r.stdout or "").strip().splitlines()[-1])
+    except Exception as e:
+        return False, "preflight could not read the scratch model store: %s" % (str(e)[:200],)
+    if Path(seen.get("store") or "") != dst / "models.json":
+        return False, "the scratch instance reads a different model store (%s)" % seen.get("store")
+    return C.deep_seat_ready(model, seen.get("files"), seen.get("record"))
+
+
 def child_env(scratch: Path, port: int) -> Dict[str, str]:
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith(("FRIDAY_", "ONEDRIVE", "XDG_")) and k.upper() not in _PROFILE_VARS
@@ -369,6 +398,14 @@ def main(argv=None) -> int:
     home, profile = Path(env["FRIDAY_HOME"]), Path(env["USERPROFILE"])
     build_fixtures(profile, home)
     notes = write_settings(home, a.as_live)
+    if a.with_arbiter:
+        ok, why = arbiter_preflight(a.python, tree, env, home, notes)
+        notes["deep_seat_preflight"] = why
+        print("[offline-mvp] deep seat preflight: %s" % why)
+        if not ok:
+            print("[offline-mvp] --with-arbiter stopped before boot: the deep step could only fail.")
+            shutil.rmtree(scratch, ignore_errors=True)
+            return 3
     log = open(out / "server.log", "w", encoding="utf-8", errors="replace")
     proc = subprocess.Popen([a.python, str(HERE / "offline_mvp_launch.py"), str(tree / "server.py")],
                             cwd=str(tree), env={**env, "PYTHONPATH": str(tree / "src")},

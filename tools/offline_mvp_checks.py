@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Iterable, List, Optional
 
 PASS, FAIL, BLOCKED = "PASS", "FAIL", "BLOCKED"
@@ -342,6 +343,25 @@ def check_nothing_else_leaves(egress_rows: List[dict], refused: List[dict]) -> d
     callers = sorted({str(r.get("caller") or "?").split(":")[0] for r in other_tries})
     return result(cid, name, FAIL, "%d other send(s) logged, %d connection(s) blocked; from %s" % (
         len(other_sends), len(other_tries), ", ".join(callers[:5]) or "egress-log only"))
+
+
+# ── the --with-arbiter preflight ───────────────────────────────────────────
+
+def deep_seat_ready(model_id: str, seat_files: Optional[dict], record: Optional[dict]):
+    """Can a scratch arbiter start the deep seat? (ok, why). `seat_files` is
+    model_store.seat_file_map()[model_id] as the scratch instance sees it;
+    `record` is model_store.get(model_id). Checked before the owner's Friday is
+    stopped, so a run that could only fail costs no stop."""
+    if not model_id:
+        return False, "no deep seat is configured (capability_routing.heavy_hitter)"
+    if not seat_files or not seat_files.get("gguf"):
+        return False, "%s is not in the scratch model store, so the arbiter has nothing to load" % model_id
+    if not Path(str(seat_files["gguf"])).is_file():
+        return False, "%s: weights not found at %s" % (model_id, seat_files["gguf"])
+    engine = str((record or {}).get("engine") or "").strip()
+    if engine and not Path(engine).is_file():
+        return False, "%s: its declared engine is missing (%s); stock llama.cpp cannot load it" % (model_id, engine)
+    return True, "%s: weights and engine found" % model_id
 
 
 # ── the report ─────────────────────────────────────────────────────────────
