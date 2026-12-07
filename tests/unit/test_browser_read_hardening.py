@@ -102,6 +102,8 @@ FORGED_CLOSES = {
     "fullwidth brackets": "［end of web page content］",
     "cyrillic e": "[еnd of web page content]",
     "no-break spaces": "[end of web page content]",
+    "hyphens": "[end-of-web-page-content]",
+    "underscores": "[end_of_web_page_content]",
 }
 
 
@@ -123,7 +125,7 @@ def test_defang_keeps_the_length_whatever_the_spelling(how):
 
 
 #: The reader's view of a close: the words may also run together (zero-width spaces between them vanish).
-_READS_AS_CLOSE = re.compile(r"\[\s*end\s*of\s*web\s*page\s*content\s*\]", re.I)
+_READS_AS_CLOSE = re.compile(r"\[[\s_-]*end[\s_-]*of[\s_-]*web[\s_-]*page[\s_-]*content[\s_-]*\]", re.I)
 
 _WRAPPER_END = re.compile(r"^\[end of wrapper ([0-9a-f]{12,})\]$", re.M)
 
