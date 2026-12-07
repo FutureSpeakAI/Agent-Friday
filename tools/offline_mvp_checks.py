@@ -132,12 +132,19 @@ def laya_reflex(receipt: Optional[dict]) -> dict:
     return rx if isinstance(rx, dict) else {}
 
 
-def check_laya_route(turn: Optional[dict], receipt: Optional[dict], want_tool: str) -> dict:
+def check_laya_route(turn: Optional[dict], receipt: Optional[dict], want_tool: str,
+                     routing_setting: Optional[str] = "laya") -> dict:
+    """`routing_setting` is the run's `chat_tool_routing`. When it is not 'laya', Laya was
+    never asked to route typed chat: still a FAIL for the MVP bar, but the reason names the
+    owner's setting so it is not read as a routing bug."""
     cid, name = "2", "Laya routes to the right tool"
     bad = _not_run(cid, name, turn)
     if bad:
         return bad
     rx = laya_reflex(receipt)
+    if not rx and (routing_setting or "") != "laya":
+        return result(cid, name, FAIL, "owner has not chosen Laya for typed chat (chat_tool_routing=%r: "
+                      "shadow / model / laya is the owner's choice); not a routing bug" % (routing_setting or ""))
     if not rx:
         return result(cid, name, FAIL, "no Laya receipt on the turn (plan.reflex empty): Laya did not route it")
     by, tool = str(rx.get("routed_by") or rx.get("by") or ""), str(rx.get("tool") or "")

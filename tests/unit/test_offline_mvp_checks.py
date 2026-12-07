@@ -85,6 +85,9 @@ def test_laya_route_needs_laya_s_own_receipt_and_the_tool_to_run():
     assert C.check_laya_route(t, reflex(by="model"), "search_files")["verdict"] == C.FAIL
     # Laya picked it but nothing ran.
     assert C.check_laya_route(turn(), reflex(), "search_files")["verdict"] == C.FAIL
+    # The owner has not chosen Laya for typed chat: still FAIL, and the reason says so.
+    r = C.check_laya_route(t, {"plan": {}}, "search_files", routing_setting="")
+    assert r["verdict"] == C.FAIL and "owner has not chosen" in r["why"]
 
 
 # ── (3) ────────────────────────────────────────────────────────────────────

@@ -410,7 +410,8 @@ def main(argv=None) -> int:
                 (out / name).write_text("".join(json.dumps(r) + chr(10) for r in rows), encoding="utf-8")
             results = [
                 C.check_fw2_chat(turns.get("1")),
-                C.check_laya_route(turns.get("2"), receipts.get("2"), "search_files"),
+                C.check_laya_route(turns.get("2"), receipts.get("2"), "search_files",
+                                   routing_setting=notes.get("run_chat_tool_routing")),
                 C.check_grounded_count(turns.get("3a"), len(INVOICES), r"invoice_\d\d\.txt"),
                 C.check_grounded_quote(turns.get("3b"), QUOTE_LINE),
                 C.check_skill(turns.get("4"), SKILL, SKILL_VALUE, "ledger_seed.txt"),
