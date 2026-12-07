@@ -75,6 +75,20 @@ def status_reset():
     return jsonify({"status": "ok", "since": laya_status.reset()})
 
 
+@laya_settings_bp.route("/api/laya/settings/off", methods=["POST"])
+def turn_off():
+    """Laya off, in one press (L2): everything she acts on goes to its narrowest, with a receipt. Only the owner's
+    press on this screen; it is never a tool, so never a model turn. Each job turns back on with its own control."""
+    from agent_friday.services import screen_click
+    if not screen_click.screen_session(request):
+        return jsonify({"status": "error", "message": "Turn Laya off with the button on Settings > Laya."}), 403
+    try:
+        from agent_friday.services import laya_status
+        return jsonify({"status": "ok", "receipt": laya_status.turn_off(by="press")})
+    except Exception:   # a fixed sentence, never an exception's text
+        return jsonify({"status": "error", "message": "Laya could not be turned off just now. Try again."}), 500
+
+
 @laya_settings_bp.route("/api/laya/settings/replay", methods=["POST"])
 def replay():
     try:

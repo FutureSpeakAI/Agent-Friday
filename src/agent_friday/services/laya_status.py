@@ -9,6 +9,10 @@ Local counters only, and nothing leaves the PC:
 - in shadow (D1), one row per typed turn (``chat_shadow.jsonl``, services/chat_tool_routing.record_shadow) puts her
   pick beside the tools the model called. The readout counts how often they matched; it never names her picks.
 
+One press turns her off (L2): everything she acts on goes to its narrowest, and what can only add caution is
+kept. It is the owner's press on Friday's own page (routes/laya_settings), never a tool, so never a model turn;
+each press leaves a receipt (``off_switch.jsonl``: when, by what, the settings before and after, never any text).
+
 A reset only moves the point the counts start from; the logs are untouched. It is an owner press on Settings >
 Laya (routes/laya_settings). Voice reads this through ``laya_status``, a read-only tool (ring 0).
 
@@ -27,6 +31,17 @@ _log = logging.getLogger("friday.laya_status")
 
 TURNS_NAME = "routed_turns.jsonl"
 RESET_NAME = "status_reset.json"
+OFF_NAME = "off_switch.jsonl"
+
+#: What one press turns down: each setting she acts on, with its narrowest value. Whole-file writes may narrow
+#: these without an owner flag (core._save_settings_locked); turning any back up is that job's own control.
+OFF_SETTINGS = {"voice_tool_routing": "model", "chat_tool_routing": "model", "laya_safe_writes": "off",
+                "laya_tool_head": "off", "voice_live_reflex": "off"}
+#: Kept on: they can only add caution (laya_settings.modes): a second opinion that can add a check and never
+#: approve, learning that can only make her more careful, and scoring that never changes a decision.
+OFF_KEEPS = ("approval_check", "personal_learning", "calibration")
+#: Who may turn her off: the owner's press on the page, or (L2b) the owner's own voice turn. Never a model.
+OFF_BY = ("press", "voice")
 LAST_SHOWN = 8
 
 #: Router decisions, as the status readout groups them.
@@ -54,6 +69,10 @@ def reset_path() -> Path:
     return _dir() / RESET_NAME
 
 
+def off_path() -> Path:
+    return _dir() / OFF_NAME
+
+
 def _stamp(d: Optional[datetime] = None) -> str:
     return (d or datetime.now()).strftime("%Y-%m-%dT%H:%M:%S")
 
@@ -78,6 +97,52 @@ def reset(now: Optional[datetime] = None) -> str:
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps({"at": at}), encoding="utf-8")
     return at
+
+
+def _off_view(settings: dict, bars_mode: str) -> dict:
+    return dict({k: settings.get(k) for k in OFF_SETTINGS}, bars_mode=bars_mode)
+
+
+def turn_off(by: str) -> dict:
+    """Turn down everything Laya acts on, in one step, and leave a receipt. Only ever narrows."""
+    if by not in OFF_BY:
+        raise ValueError("Laya is turned off by the owner's press or the owner's own voice, never by a model.")
+    from agent_friday import core
+    from agent_friday.services import laya_settings
+    cur = core._load_settings() or {}
+    bars_before = str((laya_settings.load_bars() or {}).get("mode") or "shadow")
+    before = _off_view(cur, bars_before)
+    change = {k: v for k, v in OFF_SETTINGS.items() if cur.get(k) != v}
+    if change:
+        core._save_settings(change)
+    bars_after = bars_before
+    if bars_before != "shadow":
+        res = laya_settings.set_bars(None, "shadow", actor="owner:off", may_loosen=False)
+        if res.get("ok"):
+            bars_after = "shadow"
+    after = _off_view(core._load_settings() or {}, bars_after)
+    rec = {"at": _stamp(), "by": by, "before": before, "after": after, "kept": list(OFF_KEEPS)}
+    p = off_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec) + "\n")
+    _log.info("Laya turned off by %s: %d settings narrowed", by, len(change) + (bars_after != bars_before))
+    return rec
+
+
+def _last_off() -> Optional[dict]:
+    try:
+        lines = off_path().read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and isinstance(r.get("at"), str):
+            return {"at": r["at"], "by": r.get("by")}
+    return None
 
 
 def _since() -> Optional[str]:
@@ -171,7 +236,7 @@ def status(settings: Optional[dict] = None, now: Optional[datetime] = None) -> d
             for r in reversed(rows[-LAST_SHOWN:])]
     return {"routing": routing(settings), "since": since, "turns": turns, "typed_seats": seats,
             "estimate": {"cloud_rounds_avoided": seats["ran_cloud"], "label": "estimate", "basis": ESTIMATE_BASIS},
-            "shadow": shadow, "last": last}
+            "shadow": shadow, "last": last, "last_off": _last_off()}
 
 
 # ── voice: a read-only tool ──────────────────────────────────────────────────
