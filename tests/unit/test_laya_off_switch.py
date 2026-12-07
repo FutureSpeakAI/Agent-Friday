@@ -104,7 +104,7 @@ def test_each_press_leaves_a_receipt_with_no_text(saved, home):
     rows = [json.loads(x) for x in ls.off_path().read_text(encoding="utf-8").splitlines()]
     assert len(rows) == 1
     r = rows[0]
-    assert set(r) == {"at", "by", "before", "after", "kept"}
+    assert set(r) == {"at", "by", "before", "after", "kept", "off"} and r["off"] is True
     assert r["by"] == "press" and r["before"]["chat_tool_routing"] == "laya" and r["after"]["chat_tool_routing"] == "model"
     assert ls.off_path().parent == home / "runtime" / "laya2"
 

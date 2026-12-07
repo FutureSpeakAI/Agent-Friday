@@ -40,7 +40,9 @@ OFF_SETTINGS = {"voice_tool_routing": "model", "chat_tool_routing": "model", "la
 #: Kept on: they can only add caution (laya_settings.modes): a second opinion that can add a check and never
 #: approve, learning that can only make her more careful, and scoring that never changes a decision.
 OFF_KEEPS = ("approval_check", "personal_learning", "calibration")
-#: Who may turn her off: the owner's press on the page, or (L2b) the owner's own voice turn. Never a model.
+#: The receipt's label for what turned her off: the owner's press on the page, or (L2b) the owner's own voice
+#: turn. It is a label, not a check: what keeps a model from calling this is that it is no tool and its route
+#: needs the owner's press on screen. It would be harmless anyway, since it only ever narrows.
 OFF_BY = ("press", "voice")
 LAST_SHOWN = 8
 
@@ -121,7 +123,10 @@ def turn_off(by: str) -> dict:
         if res.get("ok"):
             bars_after = "shadow"
     after = _off_view(core._load_settings() or {}, bars_after)
-    rec = {"at": _stamp(), "by": by, "before": before, "after": after, "kept": list(OFF_KEEPS)}
+    # "off" only when every setting and the bars landed at their narrowest: a refused bars change or a dropped
+    # write never reads as off.
+    landed = all(after.get(k) == v for k, v in OFF_SETTINGS.items()) and after.get("bars_mode") == "shadow"
+    rec = {"at": _stamp(), "by": by, "before": before, "after": after, "kept": list(OFF_KEEPS), "off": landed}
     p = off_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(p, "a", encoding="utf-8") as f:

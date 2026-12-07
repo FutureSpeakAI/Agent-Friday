@@ -84,7 +84,11 @@ def turn_off():
         return jsonify({"status": "error", "message": "Turn Laya off with the button on Settings > Laya."}), 403
     try:
         from agent_friday.services import laya_status
-        return jsonify({"status": "ok", "receipt": laya_status.turn_off(by="press")})
+        rec = laya_status.turn_off(by="press")
+        if not rec.get("off"):
+            return jsonify({"status": "partial", "receipt": rec,
+                            "message": "Not everything turned off. Check each job on this page."}), 500
+        return jsonify({"status": "ok", "receipt": rec})
     except Exception:   # a fixed sentence, never an exception's text
         return jsonify({"status": "error", "message": "Laya could not be turned off just now. Try again."}), 500
 
