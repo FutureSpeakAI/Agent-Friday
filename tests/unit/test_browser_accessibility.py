@@ -17,10 +17,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-pytest.importorskip("playwright.sync_api")
+# browser_session imports Playwright only inside the function that starts a browser, so these load without it.
+from agent_friday.governance import action_gate
+from agent_friday.services import approvals, browser_session as bs, taint
 
-from agent_friday.governance import action_gate  # noqa: E402
-from agent_friday.services import approvals, browser_session as bs, taint  # noqa: E402
+pytest.importorskip("playwright.sync_api")
 
 SECRET_PW = "pw-SECRET-4471"
 CARD = "4111111111114242"
