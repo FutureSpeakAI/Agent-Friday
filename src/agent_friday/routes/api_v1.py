@@ -8,6 +8,9 @@ breaking changes. So:
   test fails when they differ. A Flask route under /api/v1 with no declaration fails a test too.
 * Every answer carries ``Friday-API-Version: 1``. Errors are typed: ``{"error": {"code", "message"}}`` with
   ``bad_request`` (400), ``not_found`` (404) or ``unavailable`` (503).
+* Every write (POST, PATCH) takes an optional ``Idempotency-Key``: core's layer (services/idempotency) runs the
+  same key and request once and replays the kept answer marked ``Idempotent-Replayed: true``. On v1 its refusals
+  are typed like any v1 error, and the contract names them on each write route.
 * v1 answers are projections: closed objects that name each field, so nothing (a local file path, a settings
   snapshot) reaches a v1 caller unless the contract shows it. A forgotten turn's text is withheld.
 * The existing /api routes do not change. v1 sits under /api/, so core's sign-in and request guards apply to it
@@ -24,6 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from flask import Blueprint, jsonify, request
 
+from agent_friday.services import idempotency as _idem
 from agent_friday.services.api_types import Bool, Int, Json, ListOf, Nullable, Num, Obj, Str, T
 
 VERSION = 1
@@ -111,8 +115,12 @@ def _route(path: str, *, summary: str, response: T, query: Optional[Dict[str, Pa
         view.__name__ = "v1_" + fn.__name__
         api_v1_bp.add_url_rule(path, view.__name__, view, methods=[method])
         bad = {"bad_request"} if (query or body is not None) else set()
+        idem = _idem.applies(method, path)          # the writes core's Idempotency-Key layer covers
+        if idem:
+            bad |= set(_idem.REFUSALS)
         _ROUTES.append({"method": method, "path": path, "summary": summary, "query": query, "response": response,
-                        "body": body, "status": status, "errors": tuple(sorted(set(errors) | bad))})
+                        "body": body, "status": status, "idempotent": idem,
+                        "errors": tuple(sorted(set(errors) | bad))})
         return fn
     return wrap
 
@@ -133,10 +141,12 @@ def contract() -> Dict[str, Any]:
     return {
         "version": VERSION, "base": BASE, "header": HEADER,
         "error": ERROR.describe(),
+        "idempotency": {"header": _idem.HEADER, "replayed_header": _idem.REPLAYED, "kept_s": _idem.TTL_S,
+                        "errors": dict(sorted(_idem.REFUSALS.items()))},
         "routes": [{"method": r["method"], "path": r["path"], "summary": r["summary"],
                     "query": {k: p.describe() for k, p in sorted(r["query"].items())},
                     "body": r["body"].describe() if r.get("body") is not None else None,
-                    "status": r.get("status", 200),
+                    "status": r.get("status", 200), "idempotent": bool(r.get("idempotent")),
                     "response": r["response"].describe(), "errors": list(r["errors"])}
                    for r in sorted(_ROUTES, key=lambda r: (r["path"], r["method"]))],
     }
@@ -442,3 +452,59 @@ def goals_list(args):
                     "milestones": len(ms), "milestones_done": sum(1 for m in ms if m.get("status") == "done"),
                     "created_at": _str(g.get("created_at"))})
     return jsonify({"goals": out})
+
+
+# ── slice 3: tasks and approvals, read-only (NS-31.1-3) ───────────────────────
+
+TASK = Obj({"id": Str(), "name": Str(), "status": Str(), "created": Nullable(Num()), "started": Nullable(Num()),
+            "ended": Nullable(Num()), "elapsed_s": Nullable(Int())})
+APPROVAL = Obj({"id": Str(), "kind": Str(), "title": Str(), "detail_hidden": Bool(), "status": Str(),
+                "lifecycle": Nullable(Str()), "created_at": Nullable(Num()), "decided_at": Nullable(Num()),
+                "expires_at": Nullable(Num())})
+#: The title of a card whose own title repeats what the action would carry (approvals.PRIVATE_DETAIL_KINDS).
+HIDDEN_TITLE = "Open Friday to see what this card would do."
+
+
+def _int(v: Any) -> Optional[int]:
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+@_route(BASE + "/tasks", summary="Background tasks: what each is called, its state and timings. Never its prompt, "
+                                 "result or log.",
+        response=Obj({"tasks": ListOf(TASK)}),
+        query={"status": Param("str", default="", about="only tasks in this state")}, errors=())
+def tasks_list(args):
+    from agent_friday.services import agent
+    want = args["status"]
+    out = []
+    for t in agent._task_snapshot() or []:
+        if not isinstance(t, dict) or (want and t.get("status") != want):
+            continue
+        out.append({"id": str(t.get("task_id") or ""), "name": str(t.get("name") or "Task"),
+                    "status": str(t.get("status") or ""), "created": _num(t.get("created")),
+                    "started": _num(t.get("started")), "ended": _num(t.get("ended")),
+                    "elapsed_s": _int(t.get("elapsed"))})
+    return jsonify({"tasks": out})
+
+
+@_route(BASE + "/approvals", summary="Approval cards: kind, title, state and when. Never a card's payload; a card "
+                                     "whose title repeats private detail shows a plain title instead.",
+        response=Obj({"approvals": ListOf(APPROVAL)}),
+        query={"status": Param("str", default="", about="pending, approved, denied, expired...")}, errors=())
+def approvals_list(args):
+    from agent_friday.services import approvals
+    status = args["status"] or None
+    if status and status not in approvals.STATUSES:
+        return _error(400, "bad_request", "status must be one of %s" % ", ".join(sorted(approvals.STATUSES)))
+    out = []
+    for a in approvals.list_approvals(status=status):
+        hidden = a.get("kind") in approvals.PRIVATE_DETAIL_KINDS
+        lc = a.get("lifecycle")
+        out.append({"id": str(a.get("approval_id") or ""), "kind": str(a.get("kind") or ""),
+                    "title": HIDDEN_TITLE if hidden else str(a.get("title") or ""), "detail_hidden": hidden,
+                    "status": str(a.get("status") or ""),
+                    "lifecycle": lc if isinstance(lc, str) else (str(lc.get("state")) if isinstance(lc, dict)
+                                                                 and lc.get("state") else None),
+                    "created_at": _num(a.get("created_at")), "decided_at": _num(a.get("decided_at")),
+                    "expires_at": _num(a.get("expires_at"))})
+    return jsonify({"approvals": out})

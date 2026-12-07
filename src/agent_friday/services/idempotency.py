@@ -49,6 +49,9 @@ REPLAYED = "Idempotent-Replayed"
 _KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}")
 _METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 TTL_S = 24 * 3600
+#: Every refusal this layer answers (core._idempotency_begin), with its status. /api/v1 declares them.
+REFUSALS = {"bad_idempotency_key": 400, "idempotency_in_progress": 409, "idempotency_used": 409,
+            "idempotency_key_reused": 422, "idempotency_may_have_run": 409}
 MAX_ENTRIES = 2000
 MAX_BODY = 256 * 1024
 #: All kept answers together never hold more than this; the oldest go first.

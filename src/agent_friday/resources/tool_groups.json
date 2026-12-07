@@ -98,6 +98,9 @@
   "browser_select": [
    "web"
   ],
+  "browser_tabs": [
+   "web"
+  ],
   "browser_type": [
    "web"
   ],

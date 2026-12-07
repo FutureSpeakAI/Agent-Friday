@@ -57713,7 +57713,9 @@ function CatalogFileRow({ m, f, onGet, onPick, why, setWhy, onChanged }) {
     E('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '4px 0 4px 18px', fontSize: 11 } },
       E('span', { style: { color: skin.c, fontFamily: 'var(--st-mono)', minWidth: 10 } }, skin.dot),
       E('span', { style: { fontFamily: 'var(--st-mono)', color: 'var(--st-text)', minWidth: 70 } }, f.packing || 'gguf'),
-      E('span', { style: { fontFamily: 'var(--st-mono)', color: 'var(--st-label)', minWidth: 58 } }, f.gib + ' GB'),
+      E('span', { style: { fontFamily: 'var(--st-mono)', color: 'var(--st-label)', minWidth: 58 },
+        title: f.disk_gib > f.gib ? 'two files: ' + f.disk_gib + ' GB on disk in all' : undefined },
+        (f.disk_gib > f.gib ? f.disk_gib : f.gib) + ' GB'),
       E('span', { style: { color: skin.c, fontWeight: 600 } }, f.verdict_word),
       E('span', { style: { color: 'var(--st-dim)' } }, '· ' + _speedWords(f.speed)),
       f.context && E('span', { style: { color: 'var(--st-dim)' } }, '· ' + _ctxWords(f.context)),
@@ -57773,6 +57775,8 @@ function CatalogModelRow({ m, onGet, onPick, why, setWhy, onChanged }) {
         fridayName() + '’s standard'),
       m.installed && E('span', { style: { fontSize: 9.5, color: 'var(--st-ok)' } }, 'installed'),
       m.add_local && E('span', { style: { fontSize: 9.5, color: 'var(--st-accent)' } }, 'found on this computer · nothing to download'),
+      m.memory_label && E('span', { style: { fontSize: 9.5, color: m.memory_label === 'not yet measured' ? 'var(--st-dim)' : 'var(--st-label)' },
+        title: 'Graphics memory and system memory this model used when ' + fridayName() + ' measured it on this computer.' }, m.memory_label),
       E('span', { style: { fontSize: 9.5, color: _LIC_SKIN[m.licence_class] || 'var(--st-dim)' },
         title: m.licence || 'licence not stated' }, (m.licence_class || 'unknown') + (m.licence ? ' · ' + m.licence : '')),
       E('span', { style: { fontSize: 9.5, color: m.telemetry === 'none' ? 'var(--st-ok)' : 'var(--st-danger)' } },
@@ -61309,7 +61313,17 @@ function SettingsTabPrivacy({
       marginBottom: 10,
       lineHeight: 1.5
     }
-  }, vaultStatus.relock.say), /*#__PURE__*/React.createElement(StRow, {
+  }, vaultStatus.relock.say), vaultStatus && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "settings-btn",
+    style: {
+      fontSize: 12,
+      marginBottom: 10
+    },
+    onClick: () => apiFetch('/api/vault/lock', {
+      method: 'POST'
+    }).then(() => refreshVault()).catch(() => {})
+  }, "Lock the vault now"), /*#__PURE__*/React.createElement(StRow, {
     label: "Lock the vault after",
     desc: "The vault locks itself when nothing has read it for this long. To open it again, approve the card on your phone or tablet with its unlock (your PIN, or your fingerprint or face). 15 minutes is the recommended setting."
   }, /*#__PURE__*/React.createElement("div", {

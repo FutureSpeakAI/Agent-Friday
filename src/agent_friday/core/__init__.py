@@ -5562,6 +5562,14 @@ def _apply_isolation_headers(resp):
 # Registered after check_auth, so only a request that passed the front door is
 # kept or replayed. The same key twice runs once.
 
+def _idempotency_refusal(code, status, message):
+    """An idempotency refusal in the shape of the API it answers: /api/v1 has typed errors
+    ({"error": {"code", "message"}}, routes/api_v1); every other /api route keeps its shape."""
+    if request.path == "/api/v1" or request.path.startswith("/api/v1/"):
+        return jsonify({"error": {"code": code, "message": message}}), status
+    return jsonify({"status": "error", "code": code, "message": message}), status
+
+
 @app.before_request
 def _idempotency_begin():
     key = request.headers.get("Idempotency-Key")
@@ -5574,9 +5582,9 @@ def _idempotency_begin():
     if not _idem.applies(request.method, request.path):
         return None
     if not _idem.valid_key(key):
-        return jsonify({"status": "error", "code": "bad_idempotency_key",
-                        "message": "Idempotency-Key must be 8 to 128 letters, digits, '.', '_', ':' or '-'. "
-                                   "Nothing was run."}), 400
+        return _idempotency_refusal("bad_idempotency_key", 400,
+                                    "Idempotency-Key must be 8 to 128 letters, digits, '.', '_', ':' or '-'. "
+                                    "Nothing was run.")
     # Who is asking, so one caller's key never answers another: the principal, where the request
     # comes from (this PC or not, and its address), whether it carries the page's valid session
     # token (its validity, not its value, so a rotation does not split one page's retries), and
@@ -5618,7 +5626,7 @@ def _idempotency_begin():
                       "A request with this Idempotency-Key was still running when Friday stopped, so it may "
                       "have run. It was not run again: check before trying with a new key."),
     }[decision]
-    return jsonify({"status": "error", "code": words[0], "message": words[2]}), words[1]
+    return _idempotency_refusal(words[0], words[1], words[2])
 
 
 @app.after_request

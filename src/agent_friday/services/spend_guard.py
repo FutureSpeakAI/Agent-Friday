@@ -180,11 +180,22 @@ def check(provider: str, *, what: Optional[str] = None, model: str = "") -> None
                    "call allowed, alert cap still active", e)
         return
     if not t:
+        _no_surprise(provider, model, what)
         return
     attr = _attribution()
     desc = _describe(what, provider, attr)
     _record_halt(t, provider, desc, attr)
     raise SpendCapReached(t["period"], t["spend"], t["limit"], desc)
+
+
+def _no_surprise(provider: str, model: str, what: Optional[str]) -> None:
+    """The no-surprise rule (services/cost_estimate, NS-12.9-7): with it on, a cloud model call whose cost cannot be
+    estimated is refused here too. Off by default; raises only cost_estimate.CostUnknown."""
+    try:
+        from agent_friday.services import cost_estimate as _ce
+    except Exception:
+        return
+    _ce.check(provider, model or "", what or "")
 
 
 # ── the loud part ────────────────────────────────────────────────────────────
