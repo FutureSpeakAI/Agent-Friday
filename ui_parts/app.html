@@ -29215,7 +29215,8 @@ function App(){
         const r=await fetch('/api/system/network-status',{cache:'no-store'});if(cancelled)return;
         const d=await r.json();const n=(d&&d.network)||{};
         setNetState({status:n.status||'unknown',offline:!!n.offline,latency_ms:n.latency_ms,
-          ollama_available:!!d.ollama_available,queued:d.queued||0,active_routing_mode:d.active_routing_mode});
+          ollama_available:!!d.ollama_available,queued:d.queued||0,active_routing_mode:d.active_routing_mode,
+          paused:Array.isArray(d.paused)?d.paused:[]});
       }catch{if(!cancelled)setNetState(s=>({...s,status:'offline',offline:true}))}
     };
     pull();const iv=setInterval(pull,30000);
@@ -32331,6 +32332,15 @@ const fridayBundleBody=id=>(window.FridayBundleFrame&&WS_BY_ID[id]&&WS_BY_ID[id]
             <span style={{fontSize:11}}>{netState.status==='offline'?'\u{1F4F4}':'⚠'}</span>
             {netState.status==='offline'?(netState.ollama_available?'OFFLINE · LOCAL':'OFFLINE'):'DEGRADED'}
             {netState.queued>0&&<span style={{opacity:0.85}}>· {netState.queued} queued</span>}
+          </span>}
+        {/* Offline mode is quiet (services/offline_quiet): background work that would
+            reach the internet pauses, and this says what, so a quiet panel reads as
+            paused, not broken. */}
+        {(netState.paused||[]).length>0&&
+          <span data-friday-offline-paused={netState.paused.length} role="status" title={'Offline mode (local only). Paused until Friday is back online: '+netState.paused.map(p=>p.what).join('; ')}
+            style={{display:'inline-flex',alignItems:'center',gap:5,fontFamily:'JetBrains Mono',fontSize:10,fontWeight:700,letterSpacing:'0.07em',padding:'3px 8px',borderRadius:10,background:'rgba(245,158,11,0.10)',border:'1px solid rgba(245,158,11,0.5)',color:'#f59e0b',textShadow:'0 0 6px rgba(0,0,0,0.8)'}}>
+            <span style={{fontSize:11}}>{'⏸'}</span>
+            OFFLINE MODE · {netState.paused.length} PAUSED
           </span>}
         {/* Connection status text indicator (top-right) */}
         <span style={{fontFamily:'JetBrains Mono',fontSize:11,fontWeight:600,letterSpacing:'0.06em',color:connHealth==='ok'?'#00ff80':connHealth==='degraded'?'#f59e0b':connHealth==='down'?'#ff0080':'#888',transition:'color .3s',textShadow:'0 0 6px rgba(0,0,0,0.8)'}}

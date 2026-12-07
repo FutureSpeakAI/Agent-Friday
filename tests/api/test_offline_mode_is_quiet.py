@@ -136,7 +136,10 @@ def test_a_cloud_model_list_is_not_fetched_offline_and_the_saved_list_stays(offl
 def test_a_local_model_server_is_still_listed_offline(offline, cut, monkeypatch):
     """Local seats keep working: a server on this PC is not 'the network'."""
     from agent_friday.services import model_discovery as md
-    local = dict(KEYLESS_CLOUD, name="lmstudio", base_url="http://127.0.0.1:1/v1")
+    # Local is earned, not assumed (provider_descriptors.classification_of): a
+    # registered local server declares it and sits at a private address.
+    local = dict(KEYLESS_CLOUD, name="lmstudio", base_url="http://127.0.0.1:1/v1",
+                 classification="local")
     out = md.refresh_models(local)
     assert "offline" not in str(out.get("error") or "").lower()
     assert any("127.0.0.1:1" in x[1] for x in cut()), cut()   # the local server WAS asked
