@@ -403,6 +403,12 @@ _ONE_TIME = re.compile(r"\b(otp|one time|passcode|verification code|verify code|
                        r"auth(?:entication)? code|two factor|2fa|mfa|totp|pin)\b")
 
 
+def _asks_code(el: dict) -> bool:
+    """The field's label, name, placeholder or autocomplete reads as a one-time code or a PIN."""
+    return bool(_ONE_TIME.search(_words(el.get("name"), el.get("field"), el.get("placeholder"),
+                                        el.get("autocomplete"))))
+
+
 def _ax_editable(node: dict) -> bool:
     """A node the user types into: a field role, or any node Chromium marks editable (contenteditable)."""
     if _ax_value(node, "role") in _AX_FIELD_ROLES:
@@ -1214,8 +1220,7 @@ class BrowserSession:
             # Unclassifiable: shown only as filled or empty, never the value.
             return "(filled)" if value else "(empty)"
         kind, _cat = field_kind(el)
-        asks_code = _ONE_TIME.search(_words(name, el.get("field"), el.get("placeholder"), el.get("autocomplete")))
-        if kind == "password" or asks_code:
+        if kind == "password" or _asks_code(el):
             return "(filled)" if value else "(empty)"
         if kind == "payment":
             return _mask(value) if value else "(empty)"
@@ -1968,6 +1973,8 @@ def _el_line(el: dict, form: Optional[dict]) -> str:
     if kind == "password":
         parts.append("(filled)" if el.get("filled") else "(empty)")
         parts.append("PASSWORD: the user types this themselves")
+    elif tag in ("input", "textarea") and _asks_code(el):
+        parts.append("(filled)" if el.get("filled") or el.get("value") else "(empty)")
     elif el.get("value") not in (None, ""):
         v = str(el["value"])
         parts.append("value=" + json.dumps(_mask(v) if kind == "payment" else v[:120],
@@ -1998,8 +2005,8 @@ def format_snapshot(snap: dict, s: Optional[BrowserSession], *, text_offset: int
                     budget: int = 7600) -> str:
     els = snap.get("elements") or []
     lines = [UNTRUSTED_OPEN,
-             f"URL: {snap.get('url')}",
-             f"Title: {snap.get('title')}"]
+             f"URL: {_defang(snap.get('url'))}",
+             f"Title: {_defang(snap.get('title'))}"]
     if snap.get("has_password"):
         if s is not None and s.owner is not None:
             lines.append("SIGN-IN NEEDED: this page asks for a password. STOP here. Agents "
@@ -2017,11 +2024,12 @@ def format_snapshot(snap: dict, s: Optional[BrowserSession], *, text_offset: int
     for el in els:
         k = int(el.get("form", -1))
         el_lines.append(_el_line(el, forms[k] if 0 <= k < len(forms) else None))
-    el_text = "\n".join(el_lines)
+    el_text = _defang("\n".join(el_lines))
     if len(el_text) > budget // 2:
         el_text = el_text[: budget // 2] + "\n…[more elements; scroll or read again]"
     head = "\n".join(lines)
-    text = re.sub(r"\n{3,}", "\n\n", str(snap.get("text") or "")).strip()
+    # Same length as before (one bracket for another), so text_offset paging is unchanged.
+    text = _defang(re.sub(r"\n{3,}", "\n\n", str(snap.get("text") or "")).strip())
     room = max(600, budget - len(head) - len(el_text) - 200)
     chunk = text[text_offset:text_offset + room]
     more = len(text) - (text_offset + len(chunk))
