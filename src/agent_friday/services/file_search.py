@@ -90,6 +90,56 @@ def _is_within(path: Path, root: Path) -> bool:
         return False
 
 
+def home_relative(raw: str) -> str:
+    """A relative path, as the owner says it ("Documents/MVP Fixtures/notes.txt"),
+    is a path in the owner's home, not in Friday's working folder.
+
+    Live 12-07 (offline acceptance checks 3b and 5): FridayWeaver passed
+    exactly that and read_file resolved it against the server's folder, so a
+    real file came back as off limits. A searchable root's own name leads the
+    way when it starts the path ("documents/x" is that root's x), else the
+    home. Absolute, ~, drive, share and device paths are returned unchanged;
+    every result is still judged by path_policy where it is used."""
+    s = str(raw or "").strip()
+    if (not s or s.startswith(("~", "\\\\", "//", "\\")) or os.path.isabs(s)
+            or (len(s) > 1 and s[1] == ":")):
+        return s
+    parts = s.replace("\\", "/").split("/", 1)
+    try:
+        roots = _configured_roots()
+        key = parts[0].strip().lower()
+        if key in roots:
+            base = roots[key]
+            return str(base / parts[1]) if len(parts) > 1 and parts[1] else str(base)
+        from agent_friday.core import HOME
+        return str(Path(HOME) / s)
+    except Exception:
+        return s
+
+
+def unique_by_name(name: str, budget_s: float = 1.5) -> Path | None:
+    """The one file in the searchable roots called exactly `name`, or None
+    (none, more than one, or the walk ran out of time).
+
+    A model that found invoice_02.txt with search_files often asks read_file
+    for the bare name (live 12-07, offline acceptance check 5). A bare name
+    with exactly one owner is that file; with two it is a question, and the
+    read fails as before. The same walk as search_files: vault, key material
+    and off-limits folders are never entered."""
+    want = str(name or "").strip()
+    if not want or any(c in want for c in "/\\:") or want in (".", ".."):
+        return None
+    deadline = time.monotonic() + budget_s
+    budget = {"scanned": 0, "truncated": False}
+    hits = []
+    for fp in _walk(list(_configured_roots().values()), deadline, budget):
+        if fp.name.lower() == want.lower():
+            hits.append(fp)
+            if len(hits) > 1:
+                return None
+    return hits[0] if hits and not budget["truncated"] else None
+
+
 def _resolve_root(root_arg: str | None) -> tuple[list[Path], str | None]:
     """Returns (roots_to_search, error_message). error_message is set (and
     roots empty) when `root_arg` names something outside the searchable set —
@@ -102,9 +152,10 @@ def _resolve_root(root_arg: str | None) -> tuple[list[Path], str | None]:
     if key in configured:
         return [configured[key]], None
     # Accept an explicit path too, as long as it resolves inside one of the
-    # configured roots — no arbitrary filesystem traversal via this verb.
+    # configured roots — no arbitrary filesystem traversal via this verb. A
+    # relative one ("Documents/MVP Fixtures/Invoices") is in the owner's home.
     try:
-        p = Path(root_arg).expanduser().resolve()
+        p = Path(home_relative(root_arg)).expanduser().resolve()
         if any(_is_within(p, r) for r in configured.values()):
             return [p], None
     except Exception:
