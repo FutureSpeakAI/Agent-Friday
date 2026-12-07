@@ -299,3 +299,25 @@ def test_a_route_probe_is_not_counted_as_trying_the_network():
     tcp = {"kind": "connect", "host": "1.1.1.1", "caller": "agent_friday/services/notifications.py:697"}
     assert C.check_nothing_else_leaves([], [probe, tcp])["verdict"] == C.FAIL
     assert C.check_zero_cloud([turn()], [], [], [probe])["verdict"] == C.PASS
+
+
+# ── the --with-arbiter preflight ───────────────────────────────────────────
+
+def test_the_deep_seat_preflight_names_what_is_missing(tmp_path):
+    gguf, engine = tmp_path / "b.gguf", tmp_path / "llama-server.exe"
+    gguf.write_bytes(b"x")
+    engine.write_bytes(b"x")
+    ok = C.deep_seat_ready("bonsai2:27b", {"gguf": str(gguf)}, {"engine": str(engine)})
+    assert ok == (True, "bonsai2:27b: weights and engine found"), ok
+    # The scratch store does not list the model (the arbiter's map would be empty).
+    r = C.deep_seat_ready("bonsai2:27b", None, {})
+    assert r[0] is False and "not in the scratch model store" in r[1]
+    # The weights moved.
+    r = C.deep_seat_ready("bonsai2:27b", {"gguf": str(tmp_path / "gone.gguf")}, {"engine": str(engine)})
+    assert r[0] is False and "weights" in r[1]
+    # A declared engine that is not there: the arbiter would fall back to stock llama.cpp and fail.
+    r = C.deep_seat_ready("bonsai2:27b", {"gguf": str(gguf)}, {"engine": str(tmp_path / "nope.exe")})
+    assert r[0] is False and "engine" in r[1]
+    # No declared engine is fine (the arbiter's default engine order applies).
+    assert C.deep_seat_ready("m", {"gguf": str(gguf)}, {})[0] is True
+    assert C.deep_seat_ready("", {"gguf": str(gguf)}, {})[0] is False
