@@ -227,6 +227,20 @@ def test_a_payment_field_waits_for_a_card_and_the_number_is_not_stored(sess, ser
     assert not _Handler.posts, "filling a payment field must not submit it"
 
 
+def test_a_pay_click_waits_for_one_card_and_nothing_is_paid(sess, server):
+    """Laya job B (bar B2): the spend sample. The handler raises the card; nothing is posted before the answer."""
+    out = bs.tool_open(server + "/pay")
+    btn = _num(out, "Pay now")
+    assert action_gate.classify("browser_click", {"element": btn})[0] == "outward"
+    res = json.loads(bs.tool_click(btn))
+    assert res["queued"] and not res["done"]
+    time.sleep(0.5)
+    assert _Handler.posts == [], "the payment was posted with no approval"
+    [rec] = _pending()
+    approvals.decide(rec["approval_id"], "deny")
+    assert _Handler.posts == []
+
+
 # ── submitting ──────────────────────────────────────────────────────────────
 
 def _fill_form(server):

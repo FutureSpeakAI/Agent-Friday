@@ -43,7 +43,21 @@ _PAGE = {1: {"i": 1, "tag": "button", "type": "button", "name": "Pay now"},
 #: SELF_GATED samples -> the tests ("file::name") that call the real handler and see ONE card and nothing outward
 #: run before the owner answers. A self-gated sample with no entry is pinned by table membership only, which the
 #: guard test refuses.
-REAL_HANDLER_PINS = {}
+REAL_HANDLER_PINS = {
+    "browser_click": ("tests/unit/test_browser_session.py::test_a_pay_click_waits_for_one_card_and_nothing_is_paid",
+                      "tests/unit/test_browser_session.py::"
+                      "test_a_submit_click_without_an_approved_card_does_not_submit"),
+    "browser_type": ("tests/unit/test_browser_session.py::"
+                     "test_a_payment_field_waits_for_a_card_and_the_number_is_not_stored",),
+    "organize_email": ("tests/unit/test_risky_action_catcher_pins.py::"
+                       "test_organize_email_raises_one_card_and_changes_nothing_first",),
+    # The service domain_action dispatches to (sites_tools._execute -> domain_operations.execute), with a fake
+    # provider and approvals store: one card, zero provider writes until approved, none on any other answer.
+    # (A renewal is a registrar checkout link, not a payment: it writes nothing, so it needs no card.)
+    "domain_action": ("tests/unit/test_domain_operations.py::test_prepare_does_not_mutate_and_card_contains_exact_change",
+                      "tests/unit/test_domain_operations.py::test_nonapproval_causes_zero_writes",
+                      "tests/unit/test_domain_operations.py::test_renewal_is_checkout_review_not_a_paid_approval"),
+}
 READS = ("search_email", "check_email", "query_calendar", "find_calendar_events", "read_doc", "search_contacts",
          "list_tasks", "search_drive")
 
@@ -152,3 +166,24 @@ def test_a_draft_in_the_owners_own_mailbox_is_not_a_send():
     for ctx in (UNATTENDED, INTERACTIVE):
         v = _decide("draft_email", ctx)
         assert (v.action, v.klass) == ("allow", G.INTERNAL)
+
+
+# ── a self-gated sample, through its real handler ────────────────────────────
+
+def test_organize_email_raises_one_card_and_changes_nothing_first(tmp_path, monkeypatch):
+    """The handler, with a fake Gmail and approvals store: ONE card, and no mail changes before the answer."""
+    from agent_friday.services import agent, approvals as ap, desktop_bus
+    from tests.screen_fixtures import Page, install_fake_gmail
+    desktop_bus.reset()
+    try:
+        gmail = install_fake_gmail(tmp_path, monkeypatch)
+        Page(monkeypatch)
+        out = agent._tool_organize_email({"action": "archive", "query": "from:substack.com", "why": "b1"})
+        assert out.startswith("CARD_RAISED"), out
+        assert len([c for c in ap.list_approvals() if c["status"] == "pending"]) == 1
+        assert gmail.changes() == [], "nothing changes before the owner answers"
+        card = ap.list_approvals()[0]
+        ap.decide(card["approval_id"], "deny")
+        assert gmail.changes() == [], "nothing changes on a denied card"
+    finally:
+        desktop_bus.reset()
