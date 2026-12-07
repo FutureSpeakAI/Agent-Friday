@@ -22,7 +22,7 @@ from agent_friday.user_errors import (
 )
 
 BROWSER_TOOLS = ("browser_open", "browser_read", "browser_click", "browser_type",
-                 "browser_select", "browser_scroll", "browser_close")
+                 "browser_select", "browser_scroll", "browser_tabs", "browser_close")
 SUPPORTED_TOOLS = ("read_file", "write_file", "search_web", "search_news", "browse_web") + BROWSER_TOOLS
 MAX_PROFILE_BYTES = 160_000
 MAX_MEMORY_BYTES = 100_000
