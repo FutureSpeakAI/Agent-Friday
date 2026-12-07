@@ -221,3 +221,18 @@ def test_the_reset_needs_a_press_on_screen(client, home):
     client.press[0] = True
     assert client.post("/api/laya/settings/status/reset").status_code == 200
     assert (home / "runtime" / "laya2" / "status_reset.json").exists()
+
+
+# ── Settings > Laya: the status card ─────────────────────────────────────────
+
+@pytest.mark.parametrize("page", ["index.html", "ui_parts/app.html"])
+def test_both_pages_show_the_status_card_with_her_shadow_line(page):
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    src = (root / page).read_text(encoding="utf-8")
+    i = src.index("data-laya-card':'status'")
+    card = src[i:i + 6000]
+    for part in ("counts", "seats", "estimate", "shadow", "last", "reset"):
+        assert "'data-laya-status':'%s'" % part in card, part
+    assert "st.shadow" in card and "agreed" in card and "would_run" in card
+    assert "/api/laya/settings/status/reset" in src

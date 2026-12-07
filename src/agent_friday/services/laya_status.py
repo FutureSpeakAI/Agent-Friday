@@ -5,7 +5,9 @@ Local counters only, and nothing leaves the PC:
   the last decisions;
 - one row per routed *typed* turn (``routed_turns.jsonl``, written by services/chat_tool_routing.record) gives the
   seat that took it, local or cloud, and what came of it. It holds no text and no text hash, and nothing is
-  written for a turn that is off the record.
+  written for a turn that is off the record;
+- in shadow (D1), one row per typed turn (``chat_shadow.jsonl``, services/chat_tool_routing.record_shadow) puts her
+  pick beside the tools the model called. The readout counts how often they matched; it never names her picks.
 
 A reset only moves the point the counts start from; the logs are untouched. It is an owner press on Settings >
 Laya (routes/laya_settings). Voice reads this through ``laya_status``, a read-only tool (ring 0).
@@ -106,9 +108,11 @@ def routing(settings: Optional[dict] = None) -> dict:
     head = laya_router_head.configured_mode(s)
     head_said = {"off": "off", "shadow": "in shadow: it only watches and logs, and changes nothing",
                  "on": "on"}[head]
+    typed_said = {"laya": "routed by her",
+                  "shadow": "the model's own choice while she watches: nothing she picks runs"}.get(typed,
+                                                                                         "the model's own choice")
     summary = ("Laya routes %s. Typed tools are %s. Her trained tool head is %s." % (
-        "spoken tools" if spoken == "laya" else "no spoken tools (the model calls its own)",
-        "routed by her" if typed == "laya" else "the model's own choice", head_said))
+        "spoken tools" if spoken == "laya" else "no spoken tools (the model calls its own)", typed_said, head_said))
     return {"typed": typed, "spoken": spoken, "tool_head": head, "summary": summary}
 
 
@@ -116,6 +120,28 @@ def _window(rows: List[dict], since: Optional[str], now: datetime) -> List[dict]
     end = _stamp(now)
     return [r for r in rows if isinstance(r.get("at"), str) and (since is None or r["at"] >= since)
             and r["at"] <= end]
+
+
+def _shadow_counts(rows: List[dict]) -> dict:
+    """Her shadow picks beside the model's own calls. Counts only."""
+    out = {"turns": len(rows), "would_run": 0, "agreed": 0, "model_other": 0, "model_none": 0,
+           "would_ask": 0, "would_hand_on": 0}
+    for r in rows:
+        would = r.get("would")
+        if would == "run":
+            out["would_run"] += 1
+            called = r.get("model_tools") or []
+            if r.get("tool") in called:
+                out["agreed"] += 1
+            elif called:
+                out["model_other"] += 1
+            else:
+                out["model_none"] += 1
+        elif would == "ask":
+            out["would_ask"] += 1
+        else:
+            out["would_hand_on"] += 1
+    return out
 
 
 def status(settings: Optional[dict] = None, now: Optional[datetime] = None) -> dict:
@@ -139,11 +165,13 @@ def status(settings: Optional[dict] = None, now: Optional[datetime] = None) -> d
             seats["asked"] += 1
         elif o in ("ran", "model") and seat in ("local", "cloud"):
             seats["%s_%s" % (o, seat)] += 1
+    from agent_friday.services import chat_tool_routing
+    shadow = _shadow_counts(_window(laya_settings._read_log(chat_tool_routing.shadow_path()), since, now))
     last = [{k: r.get(k) for k in ("at", "surface", "decision", "tool", "layer", "confidence")}
             for r in reversed(rows[-LAST_SHOWN:])]
     return {"routing": routing(settings), "since": since, "turns": turns, "typed_seats": seats,
             "estimate": {"cloud_rounds_avoided": seats["ran_cloud"], "label": "estimate", "basis": ESTIMATE_BASIS},
-            "last": last}
+            "shadow": shadow, "last": last}
 
 
 # ── voice: a read-only tool ──────────────────────────────────────────────────
@@ -158,6 +186,10 @@ def spoken(st: dict) -> str:
                    "locally and %d in the cloud." % (s["ran_local"], s["ran_cloud"], s["model_local"],
                                                      s["model_cloud"]))
         out.append("Estimate: %d cloud model rounds avoided." % e["cloud_rounds_avoided"])
+    sh = st.get("shadow") or {}
+    if sh.get("turns"):
+        out.append("In shadow she would have run a tool on %d typed turns; the model called the same one on %d of %d."
+                   % (sh["would_run"], sh["agreed"], sh["would_run"]))
     if st["last"]:
         r = st["last"][0]
         out.append("Her last decision: %s%s (%s)." % (r["decision"], " " + r["tool"] if r.get("tool") else "",
