@@ -402,6 +402,15 @@ def get_vault_status():
     })
 
 
+@insights_bp.route('/api/vault/lock', methods=['POST'])
+def lock_vault_now():
+    """The owner locks the vault now (NS-26.6-1). Locking only narrows; opening it again is the device-unlock card
+    (services/vault_lock)."""
+    from agent_friday.services import vault_lock
+    vault_lock.lock_now("owner:page")
+    return jsonify(vault_lock.status())
+
+
 @insights_bp.route('/api/vault/passphrase', methods=['POST'])
 @login_required
 def set_vault_passphrase():

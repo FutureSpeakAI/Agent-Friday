@@ -61313,7 +61313,17 @@ function SettingsTabPrivacy({
       marginBottom: 10,
       lineHeight: 1.5
     }
-  }, vaultStatus.relock.say), /*#__PURE__*/React.createElement(StRow, {
+  }, vaultStatus.relock.say), vaultStatus && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "settings-btn",
+    style: {
+      fontSize: 12,
+      marginBottom: 10
+    },
+    onClick: () => apiFetch('/api/vault/lock', {
+      method: 'POST'
+    }).then(() => refreshVault()).catch(() => {})
+  }, "Lock the vault now"), /*#__PURE__*/React.createElement(StRow, {
     label: "Lock the vault after",
     desc: "The vault locks itself when nothing has read it for this long. To open it again, approve the card on your phone or tablet with its unlock (your PIN, or your fingerprint or face). 15 minutes is the recommended setting."
   }, /*#__PURE__*/React.createElement("div", {
