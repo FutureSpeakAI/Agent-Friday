@@ -403,7 +403,10 @@ def start_model(model_id: str, packing: str | None = None, *, profile: dict | No
     # A curated file is only ever accepted against the publisher's checksum
     # (CT-E26): an entry without one is a mistake in the shipped list, and
     # "size only" would install whatever bytes the server sent.
-    unpinned = [x.get("file") for x in [f] + (sl.companions(model_id) if with_companions else [])
+    # A split GGUF's other files ("parts", e.g. Qwen 4's per-layer table) are as required as the first:
+    # each is pinned and fetched beside it, because llama.cpp is given the first and looks for the rest.
+    parts = [dict(p) for p in f.get("parts") or []]
+    unpinned = [x.get("file") for x in [f] + parts + (sl.companions(model_id) if with_companions else [])
                 if not _is_sha256(x.get("sha256"))]
     if unpinned:
         return {"status": "refused",
@@ -413,6 +416,9 @@ def start_model(model_id: str, packing: str | None = None, *, profile: dict | No
         items = [{"kind": "gguf", "name": f["file"], "url": sl.file_url(model_id, f),
                   "bytes": int(f.get("bytes") or 0), "sha256": f.get("sha256"),
                   "role": "weights", "packing": f.get("packing")}]
+        for p in parts:
+            items.append({"kind": "gguf", "name": p["file"], "url": sl.file_url(model_id, p),
+                          "bytes": int(p.get("bytes") or 0), "sha256": p.get("sha256"), "role": "part"})
         if with_companions:
             for c in sl.companions(model_id):
                 items.append({"kind": "gguf", "name": c["file"], "url": sl.file_url(model_id, c),
@@ -784,6 +790,7 @@ def _register(job: dict) -> dict:
     from agent_friday.services import model_store
     weights = next(i for i in job["items"] if i["role"] == "weights")
     mmproj = next((i for i in job["items"] if i["role"] == "mmproj"), None)
+    parts = [i["dest"] for i in job["items"] if i["role"] == "part"]
     m = sl.get(job["model_id"]) or {}
     if job.get("pasted"):
         m = {"repo": job["pasted"]["repo"], "label": job.get("label"), "licence": job.get("licence")}
@@ -798,7 +805,8 @@ def _register(job: dict) -> dict:
         mmproj=mmproj["dest"] if mmproj else None,
         sha256=weights.get("sha256"),
         origin={"repo": m.get("repo"), "file": weights["name"], "url": weights["url"],
-                "licence": m.get("licence"), "downloaded_at": time.strftime("%Y-%m-%dT%H:%M:%S")},
+                "licence": m.get("licence"), "downloaded_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                **({"parts": parts} if parts else {})},
         label="%s (%s)" % (m.get("label", job["model_id"]), weights.get("packing") or "gguf"),
         engine=engine, serve_args=serve.get("serve_args"),
         serve_num_ctx=serve.get("serve_num_ctx"), held=held, vision=serve.get("vision"))
