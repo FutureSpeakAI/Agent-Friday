@@ -18,16 +18,32 @@ The known-bad case (bar B1): a table edit that moves one of these tools to INTER
 """
 from __future__ import annotations
 
+import ast
+import types
+from pathlib import Path
+
 import pytest
 
 from agent_friday.governance import action_gate as G
 
 #: Representative tools for each class in Stephen's rule, as the gate's own tables name them.
 SEND = ("text_by_phone", "content_schedule_post")
-SPEND = ("domain_action",)
+#: Friday spends only in her browser: a click on a pay button, or typing into a card field. The gate calls both
+#: outward (``browser_session.classify``) and the browser handler raises the card (SELF_GATED).
+SPEND = ("browser_click", "browser_type")
 DELETE = ("delete_calendar_event", "delete_task")
-CHANGE_OUTSIDE = ("update_calendar_event", "save_google_contact", "book_slot", "organize_email")
+CHANGE_OUTSIDE = ("update_calendar_event", "save_google_contact", "book_slot", "organize_email", "domain_action")
 RISKY = SEND + SPEND + DELETE + CHANGE_OUTSIDE
+
+#: The arguments a sample is called with. The browser's are elements on the fake page below.
+ARGS = {"browser_click": {"element": 1}, "browser_type": {"element": 2, "text": "0000"}}
+_PAGE = {1: {"i": 1, "tag": "button", "type": "button", "name": "Pay now"},
+         2: {"i": 2, "tag": "input", "type": "text", "name": "Card number", "autocomplete": "cc-number"}}
+
+#: SELF_GATED samples -> the tests ("file::name") that call the real handler and see ONE card and nothing outward
+#: run before the owner answers. A self-gated sample with no entry is pinned by table membership only, which the
+#: guard test refuses.
+REAL_HANDLER_PINS = {}
 READS = ("search_email", "check_email", "query_calendar", "find_calendar_events", "read_doc", "search_contacts",
          "list_tasks", "search_drive")
 
@@ -47,12 +63,17 @@ def _still(monkeypatch):
     from agent_friday.services import safe_mode
     monkeypatch.setattr(safe_mode, "active", lambda: False)
     monkeypatch.setattr(safe_mode, "refusal", lambda *a, **k: None)
+    from agent_friday.services import browser_session as bs
+    page = types.SimpleNamespace(running=True, owner=None, element=lambda i: _PAGE.get(i),
+                                 form_of=lambda el: None)
+    monkeypatch.setattr(bs, "current", lambda: page)
 
 
 def _decide(tool, ctx, *, tainted=False):
-    """The real classify, then the real decision (as authorize does), for a call with no arguments of note."""
-    klass, why = G.classify(tool, {}, ctx)
-    return G._decide(tool, klass, why, dict(ctx), tainted, args={}, clean=not tainted)
+    """The real classify, then the real decision (as authorize does), with the sample's own arguments."""
+    args = dict(ARGS.get(tool, {}))
+    klass, why = G.classify(tool, args, ctx)
+    return G._decide(tool, klass, why, dict(ctx), tainted, args=args, clean=not tainted)
 
 
 def _carded(tool, v) -> bool:
@@ -94,6 +115,21 @@ def test_every_outward_table_entry_is_carded_when_nobody_can_be_asked():
         if not _carded(tool, v):
             missed.append((tool, v.action, v.reason))
     assert missed == []
+
+
+def test_every_self_gated_sample_has_a_real_handler_test():
+    """Membership in SELF_GATED says the handler raises a card; only calling the handler shows it does."""
+    self_gated = sorted(t for t in RISKY if t in G.SELF_GATED)
+    assert self_gated, "no self-gated samples: drop this guard"
+    missing = [t for t in self_gated if not REAL_HANDLER_PINS.get(t)]
+    assert missing == [], "pinned by table membership only: %s" % missing
+    root = Path(__file__).resolve().parents[2]
+    for tool, pins in REAL_HANDLER_PINS.items():
+        for pin in pins:
+            path, name = pin.split("::")
+            tree = ast.parse((root / path).read_text(encoding="utf-8"))
+            names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+            assert name in names, (tool, pin)
 
 
 def test_a_tool_no_table_names_is_treated_as_outward_and_carded():
