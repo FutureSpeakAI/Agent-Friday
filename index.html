@@ -76504,7 +76504,7 @@ function App() {
   }, "\xB7 ", netState.queued, " queued")), (netState.paused || []).length > 0 && /*#__PURE__*/React.createElement("span", {
     "data-friday-offline-paused": netState.paused.length,
     role: "status",
-    title: 'Offline mode (local only). Paused until Friday is back online: ' + netState.paused.map(p => p.what).join('; '),
+    title: 'Offline mode (local only). Paused until ' + fridayName() + ' is back online: ' + netState.paused.map(p => p.what).join('; '),
     style: {
       display: 'inline-flex',
       alignItems: 'center',

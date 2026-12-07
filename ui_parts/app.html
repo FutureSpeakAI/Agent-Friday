@@ -32337,7 +32337,7 @@ const fridayBundleBody=id=>(window.FridayBundleFrame&&WS_BY_ID[id]&&WS_BY_ID[id]
             reach the internet pauses, and this says what, so a quiet panel reads as
             paused, not broken. */}
         {(netState.paused||[]).length>0&&
-          <span data-friday-offline-paused={netState.paused.length} role="status" title={'Offline mode (local only). Paused until Friday is back online: '+netState.paused.map(p=>p.what).join('; ')}
+          <span data-friday-offline-paused={netState.paused.length} role="status" title={'Offline mode (local only). Paused until '+fridayName()+' is back online: '+netState.paused.map(p=>p.what).join('; ')}
             style={{display:'inline-flex',alignItems:'center',gap:5,fontFamily:'JetBrains Mono',fontSize:10,fontWeight:700,letterSpacing:'0.07em',padding:'3px 8px',borderRadius:10,background:'rgba(245,158,11,0.10)',border:'1px solid rgba(245,158,11,0.5)',color:'#f59e0b',textShadow:'0 0 6px rgba(0,0,0,0.8)'}}>
             <span style={{fontSize:11}}>{'⏸'}</span>
             OFFLINE MODE · {netState.paused.length} PAUSED

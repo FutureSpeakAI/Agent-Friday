@@ -26,10 +26,6 @@ from typing import Dict, List
 _LOCK = threading.Lock()
 _PAUSED: Dict[str, dict] = {}
 
-#: The sentence a held caller logs or returns.
-WHY = "Friday is in offline mode (local only), so this background fetch is paused"
-
-
 def active() -> bool:
     """True while Friday is local-only. An unreadable mode counts as local-only
     (cloud_intent.routing_mode fails closed the same way)."""

@@ -172,6 +172,16 @@ def test_online_nothing_is_paused(monkeypatch):
     assert offline_quiet.paused() == []
 
 
+def test_the_pause_list_clears_when_friday_is_back_online(offline, cut):
+    """The badge must not outlive offline mode: back online, nothing is listed."""
+    import agent_friday.core as core
+    from agent_friday.services import news_engine, offline_quiet
+    news_engine._parse_feed("https://feeds.example.org/fresh-%s.xml" % uuid.uuid4().hex)
+    assert [r["service"] for r in offline_quiet.paused()] == ["news"]
+    core._set_network_state("online")
+    assert offline_quiet.paused() == []
+
+
 # ── the page is told ───────────────────────────────────────────────────────
 
 def test_network_status_lists_what_paused(offline, cut, client):
