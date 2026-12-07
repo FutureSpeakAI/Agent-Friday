@@ -555,7 +555,21 @@ def _why_this_seat_cannot_be_bound(seat) -> str | None:
         live = result["live"]
     except Exception:
         return None
-    others = [m for m in live if m and m != model]
+    # THE ARBITER'S OWN SWAPS ARE NOT CONTENTION. A model the plan leases for
+    # deep thinking is brought up for its turn by the arbiter, which parks the
+    # pinned seats first and restores them after (services/heavy_turn.py), so
+    # FridayWeaver serving is not a reason to refuse Bonsai 2.5. And a helper
+    # the plan runs on the processor takes no card space at all: refusing
+    # FridayWeaver because the CPU-only Ternary sidekick was up was how a bind
+    # of the model already serving got "only room for one local model".
+    try:
+        from agent_friday.services import heavy_turn
+        if model == heavy_turn.leased_heavy_model():
+            return None
+        _cpu = heavy_turn.cpu_only_models()
+    except Exception:
+        _cpu = set()
+    others = [m for m in live if m and m != model and m not in _cpu]
     if not others:
         return None
     return ("%s is already serving on this machine and there is only room for "
