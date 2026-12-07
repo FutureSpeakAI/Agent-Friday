@@ -23,7 +23,10 @@ from pathlib import Path
 from typing import Any, Optional
 
 #: key -> its values, narrowest first.
-GUARDED = {"laya_safe_writes": ("off", "shadow", "on")}
+#: ``chat_tool_routing`` (services/chat_tool_routing, D1/L2): who picks the tool for a typed chat turn. "model" is
+#: off (the shipped unchosen "" reads as model); "shadow" routes and logs but acts on nothing; "laya" acts.
+GUARDED = {"laya_safe_writes": ("off", "shadow", "on"),
+           "chat_tool_routing": ("model", "shadow", "laya")}
 
 
 def rank(key: str, value: Any) -> int:

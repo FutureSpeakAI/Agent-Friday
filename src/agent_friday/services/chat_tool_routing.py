@@ -16,6 +16,18 @@ typed chat turn when the owner chose it (setting ``chat_tool_routing`` =
                still holds its full catalogue and may call more. Nothing else
                changes for a cloud turn: no ask, no downgrade.
 
+  SHADOW       (D1, Stephen 12-07) the router routes the line and logs her pick,
+               and nothing she picks runs: the model's turn is exactly as
+               if the setting were off. After the model's own turn,
+               ``record_shadow`` puts her pick beside the tools the model
+               actually called (chat_shadow.jsonl; never the text). That row
+               is the evidence for going live (ftv specs
+               LAYA_SHADOW_TO_LIVE_2026-12-07, bars G1-G7).
+
+The setting is the owner's: model -> shadow -> laya turns up only on the owner's
+press on Friday's page (services/guarded_settings, core._save_settings_locked);
+turning it down is always allowed, from anywhere (L2's one-step off).
+
 The router decides; this module never builds a command as free text, and it
 has no way to run a tool except the governed runner. The receipt (layer,
 confidence, runner-up, whether it ran) is written into the turn's TurnPlan and
@@ -23,14 +35,19 @@ so appears in the turn receipt. Off the record the router writes no log.
 """
 from __future__ import annotations
 
+import json
 import logging
+import time
 from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 
 _log = logging.getLogger("friday.chat_tool_routing")
 
 SETTING = "chat_tool_routing"
-MODES = ("laya", "model")
+MODES = ("laya", "shadow", "model")
+SHADOW_LOG = "chat_shadow.jsonl"
+#: At most this many of the model's tool names are kept on a shadow row.
+MAX_MODEL_TOOLS = 8
 
 #: A cloud model keeps its own judgement: the router may only save it a round
 #: when it is this sure (the sealed tier-0 patterns report 0.95).
@@ -41,21 +58,41 @@ _SCREEN_LAYERS = frozenset({"point_act", "resolver", "safe_write"})
 
 
 def mode(settings: Optional[dict]) -> str:
-    """"laya" only when chosen; anything else, including unchosen, is "model"."""
-    v = str((settings or {}).get(SETTING) or "").strip().lower()
-    return "laya" if v == "laya" else "model"
+    """"laya" or "shadow" only when the owner chose it; anything else, including unchosen, is "model".
+
+    A value in settings.json is only a claim: it counts as far as the owner's own press recorded it
+    (services/guarded_settings.effective), so a hand edit or a restored file that says "laya" with no
+    matching record reads as "model". The read is cached in memory and never waits on the keychain."""
+    raw = (settings or {}).get(SETTING) if isinstance(settings, dict) else None
+    v = raw.strip().lower() if isinstance(raw, str) else ""
+    v = v if v in ("laya", "shadow") else "model"
+    try:
+        from agent_friday.services import guarded_settings as _gs
+        _gs.follow_file(SETTING, v)       # a file turned down turns the owner's record down with it
+        if v == "model":
+            return v
+        return _gs.effective(SETTING, v)
+    except Exception:
+        return "model"
 
 
 def enabled(settings: Optional[dict]) -> bool:
+    """Laya acts on typed turns."""
     return mode(settings) == "laya"
+
+
+def active(settings: Optional[dict]) -> bool:
+    """The router runs on typed turns: acting (laya) or only watching (shadow)."""
+    return mode(settings) in ("laya", "shadow")
 
 
 @dataclass
 class TurnRoute:
     route: object                 # laya_router.Route
-    action: str                   # "run" | "ask" | "model"
+    action: str                   # "run" | "ask" | "model" | "shadow" (nothing runs)
     cloud: bool = False
-    off_record: bool = False      # nothing about this turn is counted (services/laya_status)
+    off_record: bool = False      # nothing about this turn is counted or logged (laya_status, chat_shadow.jsonl)
+    would: Optional[str] = None   # shadow: the action she would have taken ("run" | "ask" | "model")
 
 
 def decide(message: str, data: Optional[dict], *, settings: Optional[dict],
@@ -66,11 +103,14 @@ def decide(message: str, data: Optional[dict], *, settings: Optional[dict],
     """Route one typed turn, or None when this path is not in play.
 
     None means "take today's path" and the router is never called: the setting
-    is not "laya", or the turn is not the owner's own short line typed in the
-    app on this PC (reflex_chat.trusted_surface), or the router failed.
+    is not "laya" or "shadow", or the turn is not the owner's own short line typed
+    in the app on this PC (reflex_chat.trusted_surface), or the router failed.
+    In shadow the route is the one she would have taken (``would``) and the
+    action is "shadow": nothing runs and nothing is asked.
     """
     try:
-        if not enabled(settings):
+        m = mode(settings)
+        if m not in ("laya", "shadow"):
             return None
         if trusted is None:
             from agent_friday.services import reflex_chat
@@ -99,6 +139,8 @@ def decide(message: str, data: Optional[dict], *, settings: Optional[dict],
             return None                     # never carried here, whatever a route_fn returned
         if action == "ask" and not r.question:
             action = "model"
+        if m == "shadow":
+            return TurnRoute(r, "shadow", cloud=not local, off_record=bool(off_record), would=action)
         return TurnRoute(r, action, cloud=not local, off_record=bool(off_record))
     except Exception as e:  # noqa: BLE001
         _log.warning("chat tool routing failed, taking the model's turn: %s", e)
@@ -192,3 +234,35 @@ def record(turn_id: Optional[str], tr: TurnRoute, *, ran: Optional[str], outcome
                          "laya_router: %s (%s)" % (tr.route.decision, tr.route.layer))
     except Exception as e:  # noqa: BLE001
         _log.debug("chat route receipt not recorded: %s", e)
+
+
+def shadow_path():
+    from agent_friday.services import laya_router as _lr
+    return _lr.log_path().parent / SHADOW_LOG
+
+
+def record_shadow(tr: TurnRoute, tool_trace) -> None:
+    """After the model's own turn: her pick beside the tools the model called. Names only: never the text,
+    a text hash or any argument. Nothing is written for a turn off the record."""
+    if tr is None or tr.action != "shadow" or tr.off_record:
+        return
+    try:
+        names = []
+        for e in tool_trace or []:
+            n = e.get("name") if isinstance(e, dict) else None
+            if isinstance(n, str) and n and n not in names:
+                names.append(n)
+        r = tr.route
+        tool = getattr(r, "tool", None) if tr.would == "run" else None
+        row = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "surface": "chat",
+               "seat": "cloud" if tr.cloud else "local", "would": tr.would,
+               "decision": getattr(r, "decision", None), "tool": tool,
+               "layer": getattr(r, "layer", None), "confidence": getattr(r, "confidence", None),
+               "model_tools": names[:MAX_MODEL_TOOLS],
+               "agree": (tool in names) if tr.would == "run" else None}
+        p = shadow_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
+    except Exception as e:
+        _log.debug("shadow outcome not recorded: %s", e)

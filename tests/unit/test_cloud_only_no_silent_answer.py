@@ -239,6 +239,15 @@ def _tool_route(conf):
 SETTINGS = {"chat_tool_routing": "laya"}
 
 
+@pytest.fixture(autouse=True)
+def _owner_pressed_laya(monkeypatch):
+    # The typed-routing setting is the owner's (D1/L2): it counts as far as the owner's press recorded it.
+    # These tests are about routing, so the press is recorded as "laya" (test_laya_typed_shadow.py holds the rule).
+    from agent_friday.services import guarded_settings as _gs
+    monkeypatch.setattr(_gs, "owner_choice", lambda key, block=False: "laya")
+    monkeypatch.setattr(_gs, "follow_file", lambda *a, **k: None)
+
+
 def _decide(route_fn, *, local):
     return ctr.decide("look in my email", {}, settings=SETTINGS, held=["search_email", "check_email"],
                       local=local, trusted=True, route_fn=route_fn)
