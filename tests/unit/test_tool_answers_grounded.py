@@ -151,3 +151,37 @@ def test_a_folder_the_walk_may_not_enter_is_not_counted(world, monkeypatch):
     monkeypatch.setattr(path_policy, "off_limits_reason", lambda p, op: "application data")
     out = json.loads(_search(root="desktop"))
     assert "in_this_folder" not in out and out["matched"] == 0
+
+
+# ── a path as the owner says it is in the owner's home ──────────────────────
+
+def test_a_relative_path_is_read_from_the_owners_folder_not_fridays(world, monkeypatch, tmp_path):
+    """Offline acceptance checks 3b and 5 (live 12-07): FW2 asked read_file for
+    'Documents/MVP Fixtures/notes.txt' and search_files for root
+    'Documents/MVP Fixtures/Invoices'; both were judged against the server's
+    working folder and came back off limits."""
+    docs = fs._configured_roots()["documents"]
+    sub = docs / "MVP Fixtures"
+    sub.mkdir()
+    (sub / "notes.txt").write_text("first\nsecond\nThe third line, exactly.\n", encoding="utf-8")
+    out = agent._tool_read_file({"path": "Documents/MVP Fixtures/notes.txt"})
+    assert "The third line, exactly." in out, out
+    found = json.loads(_search(query="notes", root="Documents/MVP Fixtures"))
+    assert found["matched"] == 1 and found["results"][0]["name"] == "notes.txt", found
+
+
+def test_home_relative_leaves_absolute_and_home_paths_alone():
+    for p in ("C:/Users/x/a.txt", "~/a.txt", "\\server\share\a", "//server/share/a"):
+        assert fs.home_relative(p) == p
+
+
+def test_a_bare_name_with_one_owner_is_that_file_and_two_owners_is_none(world):
+    docs = fs._configured_roots()["documents"]
+    (docs / "only-one.txt").write_text("x", encoding="utf-8")
+    assert fs.unique_by_name("only-one.txt") == docs / "only-one.txt"
+    assert fs.unique_by_name("ONLY-ONE.TXT") == docs / "only-one.txt"
+    (fs._configured_roots()["desktop"] / "only-one.txt").write_text("y", encoding="utf-8")
+    assert fs.unique_by_name("only-one.txt") is None, "two files of that name: a question, not a guess"
+    assert fs.unique_by_name("missing.txt") is None
+    for not_bare in ("a/b.txt", "C:x.txt", ".."):
+        assert fs.unique_by_name(not_bare) is None
