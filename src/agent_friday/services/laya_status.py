@@ -1,0 +1,194 @@
+"""Laya status (L1): what she routes, what she did with it, and her last decisions.
+
+Local counters only, and nothing leaves the PC:
+- her own decision log (``laya_router.log_path()``, one row per routed turn, voice and chat) gives the counts and
+  the last decisions;
+- one row per routed *typed* turn (``routed_turns.jsonl``, written by services/chat_tool_routing.record) gives the
+  seat that took it, local or cloud, and what came of it. It holds no text and no text hash, and nothing is
+  written for a turn that is off the record.
+
+A reset only moves the point the counts start from; the logs are untouched. It is an owner press on Settings >
+Laya (routes/laya_settings). Voice reads this through ``laya_status``, a read-only tool (ring 0).
+
+Credit: the "escalate-only router with a first-class off switch" framing comes from a LinkedIn post about the "Jev"
+router. No code was taken.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime
+from pathlib import Path
+from typing import List, Optional
+
+_log = logging.getLogger("friday.laya_status")
+
+TURNS_NAME = "routed_turns.jsonl"
+RESET_NAME = "status_reset.json"
+LAST_SHOWN = 8
+
+#: Router decisions, as the status readout groups them.
+HANDLED, ASKED, HANDED_ON = ("tool",), ("ask",), ("defer", "no_tool")
+#: Turns where she was not sure: she asked her one question, or her best guess was under the floor.
+UNSURE = ("ask", "defer")
+
+#: The settings this readout reads, with the values Friday ships (core.DEFAULT_SETTINGS).
+_SHIPPED = {"chat_tool_routing": "", "voice_tool_routing": "laya", "laya_tool_head": "shadow"}
+
+ESTIMATE_BASIS = ("One model round per typed turn where Laya ran the tool for a cloud model, since the model did not "
+                  "have to choose and call it. Tokens and cost are not measured.")
+
+
+def _dir() -> Path:
+    from agent_friday.services import laya_router
+    return laya_router.log_path().parent
+
+
+def turns_path() -> Path:
+    return _dir() / TURNS_NAME
+
+
+def reset_path() -> Path:
+    return _dir() / RESET_NAME
+
+
+def _stamp(d: Optional[datetime] = None) -> str:
+    return (d or datetime.now()).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+# ── writing ──────────────────────────────────────────────────────────────────
+
+def note_turn(tr, outcome: str) -> None:
+    """Count one routed typed turn: its seat and what came of it. Never the text."""
+    r = tr.route
+    row = {"at": _stamp(), "surface": "chat", "seat": "cloud" if tr.cloud else "local", "action": tr.action,
+           "outcome": str(outcome), "decision": getattr(r, "decision", None), "layer": getattr(r, "layer", None)}
+    p = turns_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+def reset(now: Optional[datetime] = None) -> str:
+    """Start the counts again from now. The logs are kept."""
+    at = _stamp(now)
+    p = reset_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"at": at}), encoding="utf-8")
+    return at
+
+
+def _since() -> Optional[str]:
+    try:
+        at = json.loads(reset_path().read_text(encoding="utf-8")).get("at")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return at if isinstance(at, str) else None
+
+
+# ── reading ──────────────────────────────────────────────────────────────────
+
+def _settings(settings: Optional[dict]) -> dict:
+    if settings is None:
+        try:
+            from agent_friday.core import _load_settings
+            settings = _load_settings() or {}
+        except Exception:
+            settings = {}
+    return {**_SHIPPED, **{k: settings[k] for k in _SHIPPED if k in settings}}
+
+
+def routing(settings: Optional[dict] = None) -> dict:
+    from agent_friday.services import chat_tool_routing, laya_router_head
+    s = _settings(settings)
+    typed = chat_tool_routing.mode(s)
+    spoken = "laya" if str(s.get("voice_tool_routing") or "laya") == "laya" else "model"
+    head = laya_router_head.configured_mode(s)
+    head_said = {"off": "off", "shadow": "in shadow: it only watches and logs, and changes nothing",
+                 "on": "on"}[head]
+    summary = ("Laya routes %s. Typed tools are %s. Her trained tool head is %s." % (
+        "spoken tools" if spoken == "laya" else "no spoken tools (the model calls its own)",
+        "routed by her" if typed == "laya" else "the model's own choice", head_said))
+    return {"typed": typed, "spoken": spoken, "tool_head": head, "summary": summary}
+
+
+def _window(rows: List[dict], since: Optional[str], now: datetime) -> List[dict]:
+    end = _stamp(now)
+    return [r for r in rows if isinstance(r.get("at"), str) and (since is None or r["at"] >= since)
+            and r["at"] <= end]
+
+
+def status(settings: Optional[dict] = None, now: Optional[datetime] = None) -> dict:
+    from agent_friday.services import laya_settings
+    now = now or datetime.now()
+    since = _since()
+    rows = _window(laya_settings._read_log(), since, now)
+    dec = [str(r.get("decision") or "") for r in rows]
+    by_surface: dict = {}
+    for r in rows:
+        k = str(r.get("surface") or "other")
+        by_surface[k] = by_surface.get(k, 0) + 1
+    turns = {"decisions": len(rows), "handled": sum(d in HANDLED for d in dec),
+             "asked": sum(d in ASKED for d in dec), "handed_on": sum(d in HANDED_ON for d in dec),
+             "unsure": sum(d in UNSURE for d in dec), "by_surface": by_surface}
+    typed = _window(laya_settings._read_log(turns_path()), since, now)
+    seats = {"ran_local": 0, "ran_cloud": 0, "model_local": 0, "model_cloud": 0, "asked": 0}
+    for t in typed:
+        o, seat = t.get("outcome"), t.get("seat")
+        if o == "asked":
+            seats["asked"] += 1
+        elif o in ("ran", "model") and seat in ("local", "cloud"):
+            seats["%s_%s" % (o, seat)] += 1
+    last = [{k: r.get(k) for k in ("at", "surface", "decision", "tool", "layer", "confidence")}
+            for r in reversed(rows[-LAST_SHOWN:])]
+    return {"routing": routing(settings), "since": since, "turns": turns, "typed_seats": seats,
+            "estimate": {"cloud_rounds_avoided": seats["ran_cloud"], "label": "estimate", "basis": ESTIMATE_BASIS},
+            "last": last}
+
+
+# ── voice: a read-only tool ──────────────────────────────────────────────────
+
+def spoken(st: dict) -> str:
+    t, s, e = st["turns"], st["typed_seats"], st["estimate"]
+    out = [st["routing"]["summary"],
+           "Since %s: %d decisions. She handled %d, asked %d, and handed %d on; %d were unsure." % (
+               st["since"] or "her log began", t["decisions"], t["handled"], t["asked"], t["handed_on"], t["unsure"])]
+    if any(s.values()):
+        out.append("Typed turns: she ran the tool for %d on this PC and %d for a cloud model; the model took %d "
+                   "locally and %d in the cloud." % (s["ran_local"], s["ran_cloud"], s["model_local"],
+                                                     s["model_cloud"]))
+        out.append("Estimate: %d cloud model rounds avoided." % e["cloud_rounds_avoided"])
+    if st["last"]:
+        r = st["last"][0]
+        out.append("Her last decision: %s%s (%s)." % (r["decision"], " " + r["tool"] if r.get("tool") else "",
+                                                       r["surface"]))
+    return " ".join(out)
+
+
+def tool_laya_status(inp=None) -> str:
+    try:
+        return spoken(status())
+    except Exception as e:
+        _log.warning("laya status could not be read: %s", e)
+        return "I could not read Laya's status just now."
+
+
+TOOLS = [
+    {"name": "laya_status",
+     "description": ("Laya's status, read only: what she routes (spoken and typed tools, her trained tool head off, "
+                     "shadow or on), how many turns she handled, asked about or handed on, and which seat took "
+                     "typed turns, since the owner last reset the counts. Changes nothing."),
+     "input_schema": {"type": "object", "properties": {}}},
+]
+RINGS = {"laya_status": 0}
+HANDLERS = {"laya_status": tool_laya_status}
+
+
+def register(claude_tools, handlers, rings):
+    known = {t["name"] for t in claude_tools}
+    for t in TOOLS:
+        if t["name"] not in known:
+            claude_tools.append(t)
+    handlers.update(HANDLERS)
+    rings.update(RINGS)
+

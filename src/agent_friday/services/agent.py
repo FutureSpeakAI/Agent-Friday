@@ -13789,6 +13789,13 @@ try:
 except Exception as _hste:  # never let optional deps break the agent import
     print(f"  [CHECKS] registration skipped: {_hste}")
 
+# Laya's status (services/laya_status, L1): what she routes and what she did with it. Read only (ring 0).
+try:
+    from agent_friday.services import laya_status as _laya_status
+    _laya_status.register(CLAUDE_TOOLS, CLAUDE_TOOL_HANDLERS, TOOL_RINGS)
+except Exception as _lste:  # never let optional deps break the agent import
+    print(f"  [LAYA STATUS] registration skipped: {_lste}")
+
 # File access (file_access): list, ask for, remove and re-grant file
 # permissions. Asking raises one approval card; the grant itself is created only
 # when the owner approves that card on screen. Shared into voice. See

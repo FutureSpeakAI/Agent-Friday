@@ -55,6 +55,7 @@ class TurnRoute:
     route: object                 # laya_router.Route
     action: str                   # "run" | "ask" | "model"
     cloud: bool = False
+    off_record: bool = False      # nothing about this turn is counted (services/laya_status)
 
 
 def decide(message: str, data: Optional[dict], *, settings: Optional[dict],
@@ -98,7 +99,7 @@ def decide(message: str, data: Optional[dict], *, settings: Optional[dict],
             return None                     # never carried here, whatever a route_fn returned
         if action == "ask" and not r.question:
             action = "model"
-        return TurnRoute(r, action, cloud=not local)
+        return TurnRoute(r, action, cloud=not local, off_record=bool(off_record))
     except Exception as e:  # noqa: BLE001
         _log.warning("chat tool routing failed, taking the model's turn: %s", e)
         return None
@@ -175,7 +176,14 @@ def receipt(tr: TurnRoute, *, ran: Optional[str], outcome: str) -> dict:
 
 
 def record(turn_id: Optional[str], tr: TurnRoute, *, ran: Optional[str], outcome: str) -> None:
-    """Put the route's receipt in this turn's TurnPlan (and so its receipt)."""
+    """Put the route's receipt in this turn's TurnPlan (and so its receipt), and count the turn for Laya's status
+    readout (seat and outcome only; never off the record)."""
+    if not tr.off_record:
+        try:
+            from agent_friday.services import laya_status
+            laya_status.note_turn(tr, outcome)
+        except Exception as e:
+            _log.debug("chat route not counted: %s", e)
     try:
         from agent_friday.services import turn_plan as _tp
         if not turn_id:
