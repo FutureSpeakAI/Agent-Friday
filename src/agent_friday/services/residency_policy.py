@@ -1686,9 +1686,25 @@ def _apply_overrides(seats, refusals, overrides, entries, free, budgets,
         #
         # `sorted(seats)` rather than dict order so the seat that gets named as
         # the holder is the same one on every run, fixture and machine.
-        holder = next((r for r in sorted(seats)
-                       if r != role and (seats.get(r) or {}).get("model_id") == model_id),
-                      None)
+        #
+        # Only a placement that will still exist can be shared. The seats here
+        # are the BASE plan's until each override lands, and the overrides go
+        # in name order: live 12-06, heavy_hitter -> Bonsai 2.5 copied the
+        # base brain's pinned Bonsai seat, which the brain's own override was
+        # about to replace with FridayWeaver, and the brain -> FridayWeaver
+        # then copied sidekick_heavy's LEASED FridayWeaver. Bonsai loaded at
+        # boot and the owner's quick-chat model was never started. So a holder
+        # the overrides move to another model is not a holder, and a resident
+        # role (the brain) never inherits a seat that is not pinned.
+        def _shareable(r):
+            held = seats.get(r) or {}
+            if r == role or held.get("model_id") != model_id:
+                return False
+            if overrides.get(r, model_id) != model_id:
+                return False
+            return not (ROLE_RESIDENCY.get(role) == RESIDENT
+                        and held.get("status") != "pinned")
+        holder = next((r for r in sorted(seats) if _shareable(r)), None)
         if holder is not None:
             shared = dict(seats[holder])
             shared["vram_mib"] = 0

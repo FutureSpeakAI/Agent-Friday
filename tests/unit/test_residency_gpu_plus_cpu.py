@@ -51,8 +51,25 @@ def test_no_reader_parses_the_card_index_by_hand():
     assert 'split(":")[1]' not in src, "use _gpu_index: a 'gpu:N+cpu' device has no plain integer after the colon"
 
 
+def _function_source(path, name):
+    """A module-level function's source, read from the file without importing it.
+
+    Importing agent_friday.server registers its blueprints on the shared Flask
+    app; once an earlier test has served a request, Flask refuses that
+    ("register_blueprint can no longer be called"), so the import made this
+    test pass or fail by suite order (b178, 12-06).
+    """
+    import ast
+    text = path.read_text(encoding="utf-8")
+    for node in ast.parse(text).body:
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            return ast.get_source_segment(text, node)
+    raise AssertionError("%s not found in %s" % (name, path))
+
+
 def test_a_planning_failure_reaches_friday_log_not_only_stdout():
-    from agent_friday import server
-    src = inspect.getsource(server._residency_boot)
+    import pathlib
+    server_py = pathlib.Path(rp.__file__).resolve().parent.parent / "server.py"
+    src = _function_source(server_py, "_residency_boot")
     i = src.index("planning/binding failed")
     assert "logging.getLogger(\"friday.residency\")" in src[i:i + 600]
