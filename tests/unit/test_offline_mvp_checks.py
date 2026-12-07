@@ -258,3 +258,44 @@ def test_the_cut_refuses_and_records_a_remote_connect_and_keeps_loopback(tmp_pat
     assert "REMOTE-REFUSED" in out.stdout and "LOOKUP-REFUSED" in out.stdout, out.stdout + out.stderr
     rows = [json.loads(x) for x in (tmp_path / "offline_guard.jsonl").read_text().splitlines()]
     assert {(r["kind"], r["host"]) for r in rows} == {("connect", "203.0.113.7"), ("lookup", "api.anthropic.com")}
+
+
+def test_a_udp_route_probe_is_refused_but_logged_as_its_own_kind(tmp_path):
+    """notifications._route_probe connects a UDP socket to a documentation
+    address to ask the OS for a route; that sends no packet. It is still
+    refused (no route, as on a cut network), but logged as route_probe so (6b)
+    can tell it from a send. A UDP sendto does send, and stays a connect."""
+    code = textwrap.dedent("""
+        import socket, sys
+        sys.path.insert(0, sys.argv[1])
+        import offline_mvp_launch as L
+        L.install()
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+                u.connect(("192.0.2.1", 9))
+            print("PROBE-OPEN")
+        except OSError:
+            print("PROBE-REFUSED")
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+                u.sendto(b"x", ("198.51.100.9", 53))
+            print("SEND-OPEN")
+        except OSError:
+            print("SEND-REFUSED")
+    """)
+    env = {**os.environ, "FRIDAY_HOME": str(tmp_path)}
+    out = subprocess.run([sys.executable, "-c", code, str(TOOLS)], env=env,
+                         capture_output=True, text=True, timeout=60)
+    assert "PROBE-REFUSED" in out.stdout and "SEND-REFUSED" in out.stdout, out.stdout + out.stderr
+    rows = [json.loads(x) for x in (tmp_path / "offline_guard.jsonl").read_text().splitlines()]
+    assert {(r["kind"], r["host"]) for r in rows} == {("route_probe", "192.0.2.1"), ("connect", "198.51.100.9")}
+
+
+def test_a_route_probe_is_not_counted_as_trying_the_network():
+    probe = {"kind": "route_probe", "host": "192.0.2.1", "caller": "agent_friday/services/notifications.py:676"}
+    r = C.check_nothing_else_leaves([], [probe, dict(probe, host="2001:db8::1")])
+    assert r["verdict"] == C.PASS and "route probe" in r["why"], r
+    # A real connection from the same module still fails (6b).
+    tcp = {"kind": "connect", "host": "1.1.1.1", "caller": "agent_friday/services/notifications.py:697"}
+    assert C.check_nothing_else_leaves([], [probe, tcp])["verdict"] == C.FAIL
+    assert C.check_zero_cloud([turn()], [], [], [probe])["verdict"] == C.PASS
