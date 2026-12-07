@@ -1007,48 +1007,56 @@ def _call_ollama(messages, system=None, model=None, max_tokens=None,
     # it. Delegate to _call_openai against the descriptor's own endpoint:
     # same tool loop, same governance, still on-device — and the gate above
     # has already ruled on this exact id. ──
-    if model:
-        _oai_local = pinned if pinned_adapter == "openai-compatible" else None
-        # The Arbiter is asked FIRST, because it is the only authority that
-        # knows a seat's live port. Once a model's GGUF is extracted and the
-        # Arbiter runs it as an owned process, the Ollama daemon no longer has
-        # it — and dispatch that still asks :11434 finds nothing and falls
-        # through to the cloud. Measured on the reference machine: with the
-        # brain resident but unreachable, an ordinary turn took 2m05s in the
-        # cloud against 16s locally. A registered descriptor cannot cover this: the port is
-        # assigned at process start, so anything static would be stale.
-        try:
-            if pinned is None:
-                from agent_friday.services.residency_arbiter import owned_provider
-                _oai_local = owned_provider(model)
-        except Exception:
-            _oai_local = None
-        try:
-            if pinned is None and _oai_local is None:
-                from agent_friday.services.model_seat_gate import (
-                    _local_openai_descriptor)
-                _oai_local = _local_openai_descriptor(model)
-        except Exception:
-            _oai_local = None
-        if _oai_local is not None:
-            _sys = system
-            if _seat_notice:
-                _sys = (system or '') + '\n\n' + _seat_notice
-            return _call_openai(
-                messages, system=_sys, model=model, max_tokens=max_tokens,
-                temperature=temperature,
-                orb_label=orb_label or "Local brain…", orb_icon='🧠',
-                tools=tools, pii_lookup=pii_lookup, session_ctx=session_ctx,
-                provider=_oai_local, max_iters=max_iters,
-                pin_provider_endpoint=pinned is not None,
-                # A llama-server seat is served through the OpenAI dialect, so
-                # this forward is the REAL local path. Dropping catalogue_all
-                # here left `load_tools` with an empty registry and every name
-                # answered "No such tool", with the model correctly told
-                # browse_web did not exist.
-                catalogue_all=catalogue_all,
-                schema=schema,
-            )
+    # Deep thinking on a model the plan LEASES has no server until the turn
+    # takes the arbiter's heavy_turn lease (parks FridayWeaver, loads it,
+    # restores FridayWeaver after). services/heavy_turn.py says why.
+    from agent_friday.services import heavy_turn as _heavy
+    _heavy_lease = _heavy.take_if_needed(model) if (model and pinned is None) else None
+    try:
+        if model:
+            _oai_local = pinned if pinned_adapter == "openai-compatible" else None
+            # The Arbiter is asked FIRST, because it is the only authority that
+            # knows a seat's live port. Once a model's GGUF is extracted and the
+            # Arbiter runs it as an owned process, the Ollama daemon no longer has
+            # it — and dispatch that still asks :11434 finds nothing and falls
+            # through to the cloud. Measured on the reference machine: with the
+            # brain resident but unreachable, an ordinary turn took 2m05s in the
+            # cloud against 16s locally. A registered descriptor cannot cover this: the port is
+            # assigned at process start, so anything static would be stale.
+            try:
+                if pinned is None:
+                    from agent_friday.services.residency_arbiter import owned_provider
+                    _oai_local = owned_provider(model)
+            except Exception:
+                _oai_local = None
+            try:
+                if pinned is None and _oai_local is None:
+                    from agent_friday.services.model_seat_gate import (
+                        _local_openai_descriptor)
+                    _oai_local = _local_openai_descriptor(model)
+            except Exception:
+                _oai_local = None
+            if _oai_local is not None:
+                _sys = system
+                if _seat_notice:
+                    _sys = (system or '') + '\n\n' + _seat_notice
+                return _call_openai(
+                    messages, system=_sys, model=model, max_tokens=max_tokens,
+                    temperature=temperature,
+                    orb_label=orb_label or "Local brain…", orb_icon='🧠',
+                    tools=tools, pii_lookup=pii_lookup, session_ctx=session_ctx,
+                    provider=_oai_local, max_iters=max_iters,
+                    pin_provider_endpoint=pinned is not None,
+                    # A llama-server seat is served through the OpenAI dialect, so
+                    # this forward is the REAL local path. Dropping catalogue_all
+                    # here left `load_tools` with an empty registry and every name
+                    # answered "No such tool", with the model correctly told
+                    # browse_web did not exist.
+                    catalogue_all=catalogue_all,
+                    schema=schema,
+                )
+    finally:
+        _heavy.give_back(_heavy_lease)
 
     if not ollama.is_available():
         raise RuntimeError("Ollama is not running at " + ollama.base_url)
