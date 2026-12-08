@@ -19845,8 +19845,7 @@ def _oai_agentic_loop_run(convo, oai_tools, send_fn, *, provider, model,
                 _forced = (_lgr.forced_skill_call(convo, tool_calls, tool_trace)
                            or _lgr.forced_file_read(convo, tool_calls, tool_trace))
                 if _forced:
-                    print("  [oai-loop] reading before answering: %s(%s)"
-                          % (_forced["function"]["name"], _forced["function"]["arguments"]), flush=True)
+                    print(_lgr.forced_log_line(_forced), flush=True)
                     tool_calls = [_forced]
                     msg = dict(msg, content="", tool_calls=tool_calls)
             except Exception:

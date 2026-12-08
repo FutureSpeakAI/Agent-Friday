@@ -137,3 +137,25 @@ def test_a_later_page_is_numbered_from_its_first_line():
 def test_anything_that_is_not_a_plain_page_comes_back_unchanged():
     for text in ("File not found: C:/x.txt.", "a\nb\n[Whole file: 5 lines.]", None, 7):
         assert lg.number_lines(text) == text
+
+
+def test_the_forced_read_log_line_names_the_tool_and_never_the_path(capsys):
+    """Critic MOBILE-PARITY / CodeQL on #1251 @ 82db9b300: the loop printed the
+    forced call's arguments, an owner file path, to the server log."""
+    import inspect
+    from agent_friday.services import agent
+    loop = inspect.getsource(agent._oai_agentic_loop_run)
+    assert "print(_lgr.forced_log_line(_forced)" in loop, "the loop logs through the helper"
+    assert '_forced["function"]["arguments"]' not in loop, "and never formats the arguments itself"
+    capsys.readouterr()  # importing agent prints its startup capability notes
+    f =lg.forced_file_read(_asked(r"summarise C:\Users\me\Private Docs\salary-2026.md please"), [], [])
+    s = lg.forced_skill_call([{"role": "system", "content": "== MATCHED SKILLS\nread_skill(name='fixture-ledger-check')"}],
+                             [], [])
+    for call, name, secrets in ((f, "read_file", ("salary-2026", "Private Docs", "Users", "\\", "/")),
+                                (s, "read_skill", ("fixture-ledger-check",))):
+        print(lg.forced_log_line(call))
+        line = capsys.readouterr().out
+        assert line.strip() == "[oai-loop] reading before answering: %s" % name, line
+        for secret in secrets:
+            assert secret not in line, (secret, line)
+        assert call["function"]["arguments"] not in line

@@ -135,6 +135,14 @@ def forced_file_read(convo: list, tool_calls: list, trace: list) -> dict | None:
             "function": {"name": "read_file", "arguments": json.dumps({"path": hit.group(1).strip()})}}
 
 
+def forced_log_line(call: dict) -> str:
+    """The server-log line for a forced read: the tool's name, never its
+    arguments, which carry an owner file path or a skill name (CodeQL, critic
+    MOBILE-PARITY on #1251 @ 82db9b300)."""
+    name = _name(call) or "a tool"
+    return "  [oai-loop] reading before answering: %s" % name
+
+
 _WHOLE = re.compile(r"\n\[Whole file: ([\d,]+) lines?\.\]$")
 _PAGE = re.compile(r"\n\[Showing lines ([\d,]+)-([\d,]+) of [^\]]*\]$")
 
