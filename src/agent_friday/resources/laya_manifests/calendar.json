@@ -186,7 +186,7 @@
    "undo": null,
    "voice": {"live": false, "shared": false},
    "quiet_result": null,
-   "eval": ["tests/unit/test_calendar_event_delete.py::test_the_tool_asks_first_and_the_question_names_the_event"],
+   "eval": ["tests/unit/test_calendar_event_delete.py::test_the_tool_waits_on_a_card_that_names_the_event_and_a_typed_yes_deletes_nothing"],
    "safe_write": null
   }
  ],
