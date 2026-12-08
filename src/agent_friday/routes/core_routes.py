@@ -1337,7 +1337,18 @@ def system_network_status():
         "ollama_available": _ollama_available(),
         "queued": len(_offline_queue_list()),
         "active_routing_mode": (_load_settings().get("model_routing") or {}).get("mode", "cloud_only"),
+        # Background work paused because Friday is local-only (services/offline_quiet):
+        # the page's offline badge names it, so a quiet panel reads as paused, not broken.
+        "paused": _offline_paused(),
     })
+
+
+def _offline_paused():
+    try:
+        from agent_friday.services import offline_quiet as _oq
+        return _oq.paused()
+    except Exception:
+        return []
 
 
 @core_bp.route('/api/system/offline-queue', methods=['GET', 'POST', 'DELETE'])
