@@ -108,9 +108,10 @@ def test_the_phone_tools_are_outward_to_the_checkpoint():
     assert "text_by_phone" not in action_gate.SELF_GATED
 
 
-def test_a_text_from_chat_waits_for_a_yes_and_from_the_background_for_a_card(phone_home):
+def test_a_text_from_chat_or_from_the_background_waits_for_a_card(phone_home):
     chat = action_gate.authorize("text_by_phone", {"body": "hi"}, {"session_id": "s1"})
-    assert chat.action == "confirm"
+    # BD2 (2026-12-07): a typed yes never approves an outward step
+    assert chat.action == "card"
     bg = action_gate.authorize("text_by_phone", {"body": "hi"}, {"is_background_task": True})
     assert bg.action == "card"
     tainted = action_gate.authorize("text_by_phone", {"to": "5125550199", "body": "hi"},  # pragma: allowlist secret

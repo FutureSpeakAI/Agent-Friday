@@ -200,7 +200,9 @@ def test_the_card_only_rule_does_not_touch_other_tools(dirs, tmp_path):
     ctx = _turn("write my notes")
     v = action_gate.authorize("write_file", {"path": str(tmp_path / "notes.txt"),
                                              "content": "x"}, ctx, tainted=False)
-    assert v.action == "confirm"
+    # BD2 (2026-12-07): a typed yes never approves an outward step, so every outward step is a card now;
+    # the card-only list itself is unchanged
+    assert v.action == "card"
     assert action_gate.CARD_ONLY_WHEN_OUTWARD == {"generate_video", "generate_music"}
 
 

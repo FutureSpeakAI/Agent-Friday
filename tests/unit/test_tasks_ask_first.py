@@ -111,7 +111,8 @@ def test_in_chat_each_change_is_asked_even_when_a_grant_exists(gate):
     g = _rg().mint_on_approval(_card("appr_a24_chat", "owner:ui", scope))
     try:
         v = gate.authorize("complete_task", {"task_id": "k2"}, {"session_id": "s_a24", "task_id": scope})
-        assert v.action == "confirm" and not v.grant
+        # BD2 (2026-12-07): a typed yes never approves an outward step
+        assert v.action == "card" and not v.grant
     finally:
         ag.revoke_grant(g["grant_id"])
 

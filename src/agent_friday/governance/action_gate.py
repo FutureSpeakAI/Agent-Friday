@@ -3050,10 +3050,10 @@ def authorize(tool_name: str, args: Optional[dict], session_ctx: Optional[dict] 
     pre-approved, unchanged. None means `tainted`.
 
     allow    run it
-    confirm  outward, in an interactive chat, nothing from outside content:
-             the confirmation gate asks the user yes/no in chat
-    card     outward and nobody can be asked in chat, or a detail came from
-             outside content: an approval card decides it
+    confirm  no longer given for an outward step (BD2, 2026-12-07); kept in
+             the vocabulary for records written before it
+    card     outward (in chat or not: a typed yes never approves it), or a
+             detail came from outside content: an approval card decides it
     deny     never run (forbidden, the checkpoint itself failed, or an outward
              request already carried out: ALREADY_DONE_REASON, detail
              duplicate_key)
@@ -3433,8 +3433,10 @@ def _decide(tool_name, klass, why, ctx, tainted, args=None, clean=False,
             excluded = grant_exclusion(tool_name, ctx, args)
         except Exception:  # noqa: BLE001 - records only
             excluded = {}
-    if _interactive(ctx) and not tainted and tool_name not in CARD_ONLY_WHEN_OUTWARD:
-        return Verdict("confirm", klass, why)
+    # BD2 (Stephen, 2026-12-07): a step that sends, spends, deletes or changes
+    # something outside Friday is approved on its card only, never by a yes
+    # typed in chat, interactive or not. (The "confirm" verdict, a chat
+    # question, is no longer given for an outward step.)
     return Verdict("card", klass, why, detail=excluded)
 
 

@@ -121,7 +121,8 @@ def test_a_valid_date_goes_on_to_the_gate_unchanged(spy):
     spy.tool(EVENT)
     out = run(EVENT, {"title": "Dentist", "start": "2026-11-02T09:00:00-05:00"})
     assert not out.startswith("[VERIFIER")
-    assert out.startswith("[CONFIRMATION REQUIRED]")      # the gate, as before
+    # the gate, as before; BD2 (2026-12-07): a typed yes never approves an outward step, so a card
+    assert out.startswith("[APPROVAL CARD RAISED]")
 
 
 def test_end_before_start_and_an_implausible_year_are_caught():
@@ -212,6 +213,18 @@ def test_an_address_nobody_gave_asks_but_one_the_owner_typed_does_not(spy):
                    dict(CHAT, confirm_turn="turn-2"))
     assert "did not come from you" not in typed
     assert "jo@example.net did not come from you" in invented
+
+
+def test_bd2_the_checkers_reason_is_on_the_card_the_owner_answers(spy):
+    """BD2 (2026-12-07): an outward step in chat goes to a card, not a chat question, so the checker's
+    reason must be on that card, where the owner decides."""
+    spy.tool(EVENT)
+    taint.note_user_message(taint.ledger_key(CHAT), "put lunch on the calendar")
+    run(EVENT, {"title": "Lunch", "start": "2026-11-02T12:00:00", "attendees": ["jo@example.net"]})
+    cards = [c for c in approvals._read_store() if c.get("status") == "pending"]
+    assert len(cards) == 1, cards
+    assert "jo@example.net did not come from you" in (cards[0].get("description") or ""), cards[0].get("description")
+    assert spy.count(EVENT) == 0
 
 
 # ── 5. repeats and loops ─────────────────────────────────────────────────────

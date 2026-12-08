@@ -84,7 +84,8 @@ def test_an_internal_action_is_executed(monkeypatch):
 def test_an_outward_action_that_needs_the_owner_is_approval_required(monkeypatch):
     _classify_as(monkeypatch, G.OUTWARD)
     v = G.authorize("probe_send", {"to": "a"}, {"session_id": "s1"})
-    assert v.action == "confirm" and v.outcome == G.APPROVAL_REQUIRED
+    # BD2 (2026-12-07): a typed yes never approves an outward step
+    assert v.action == "card" and v.outcome == G.APPROVAL_REQUIRED
     v = G.authorize("probe_send", {"to": "b"}, {"is_background_task": True})
     assert v.action == "card" and v.outcome == G.APPROVAL_REQUIRED
     assert [d["outcome"] for d in _decisions("probe_send")] == [G.APPROVAL_REQUIRED] * 2

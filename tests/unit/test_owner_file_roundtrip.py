@@ -89,24 +89,30 @@ def _cards():
     return approvals.list_approvals(status="pending", kind="tainted_action")
 
 
-def _write_runs_after_at_most_a_yes(calls, inp, out):
-    """No provenance card; the ordinary confirmation rules still apply."""
-    assert "APPROVAL CARD RAISED" not in out, out
+def _write_runs_on_its_card_with_no_provenance_flag(calls, inp, out, monkeypatch):
+    """No provenance card: the ordinary rules apply. BD2 (2026-12-07): a typed yes never approves an outward step,
+    so a write outside Friday waits on its card (one with no flag saying a detail came from outside content), and
+    approving that card runs it once."""
+    from agent_friday.services import approval_executor
+    monkeypatch.setattr(approval_executor, "_post_back", lambda *a: None)
+    approval_executor.register()
     if not _ran(calls, "write_file"):
-        assert "CONFIRMATION REQUIRED" in out, out
-        again = _run("write_file", inp, _turn("yes"))
-        assert _ran(calls, "write_file"), again
+        assert "APPROVAL CARD RAISED" in out and "came from" not in out, out
+        (card,) = _cards()
+        assert not [f for f in (card.get("provenance") or {}).get("flags") or [] if f.get("severity") == "warn"], card
+        _run("write_file", inp, _turn("yes"))
+        assert not _ran(calls, "write_file"), "a typed yes ran the write"
+        approvals.decide(card["approval_id"], "approve")
     return _ran(calls, "write_file")
 
 
-def test_reading_my_file_and_appending_to_it_raises_no_provenance_card(calls, home):
+def test_reading_my_file_and_appending_to_it_raises_no_provenance_card(calls, home, monkeypatch):
     log = str(home / "Documents" / "bug-log.md")
     ctx = _turn("add the lost-turn bug to my bug log")
     _run("read_file", {"path": log}, ctx)
     inp = {"path": log, "content": "- the chat lost a turn again", "mode": "append"}
     out = _run("write_file", inp, ctx)
-    assert not _cards()
-    assert _write_runs_after_at_most_a_yes(calls, inp, out) == [("write_file", inp)]
+    assert _write_runs_on_its_card_with_no_provenance_flag(calls, inp, out, monkeypatch) == [("write_file", inp)]
 
 
 def test_the_flag_that_remains_is_information(calls, home):

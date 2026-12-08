@@ -216,9 +216,11 @@ def test_dispatch_existing_folder_writes_keep_the_existing_policy(scoped_dispatc
         result = ag._execute_tool(tool, _dispatch_args(tool),
                                   session_ctx=_session(conversation_id="conv-external"))
         assert scoped_dispatch["executed"] == []
-        assert scoped_dispatch["writes"] == [str(scoped_dispatch["folder"] / "x")]
-        assert "[CONFIRMATION REQUIRED]" in result
-        assert any(r.get("class") == action_gate.OUTWARD and r["decision"] == "confirm"
+        # The existing-folder policy judged it (the card asks for its class too, so it may be judged twice,
+        # always on the same path). BD2 (2026-12-07): a typed yes never approves an outward step, so a card.
+        assert set(scoped_dispatch["writes"]) == {str(scoped_dispatch["folder"] / "x")}
+        assert "[APPROVAL CARD RAISED]" in result
+        assert any(r.get("class") == action_gate.OUTWARD and r["decision"] == "card"
                    for r in scoped_dispatch["receipts"])
     finally:
         ag._CURRENT_CONVERSATION.reset(marker)
@@ -238,7 +240,8 @@ def test_dispatch_unknown_explicit_id_does_not_fall_back(scoped_dispatch):
                               session_ctx=_session(conversation_id="conv-managed"))
     assert scoped_dispatch["executed"] == []
     assert scoped_dispatch["seen"][0]["codebase_id"] == "unknown"
-    assert "[CONFIRMATION REQUIRED]" in result
+    # BD2 (2026-12-07): a typed yes never approves an outward step
+    assert "[APPROVAL CARD RAISED]" in result
 
 
 def test_dispatch_keeps_the_approved_target_when_chat_binding_changes(scoped_dispatch, _root):

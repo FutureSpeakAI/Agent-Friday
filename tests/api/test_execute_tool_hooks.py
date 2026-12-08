@@ -49,10 +49,12 @@ def test_governance_denies_unauthenticated_ring2():
 
 
 def test_confirmation_gate_blocks_until_approved():
-    # write_file requires confirmation in an interactive (session_id) chat.
+    # write_file outside Friday's folder waits in an interactive (session_id) chat.
+    # BD2 (2026-12-07): a typed yes never approves an outward step, so it waits on a card.
     out = agent._execute_tool("write_file", {"path": "x.txt", "content": "hi"},
                               session_ctx={"session_id": "sess-1"})
-    assert "[CONFIRMATION REQUIRED]" in out
+    assert "[APPROVAL CARD RAISED]" in out and "NOT executed" in out
+    assert "[CONFIRMATION REQUIRED]" not in out
 
 
 def test_background_task_bypasses_confirmation():

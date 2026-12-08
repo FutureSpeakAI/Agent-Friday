@@ -263,20 +263,18 @@ def test_a_failure_is_reported_not_swallowed(store, monkeypatch):
 
 # ── the blocking path must keep working ────────────────────────────────────
 
-def test_the_blocking_confirm_path_is_untouched():
-    """`confirm` executes inside the turn and must not be turned into a card.
-
-    This is the distinction that explains why the 5.14.1 walkthrough's governed
-    write worked while the itinerary's did not, and it is the half that already
-    works.
+def test_an_outward_write_in_chat_is_a_card_not_a_chat_question():
+    """BD2 (2026-12-07): a typed yes never approves an outward step, so an
+    interactive, untainted outward call is a card, as it is off chat. (Before
+    BD2 it was `confirm`, asked and run inside the turn.)
     """
     from agent_friday.governance import action_gate as gate
     v = gate.authorize("write_file", {"path": "notes.md", "content": "x"},
                        {"session_id": "s1", "authenticated": True},
                        tainted=False)
-    assert v.action in ("allow", "confirm"), (
-        "an interactive, untainted outward call should be asked in chat, not "
-        "deferred to a card: %r" % (v,))
+    assert v.action == "card", (
+        "an interactive, untainted outward call must wait for its card, not a "
+        "yes in chat: %r" % (v,))
 
 
 def test_a_tainted_call_still_raises_a_card():

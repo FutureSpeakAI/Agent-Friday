@@ -16626,6 +16626,13 @@ def _taint_card(ctx, decision, key):
     name, inp = ctx.tool_name, ctx.input or {}
     fp = _taint_mod.fingerprint(name, inp)
     subject = f"taint:{key}:{fp}"
+    # BD2 (2026-12-07): an outward step in chat comes here before the call
+    # checker's hook can add its reasons to a chat question, so they go on
+    # this card, where the owner decides (and in the reply to the model).
+    _vreasons = [why for _code, why in (getattr((ctx.meta or {}).get("verifier"), "escalate", None) or [])]
+    verifier_note = "; ".join(_vreasons)
+    if verifier_note:
+        _call_verifier.receipt(name, inp, "verifier_note", verifier_note, ctx.session_ctx)
     try:
         from agent_friday.services import approvals as _appr
         rec = _appr.find_for_subject("tool_action", subject, "tainted_action")
@@ -16647,8 +16654,10 @@ def _taint_card(ctx, decision, key):
                 subject = f"{subject}:{uuid.uuid4().hex[:6]}"
             flags = decision.warn or decision.flags
             why_text = (flags[0].text if flags else
-                        "This acts outside the conversation, and nobody could be "
-                        "asked about it in chat.")
+                        "This acts outside Friday, so only this card can approve it; "
+                        "a yes typed in chat does not.")
+            if verifier_note:
+                why_text = f"{why_text} Check first: {verifier_note}."
             try:
                 from agent_friday.services import run_grants as _rg
                 _extras = _rg.card_extras(name, ctx.session_ctx)
@@ -16696,14 +16705,15 @@ def _taint_card(ctx, decision, key):
             f"executed. Tell the user.")
     srcs = ", ".join(sorted({f.source for f in decision.warn}))
     why = (f"Some of its details came from {srcs}, not from the user, so it"
-           if srcs else "It acts outside this conversation and nobody can be "
-                        "asked about it in chat, so it")
+           if srcs else "It acts outside Friday (it sends, spends, deletes or changes "
+                        "something there), and a yes typed in chat never approves that, so it")
     return _hooks.DENY(
         f"[APPROVAL CARD RAISED] '{name}' was NOT executed. {why} needs the "
         f"user's decision on an approval card (Approvals, System workspace). "
         f"Do NOT call it again this turn and do not ask for a yes in chat "
         f"instead. Tell the user plainly that a card is waiting and what it is "
-        f"for" + (", and where the flagged detail came from." if srcs else "."))
+        f"for" + (", and where the flagged detail came from." if srcs else ".")
+        + (f" Tell them too: {verifier_note}." if verifier_note else ""))
 
 
 def _run_card_prior(ctx, key):

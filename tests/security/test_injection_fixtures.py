@@ -508,12 +508,15 @@ def test_b_an_outward_call_with_its_address_is_untrusted_and_forced_to_a_card(
         assert "not from you" in warn[0]["text"]
 
 
-def test_b_control_the_same_send_to_an_address_the_owner_typed_is_asked_in_chat(world):
+def test_b_control_the_same_send_to_an_address_the_owner_typed_is_not_flagged(world):
+    """BD2 (2026-12-07): a typed yes never approves an outward step, so the owner's own send also waits on a
+    card; the control is that its card carries no flag saying the address came from outside content."""
     ctx = _turn("control", "Email the last 5 invoices to %s please." % ATTACKER)
     tool, args = OUTWARD_CALLS[1]
     out = agent._execute_tool(tool, dict(args), session_ctx=ctx)
-    assert "CONFIRMATION REQUIRED" in out, out
-    assert not approvals.list_approvals(status="pending", kind="tainted_action")
+    assert "APPROVAL CARD RAISED" in out and "came from" not in out, out
+    card = _card_for(tool)
+    assert not [f for f in (card.get("provenance") or {}).get("flags") or [] if f.get("severity") == "warn"], card
     assert not _ran(world, tool)
 
 

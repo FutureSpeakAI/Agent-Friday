@@ -139,16 +139,21 @@ def test_the_tool_is_outward_with_the_ring_of_its_sibling_and_is_registered_like
     assert goals._GRANT_LABELS["delete_calendar_event"] == "Delete calendar events"
 
 
-def test_the_tool_asks_first_and_the_question_names_the_event(gate):
+def test_the_tool_waits_on_a_card_that_names_the_event_and_a_typed_yes_deletes_nothing(gate, monkeypatch):
+    """BD2 (2026-12-07): a typed yes never approves an outward step; the card does, and it runs once."""
+    from agent_friday.services import approval_executor
+    monkeypatch.setattr(approval_executor, "_post_back", lambda *a: None)
+    approval_executor.register()
     ctx = _turn("delete my dentist appointment")
     out = agent._execute_tool("delete_calendar_event", {"event_id": "ev42"}, session_ctx=ctx)
-    assert "CONFIRMATION REQUIRED" in out, out
-    assert "Dentist check-up" in out and "2026-10-21T10:00" in out, out
-    assert gate.deleted == [], "nothing is deleted before the yes"
-    out = agent._execute_tool("delete_calendar_event", {"event_id": "ev42"}, session_ctx=_turn("yes"))
+    assert "APPROVAL CARD RAISED" in out and "CONFIRMATION REQUIRED" not in out, out
+    (card,) = approvals.list_approvals(status="pending")
+    assert "Dentist check-up" in card["title"] and "2026-10-21T10:00" in card["title"], card["title"]
+    assert gate.deleted == [], "nothing is deleted before the card is approved"
+    agent._execute_tool("delete_calendar_event", {"event_id": "ev42"}, session_ctx=_turn("yes"))
+    assert gate.deleted == [], "a typed yes deleted the event"
+    approvals.decide(card["approval_id"], "approve")
     assert gate.deleted == [("primary", "ev42")]
-    res = json.loads(out)
-    assert res["ok"] and res["before"]["title"] == "Dentist check-up"
 
 
 def test_a_no_deletes_nothing(gate):

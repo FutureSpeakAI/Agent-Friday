@@ -376,4 +376,5 @@ def test_the_tools_are_registered_and_outward_ones_wait_off_chat(monkeypatch, tm
     assert action_gate.authorize("book_slot", {"title": "x"}, bg).action == "card"
     assert action_gate.authorize("find_free_slots", {}, bg).action == "allow"
     chat = {"authenticated": True, "session_id": "s1"}
-    assert action_gate.authorize("hold_slots", {"title": "x"}, chat).action == "confirm"
+    # BD2 (2026-12-07): a typed yes never approves an outward step
+    assert action_gate.authorize("hold_slots", {"title": "x"}, chat).action == "card"
