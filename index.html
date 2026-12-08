@@ -62433,6 +62433,10 @@ function LayaStatusCard() {
   const reset = () => apiFetch('/api/laya/settings/status/reset', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'})
     .then(r => r.json()).then(x => { setNote(x && x.status === 'ok' ? 'Counts start again from now. Her log is kept.' : ((x && x.message) || 'That did not work.')); load(); })
     .catch(() => setNote('That did not work. Nothing changed.'));
+  // L2: one press turns down everything she acts on. Only ever narrows; each job turns back on from its own control.
+  const turnOff = () => apiFetch('/api/laya/settings/off', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'})
+    .then(r => r.json()).then(x => { setNote(x && x.status === 'ok' ? 'Laya is off: she routes nothing and acts on nothing. Her approval check and her learning stay on, since they only add caution. Turn each job back on where it is set.' : ((x && x.message) || 'That did not work.')); load(); })
+    .catch(() => setNote('That did not work. Nothing changed.'));
   const dim = {fontSize:11, lineHeight:1.6, color:'var(--st-dim)'};
   const card = {padding:'8px 10px', marginBottom:8, borderRadius:6, background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.07)'};
   if (!st) return E('div', {style:card, 'data-laya-card':'status'}, E('div', {style:dim}, note || 'Checking.'));
@@ -62445,7 +62449,10 @@ function LayaStatusCard() {
     E('div', {style:dim, 'data-laya-status':'estimate', title: est.basis || ''}, 'Estimate: ' + (est.cloud_rounds_avoided || 0) + ' cloud model rounds avoided. ' + (est.basis || '')),
     (st.shadow || {}).turns ? E('div', {style:dim, 'data-laya-status':'shadow'}, 'In shadow: ' + st.shadow.turns + ' typed turns watched. She would have run a tool on ' + (st.shadow.would_run || 0) + '; the model called the same one on ' + (st.shadow.agreed || 0) + ', another on ' + (st.shadow.model_other || 0) + ', none on ' + (st.shadow.model_none || 0) + '. She would have asked on ' + (st.shadow.would_ask || 0) + ' and handed ' + (st.shadow.would_hand_on || 0) + ' on.') : null,
     (st.last || []).length ? E('div', {style:dim, 'data-laya-status':'last'}, 'Last decisions: ' + st.last.map(r => r.decision + (r.tool ? ' ' + r.tool : '') + ' (' + r.surface + ')').join('; ') + '.') : null,
-    E('button', {type:'button', className:'settings-btn', style:{fontSize:11, marginTop:6}, 'data-laya-status':'reset', onClick: reset}, 'Reset the counts'),
+    st.last_off ? E('div', {style:dim, 'data-laya-status':'last-off'}, 'Last turned off: ' + st.last_off.at + ' (' + (st.last_off.by === 'voice' ? 'your voice' : 'your press') + ').') : null,
+    E('div', {style:{display:'flex', gap:8, flexWrap:'wrap'}},
+      E('button', {type:'button', className:'settings-btn', style:{fontSize:11, marginTop:6}, 'data-laya-status':'reset', onClick: reset}, 'Reset the counts'),
+      E('button', {type:'button', className:'settings-btn', style:{fontSize:11, marginTop:6}, 'data-laya-status':'off', onClick: turnOff, title:'Turns down everything Laya acts on, in one press. Her approval check and learning stay on.'}, 'Turn Laya off')),
     note ? E('div', {role:'status', style:{fontSize:11, color:'#f59e0b', marginTop:6}}, note) : null);
 }
 
