@@ -15429,7 +15429,11 @@ def _execute_tool(name, tool_input, pii_lookup=None, session_ctx=None, handler=N
     # Reads only: a write keeps the strict rule. (services/file_search.home_relative)
     # A bare name ("invoice_02.txt") that is not in the home is the one
     # searchable file of that name, when there is exactly one.
-    if name == "read_file" and isinstance(tool_input, dict) and isinstance(tool_input.get("path"), str):
+    # A placeholder ("path/to/notes.md") is left as written, so the call
+    # verifier still sees it and answers [VERIFIER FIX] with the hint, not a
+    # sandbox refusal of the home path it would have become.
+    if (name == "read_file" and isinstance(tool_input, dict) and isinstance(tool_input.get("path"), str)
+            and not _call_verifier.looks_like_placeholder_path(tool_input["path"])):
         from agent_friday.services import file_search as _fs_read
         _raw_path = tool_input["path"].strip()
         _abs_path = _fs_read.home_relative(_raw_path)

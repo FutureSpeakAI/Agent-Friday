@@ -205,6 +205,11 @@ _PLACEHOLDER_PATH = re.compile(r"(<[^>]*>|\{[^}]*\}|\bpath/to/|\.\.\.|\byour[_ -
 _YEAR_RANGE = (1990, 2100)
 
 
+def looks_like_placeholder_path(val) -> bool:
+    """A path a model copied from an example ("path/to/notes.md", "<file>")."""
+    return isinstance(val, str) and bool(_PLACEHOLDER_PATH.search(val))
+
+
 def _props(schema: Optional[dict]) -> dict:
     p = (schema or {}).get("properties")
     return p if isinstance(p, dict) else {}

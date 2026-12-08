@@ -170,6 +170,18 @@ def test_a_relative_path_is_read_from_the_owners_folder_not_fridays(world, monke
     assert found["matched"] == 1 and found["results"][0]["name"] == "notes.txt", found
 
 
+@pytest.mark.parametrize("placeholder", ["path/to/notes.md", "<path to the file>", "your_file.txt"])
+def test_a_placeholder_path_still_gets_the_verifiers_hint(world, placeholder):
+    """Critic MOBILE-PARITY 15:54 (#1251 @ adc8137d2): the home rewrite turned
+    'path/to/notes.md' into C:\\...\\path\\to\\notes.md before the call verifier,
+    so the model got a sandbox refusal instead of [VERIFIER FIX] and its hint."""
+    agent._hooks.reset_rate_limiter()
+    ctx = {"authenticated": True, "session_id": "s-gr", "confirmation_key": "s-gr",
+           "taint_key": "s-gr", "confirm_turn": "turn-1"}
+    out = agent._execute_tool("read_file", {"path": placeholder}, session_ctx=ctx)
+    assert out.startswith("[VERIFIER FIX]") and "placeholder" in out, out
+
+
 def test_home_relative_leaves_absolute_and_home_paths_alone():
     for p in ("C:/Users/x/a.txt", "~/a.txt", "\\server\share\a", "//server/share/a"):
         assert fs.home_relative(p) == p
