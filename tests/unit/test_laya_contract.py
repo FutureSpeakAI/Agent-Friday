@@ -387,6 +387,11 @@ def test_the_chat_turn_routes_through_laya(monkeypatch):
 
     monkeypatch.setattr(laya, "route_turn", spy)
     monkeypatch.setattr(lr, "ready", lambda: True)
+    # The typed-routing setting is the owner's (D1/L2): it counts as far as the owner's press recorded it.
+    # These tests are about routing, so the press is recorded as "laya" (test_laya_typed_shadow.py holds the rule).
+    from agent_friday.services import guarded_settings as _gs
+    monkeypatch.setattr(_gs, "owner_choice", lambda key, block=False: "laya")
+    monkeypatch.setattr(_gs, "follow_file", lambda *a, **k: None)
     tr = ctr.decide("good morning", {}, settings={ctr.SETTING: "laya"}, held=["check_email"], local=True,
                     trusted=True)
     assert tr is not None and len(calls) == 1 and calls[0]["surface"] == "chat"
