@@ -1337,7 +1337,18 @@ def system_network_status():
         "ollama_available": _ollama_available(),
         "queued": len(_offline_queue_list()),
         "active_routing_mode": (_load_settings().get("model_routing") or {}).get("mode", "cloud_only"),
+        # Background work paused because Friday is local-only (services/offline_quiet):
+        # the page's offline badge names it, so a quiet panel reads as paused, not broken.
+        "paused": _offline_paused(),
     })
+
+
+def _offline_paused():
+    try:
+        from agent_friday.services import offline_quiet as _oq
+        return _oq.paused()
+    except Exception:
+        return []
 
 
 @core_bp.route('/api/system/offline-queue', methods=['GET', 'POST', 'DELETE'])
@@ -1558,8 +1569,9 @@ _VOICE_ENUMS = {
     # Not a voice key, but the same rule: an unknown value would silently
     # resolve to automatic, which is not what was written.
     "call_mode": ("automatic", "ask", "off"),
-    # Typed chat: who picks the tool (services/chat_tool_routing). Same rule.
-    "chat_tool_routing": ("laya", "model"),
+    # Typed chat: who picks the tool (services/chat_tool_routing). Same rule. Turning it up
+    # (model -> shadow -> laya) also takes the owner's press: see owner_action 'chat_tool_routing'.
+    "chat_tool_routing": ("laya", "shadow", "model"),
 }
 
 
@@ -1959,6 +1971,16 @@ def api_settings():
                                 "error": "this setting changes only from the Settings page"}), 403
             _sw_owner = True
 
+        # Who picks the tool for a typed turn turns up the same way (D1/L2): the Settings > Laya control's own
+        # press on this page. A body that merely says owner_action is refused; turning it down needs nothing.
+        _ctr_owner = False
+        if data.get('owner_action') == 'chat_tool_routing':
+            from agent_friday.services import screen_click as _screen_click_ctr
+            if not _screen_click_ctr.screen_session(request):
+                return jsonify({"status": "denied",
+                                "error": "this setting turns up only from the Settings page"}), 403
+            _ctr_owner = True
+
         # Who may approve out loud in a room loosens the same way: the Settings > Voice
         # control's own click on this page. A body that merely says owner_action is refused.
         _room_owner = False
@@ -2063,7 +2085,8 @@ def api_settings():
             owner_safe_writes_change=_sw_owner,
             routing_change_via=_routing_via,
             owner_room_approvals_change=_room_owner,
-            owner_tv_memory_change=_tvm_owner)
+            owner_tv_memory_change=_tvm_owner,
+            owner_chat_routing_change=_ctr_owner)
         if isinstance(new_settings, dict) and 'voice_engine' in new_settings:
             try:
                 from agent_friday.services import local_voice_readiness as _lvr_w

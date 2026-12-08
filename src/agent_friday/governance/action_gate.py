@@ -393,6 +393,8 @@ INTERNAL_TOOLS = frozenset({
     # Friday's factuality checks (services/head_switch): status reads; watching and off only narrow; on
     # raises a laya_threshold card that only the owner's press on screen approves.
     "laya_check",
+    # Laya's status (services/laya_status): reads her own local counters and decision log; changes nothing.
+    "laya_status",
     # File permissions: lists them, removes one (only ever narrowing what
     # leaves), or raises an approval card. It creates no grant: that happens
     # only when the owner approves the card on screen.
@@ -435,7 +437,7 @@ INTERNAL_TOOLS = frozenset({
     # changes nothing until the form is submitted, which browser_click and
     # browser_type judge; sensitive questions are refused in the handler.
     "browser_open", "browser_read", "browser_select", "browser_scroll",
-    "browser_tabs", "browser_close",
+    "browser_tabs", "browser_accessibility", "browser_close",
     # The companion apps: reads Friday's own shipped notes about the phone,
     # tablet, watch and TV apps. Nothing leaves the PC and nothing changes.
     "ecosystem_info",

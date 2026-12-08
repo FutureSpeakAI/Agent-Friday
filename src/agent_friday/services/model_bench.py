@@ -1,5 +1,6 @@
-"""Measured beats estimated: the on-device benchmark that runs after a model
-is installed, and the calibration it feeds back.
+"""Measured beats estimated: the on-device benchmark, run when someone asks for
+it (never on its own when a download ends; see after_install), and the
+calibration it feeds back.
 
 The screen's "about" speeds come from a bandwidth formula. One real run on
 this machine replaces the estimate for that model with a measurement row
@@ -195,28 +196,27 @@ def bench(model_id: str, *, profile: dict | None = None, runner=None, arbiter=No
     return receipt
 
 
+MEASURE_LATER = "not measured yet: press Measure on the Models screen when the computer is free"
+
+
 def after_install(job: dict) -> None:
-    """The download pipeline's hook: a model counts as fully installed once
-    it has a measurement. Runs on the download thread, after registration."""
+    """The download pipeline's hook, on the download thread after registration.
+
+    It does NOT measure. Measuring takes the card through the arbiter's lease,
+    which parks the brain and loads the new model: the moment a download ends is
+    whenever the network decided, not a time anyone chose. Live 12-07 04:17: a
+    finished Qwen 4 download benched itself in the middle of the night, parked
+    the brain, loaded 11 GB, and the restore left the sidekick down. So the
+    install only says the model is not measured yet; a measurement is taken when
+    someone asks for one (Models screen > Measure, POST /api/models/<id>/bench),
+    at a time they chose. No receipt is written here, so an earlier measurement
+    of the same model is kept."""
     try:
         from agent_friday.core import process_register, process_update
         pid = "bench-%s" % (job.get("id") or "x")[3:]
-        process_register(pid, name="Benchmark", label="Measuring %s on this computer" % job.get("label"),
+        process_register(pid, name="Benchmark", label="%s: %s" % (job.get("label"), MEASURE_LATER),
                          category="monitoring", icon="⏱", model=job.get("model_id"))
+        process_update(pid, status="completed", progress=1.0,
+                       label="%s: %s" % (job.get("label"), MEASURE_LATER))
     except Exception:
-        pid = None
-    out = bench(job["model_id"])
-    if pid:
-        try:
-            from agent_friday.core import process_update
-            ok = out.get("status") == "measured"
-            r = out.get("result") or {}
-            if out.get("status") == "skipped":
-                process_update(pid, status="completed", progress=1.0,
-                               label="%s: not measured yet (%s)" % (job.get("label"), out.get("error")))
-                return
-            process_update(pid, status="completed" if ok else "error", progress=1.0,
-                           label=("%s: %s tok/s measured" % (job.get("label"), r.get("decode_tok_s")))
-                           if ok else "Measuring %s failed: %s" % (job.get("label"), out.get("error")))
-        except Exception:
-            pass
+        pass

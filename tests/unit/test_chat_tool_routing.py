@@ -36,6 +36,11 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(tp, "plans_path", lambda: tmp_path / "plans.jsonl")
     monkeypatch.setattr(lr, "log_path", lambda: tmp_path / "router.jsonl")
     monkeypatch.setattr(off_record, "active", lambda settings=None: False)
+    # The setting is the owner's (D1/L2): a value counts as far as the owner's press recorded it. These tests
+    # are about routing, so the press is recorded as "laya"; tests/unit/test_laya_typed_shadow.py holds the rule.
+    from agent_friday.services import guarded_settings as gs
+    monkeypatch.setattr(gs, "owner_choice", lambda key, block=False: "laya")
+    monkeypatch.setattr(gs, "follow_file", lambda *a, **k: None)
     import agent_friday.core as core
     monkeypatch.setattr(core, "FRIDAY_DIR", tmp_path)
     tp._recent.clear()
@@ -72,7 +77,7 @@ def test_the_setting_is_unchosen_by_default_and_is_a_validated_choice():
     from agent_friday import core
     from agent_friday.routes import core_routes
     assert core.DEFAULT_SETTINGS["chat_tool_routing"] == ""
-    assert set(core_routes._VOICE_ENUMS["chat_tool_routing"]) == {"laya", "model"}
+    assert set(core_routes._VOICE_ENUMS["chat_tool_routing"]) == {"laya", "shadow", "model"}
 
 
 @pytest.mark.parametrize("settings", [{}, None, {"chat_tool_routing": ""},

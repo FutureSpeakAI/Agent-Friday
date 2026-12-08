@@ -23,7 +23,10 @@ from pathlib import Path
 from typing import Any, Optional
 
 #: key -> its values, narrowest first.
-GUARDED = {"laya_safe_writes": ("off", "shadow", "on")}
+#: ``chat_tool_routing`` (services/chat_tool_routing, D1/L2): who picks the tool for a typed chat turn. "model" is
+#: off (the shipped unchosen "" reads as model); "shadow" routes and logs but acts on nothing; "laya" acts.
+GUARDED = {"laya_safe_writes": ("off", "shadow", "on"),
+           "chat_tool_routing": ("model", "shadow", "laya")}
 
 
 def rank(key: str, value: Any) -> int:
@@ -360,36 +363,78 @@ def record_owner_choice(key: str, value: Any) -> bool:
         _WRITE_LOCK.release()
 
 
+def _write_records(records: dict) -> None:
+    """Replace the record file in one step; with no record left in it, the file goes."""
+    path = _record_path()
+    if not records:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".owner-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(records, f)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _drop_key(key: str) -> None:
+    """Take only ``key``'s record out of the file; the other switches keep theirs. If the file cannot be
+    rewritten, it goes (every key then reads as off: fail closed)."""
+    try:
+        records = _read_records()
+        records.pop(key, None)
+        _write_records(records)
+    except Exception:
+        try:
+            _record_path().unlink()
+        except OSError:
+            pass
+
+
 def _record_owner_choice_locked(key: str, value: str) -> bool:
+    # One nonce signs every key's record, and each press rotates it. So the other switches' records that verify
+    # now are signed again under the new nonce, each with its own counter unchanged: one switch's press never
+    # turns another off, and an old pair of files put back still carries old counters (it reads as off).
+    old_nonce, rotated = None, False
     try:
         import secrets
         import time
         prev = _read_records().get(key)
         anchored = _anchor_get(key)             # raises when unreadable: the write fails closed
         counter = max(anchored or 0, int(prev.get("counter") or 0) if isinstance(prev, dict) else 0) + 1
+        keep = {}
+        for other, rec in _read_records().items():
+            if other != key and other in GUARDED and isinstance(rec, dict):
+                held, ok = _verify2(other)
+                if ok:
+                    keep[other] = (held, rec)
+        old_nonce = _load_nonce()
         nonce = secrets.token_bytes(16)
         at = time.time()
         mac = _mac(key, value, at, counter, nonce)
         _anchor_set(key, counter)           # the old record no longer verifies from here on (an old counter)
         _store_nonce(nonce)
+        rotated = True
         records = _read_records()
+        for other, (held, rec) in keep.items():
+            records[other] = dict(rec, mac=_mac(other, held, rec["at"], rec["counter"], nonce))
         records[key] = {"value": value, "at": at, "counter": counter, "mac": mac}
-        path = _record_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".owner-", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(records, f)
-            os.replace(tmp, path)
-        except Exception:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        _write_records(records)
+        stamp = _stamp()
         with _LOCK:
             _FORCE_OFF.discard(key)
-            _CACHE[key] = (_stamp(), value)
+            _CACHE[key] = (stamp, value)
+            for other, (held, _rec) in keep.items():
+                _CACHE[other] = (stamp, held)
         return True
     except Exception as e:       # noqa: BLE001
         _log.error("guarded setting %s: the owner-enable record could not be written (%s); it reads as off "
@@ -397,10 +442,12 @@ def _record_owner_choice_locked(key: str, value: str) -> bool:
         with _LOCK:
             _FORCE_OFF.add(key)
             _CACHE.pop(key, None)
-        try:
-            _record_path().unlink()
-        except OSError:
-            pass
+        if rotated and old_nonce is not None:
+            try:
+                _store_nonce(old_nonce)         # the other records were signed under it and still are on disk
+            except Exception:
+                pass
+        _drop_key(key)
         return False
 
 
@@ -457,10 +504,13 @@ def _retire_counter(key: str) -> None:
 
 
 def _remove_record(key: str) -> bool:
-    """Take the record away (the key then reads as off). False, and off in this process, if it cannot be."""
+    """Take ``key``'s record away (the key then reads as off); the other switches keep theirs. False, and off in
+    this process, if it cannot be."""
     try:
         _retire_counter(key)
-        _record_path().unlink()
+        records = _read_records()
+        records.pop(key, None)
+        _write_records(records)
     except FileNotFoundError:
         pass
     except OSError:

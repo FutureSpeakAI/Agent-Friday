@@ -767,6 +767,8 @@ TOOL_ROLES: Dict[str, Dict[str, str]] = {
     "queue_status": {},
     # Laya's own learning controls: no argument carries a recipient, a link or a body.
     "laya_learning": {},
+    # Laya's status readout: no arguments, reads her own counters.
+    "laya_status": {},
     # See & Touch: ticking, pointing and filtering carry no sensitive argument; the text of a fill is a message
     # body, so a link or address in it that Friday read in something outside is flagged.
     "screen_select": {"text": "message_body"},
@@ -831,7 +833,8 @@ TOOL_ROLES: Dict[str, Dict[str, str]] = {
     "browser_open": {"url": "fetch_url"},
     "browser_type": {"text": "detail"},
     "browser_select": {"option": "detail"},
-    "browser_read": {}, "browser_click": {}, "browser_scroll": {}, "browser_tabs": {}, "browser_close": {},
+    "browser_read": {}, "browser_click": {}, "browser_scroll": {}, "browser_tabs": {}, "browser_accessibility": {},
+    "browser_close": {},
 }
 
 #: Tools that create their own approval card. A flag on these goes ON that

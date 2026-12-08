@@ -295,6 +295,26 @@ def _unpicked_and_cloud(prov: dict) -> bool:
         return True
 
 
+NOT_FETCHED_OFFLINE = ("not fetched: Friday is in offline mode (local only), so the saved "
+                       "model list is used until it is back online")
+
+
+def _offline_and_cloud(prov: dict) -> bool:
+    """True while Friday is local-only and `prov` is not on this machine: its
+    model list would be a request to the internet (services/offline_quiet).
+    Local servers (Ollama, LM Studio, the seats) are still listed."""
+    from agent_friday.services import offline_quiet as _oq
+    if not _oq.active():
+        return False
+    try:
+        from agent_friday.services.seat_policy import is_local_descriptor
+        if is_local_descriptor(prov):
+            return False
+    except Exception:
+        pass
+    return _oq.held("model list", "cloud model lists (the saved lists are used)")
+
+
 def refresh_models(provider, timeout: float = 20.0) -> dict:
     """Fetch a provider's live model list and write the cache.
 
@@ -319,6 +339,8 @@ def refresh_models(provider, timeout: float = 20.0) -> dict:
     # (Ollama, LM Studio) stay reachable.
     if _unpicked_and_cloud(prov):
         return {"ok": False, "provider": name, "count": 0, "error": NOT_FETCHED_UNPICKED}
+    if _offline_and_cloud(prov):
+        return {"ok": False, "provider": name, "count": 0, "error": NOT_FETCHED_OFFLINE}
     if disc.get("mode") != "api":
         return {"ok": False, "provider": name, "count": 0,
                 "error": "provider has no API discovery (static model list)"}
@@ -387,6 +409,10 @@ def refresh_all_stale(force: bool = False) -> list:
                 if _unpicked_and_cloud(prov):
                     results.append({"status": "error", "provider": name,
                                     "error": NOT_FETCHED_UNPICKED})
+                    continue
+                if _offline_and_cloud(prov):
+                    results.append({"status": "error", "provider": name,
+                                    "error": NOT_FETCHED_OFFLINE})
                     continue
                 results.append(_refresh_via_module(prov))
             else:

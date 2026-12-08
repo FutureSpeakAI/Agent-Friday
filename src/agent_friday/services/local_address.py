@@ -267,6 +267,11 @@ def _short(e) -> str:
 
 
 def resolves_to_loopback(host: str) -> bool:
+    # Offline mode is quiet (services/offline_quiet): the name is answered from
+    # the hosts file, which is where Friday puts it, never by a DNS query.
+    from agent_friday.services import offline_quiet as _oq
+    if _oq.held("local address", "the local address check (read from the hosts file, no DNS)"):
+        return bool(hosts_entry_state(host).get("listed"))
     try:
         addrs = {ai[4][0] for ai in socket.getaddrinfo(host, None)}
     except Exception:

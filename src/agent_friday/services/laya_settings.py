@@ -176,6 +176,16 @@ def _safe_writes_mode() -> str:
     return {"off": "off", "shadow": "shadow", "on": "suggest"}.get(m, "off")
 
 
+def _chat_routing_mode(settings: dict) -> str:
+    """act | shadow | off: what a typed turn actually does, which is as far as the owner's press recorded it."""
+    try:
+        from agent_friday.services import chat_tool_routing as ctr
+        m = ctr.mode(settings)
+    except Exception:
+        return "off"
+    return {"laya": "act", "shadow": "shadow"}.get(m, "off")
+
+
 def _three(v, default="off") -> str:
     return {"off": "off", "shadow": "shadow", "on": "act"}.get(str(v or default), "off")
 
@@ -190,7 +200,7 @@ def modes(settings: Optional[dict] = None) -> List[dict]:
     rows = [
         ("voice_routing", "Spoken tool routing", "act" if str(s.get("voice_tool_routing") or "laya") == "laya" else "off",
          "Opens screens and runs reads you ask for by voice, without waking the brain.", "voice"),
-        ("chat_routing", "Typed tool routing", "act" if str(s.get("chat_tool_routing") or "") == "laya" else "off",
+        ("chat_routing", "Typed tool routing", _chat_routing_mode(s),
          "The same, for what you type in chat.", ("laya", "Instant answers (no model)")),
         ("approval_check", "Approval check's second opinion", _gate_mode(s),
          "Can add a check before an action. She can never approve one.", ("privacy", "What needs your sign-off")),

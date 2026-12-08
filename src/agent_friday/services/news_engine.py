@@ -602,6 +602,9 @@ def _parse_feed(url, limit=12, timeout=None):
     from agent_friday.services.cloud_intent import outbound_held
     if outbound_held("web_fetch", "news feed"):         # A16a
         return []
+    from agent_friday.services import offline_quiet as _oq
+    if _oq.held("news", "news feeds and headlines"):     # offline mode is quiet
+        return []
     try:
         import urllib.request
         import feedparser
@@ -720,6 +723,9 @@ def _brave_results(query, limit=8):
         return []
     from agent_friday.services.cloud_intent import outbound_held
     if outbound_held("web_search", "news search"):      # A16a
+        return []
+    from agent_friday.services import offline_quiet as _oq
+    if _oq.held("news", "news feeds and headlines"):     # offline mode is quiet
         return []
     try:
         from agent_friday.services.web_search import brave_key as _bk
@@ -1714,6 +1720,9 @@ def _fetch_brutalist_links(limit=200):
         return []
     from agent_friday.services.cloud_intent import outbound_held
     if outbound_held("web_fetch", "news scrape"):       # A16a
+        return []
+    from agent_friday.services import offline_quiet as _oq
+    if _oq.held("news", "news feeds and headlines"):     # offline mode is quiet
         return []
     try:
         resp = requests.get(_BRUTALIST_URL, timeout=15,

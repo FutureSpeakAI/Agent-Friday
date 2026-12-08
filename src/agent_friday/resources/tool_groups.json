@@ -65,6 +65,9 @@
   "laya_check": [
    "settings"
   ],
+  "laya_status": [
+   "settings"
+  ],
   "ask_local_for_context": [
    "privacy"
   ],
@@ -78,6 +81,9 @@
    "calendar"
   ],
   "browse_web": [
+   "web"
+  ],
+  "browser_accessibility": [
    "web"
   ],
   "browser_click": [
