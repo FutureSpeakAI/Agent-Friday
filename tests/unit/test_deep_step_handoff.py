@@ -159,3 +159,20 @@ def test_a_refused_lease_leaves_the_turn_on_the_brain_and_says_so(monkeypatch):
 def test_a_pinned_provider_call_is_never_handed_off(monkeypatch, arb):
     """A caller that pins a provider (a scheduled task on an assigned seat) keeps it."""
     assert heavy_turn.deep_step_model(_turn(ASKS[0]), "fixture-brain", pinned=True) is None
+
+
+def test_the_local_only_guards_judge_the_deep_model_before_any_lease(monkeypatch):
+    """Critic MOBILE-PARITY 16:01 (#1255, non-blocking): the swap ran after
+    _call_ollama's local-only cloud-tag guards, so they judged FridayWeaver,
+    not the model that answers. Safe while the deep seat is always local; a
+    cloud-relayed deep tag in Local only mode must be refused before a lease."""
+    from agent_friday.services import local_only_guard
+    a = FakeArbiter()
+    a.plan["seats"]["heavy_hitter"]["model_id"] = "fixture-deep:cloud"
+    monkeypatch.setattr(residency_arbiter, "get_arbiter", lambda: a)
+    monkeypatch.setattr(residency_arbiter, "owned_provider", lambda m: {"base_url": "http://127.0.0.1:1/v1"})
+    monkeypatch.setattr(local_only_guard, "routing_mode", lambda: "local_only")
+    monkeypatch.setattr(model_router, "_call_openai", lambda *a, **k: ("answer", []))
+    with pytest.raises(local_only_guard.CloudRefused, match="fixture-deep:cloud"):
+        model_router._call_ollama.__wrapped__(_turn(ASKS[0]), model="fixture-brain")
+    assert a.calls == [], "nothing was leased or parked"
