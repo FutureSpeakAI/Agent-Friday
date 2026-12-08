@@ -964,17 +964,29 @@ def _call_ollama(messages, system=None, model=None, max_tokens=None,
         if pinned and not model:
             raise RuntimeError("The assigned local provider has no model")
 
+    # A step the owner asks to think deeply about goes to the plan's leased
+    # deep-thinking model for this one call, and FridayWeaver is put back when
+    # it ends (the lease below; services/heavy_turn.deep_step_model says when).
+    # Decided BEFORE the local-only guards, so they judge the model that will
+    # answer, and also the one a refused lease falls back to.
+    from agent_friday.services import heavy_turn as _heavy
+    _asked_model = model
+    _deep = _heavy.deep_step_model(messages, model, pinned=pinned is not None)
+    if _deep:
+        model = _deep
+
     # An Ollama "-cloud" tag is relayed to ollama.com by the local daemon: a
     # cloud call, refused inside a local-only run before anything is sent.
     from agent_friday.services.local_only_guard import refuse_if_active as _refuse_cloud
-    _refuse_cloud(pinned or "ollama-local", str(model or ""))
-    # The owner's global Local only mode holds for a cloud-relayed tag too.
     from agent_friday.services.local_only_guard import (
         CloudRefused as _CloudRefused, routing_mode as _routing_mode)
-    if _is_cloud_model_tag(str(model or "")) and _routing_mode() == "local_only":
-        raise _CloudRefused(
-            "routing mode is local_only, so it will not call the "
-            "cloud-relayed model %s" % model)
+    for _m in dict.fromkeys((model, _asked_model)):
+        _refuse_cloud(pinned or "ollama-local", str(_m or ""))
+        # The owner's global Local only mode holds for a cloud-relayed tag too.
+        if _is_cloud_model_tag(str(_m or "")) and _routing_mode() == "local_only":
+            raise _CloudRefused(
+                "routing mode is local_only, so it will not call the "
+                "cloud-relayed model %s" % _m)
 
     # There is deliberately NO seat gate here. A gate that re-checks every
     # tool-using dispatch and, on a red/ungated model, silently substitutes a
@@ -991,15 +1003,6 @@ def _call_ollama(messages, system=None, model=None, max_tokens=None,
     # tool_integrity.find_pseudo_toolcalls already flags a reply that names
     # tools it never called — and the badge keeps naming whoever answered.
     _seat_notice = None
-
-    # A step the owner asks to think deeply about goes to the plan's leased
-    # deep-thinking model for this one call, and FridayWeaver is put back when
-    # it ends (the lease below; services/heavy_turn.deep_step_model says when).
-    from agent_friday.services import heavy_turn as _heavy
-    _asked_model = model
-    _deep = _heavy.deep_step_model(messages, model, pinned=pinned is not None)
-    if _deep:
-        model = _deep
 
     # Bounded deliberation for a thinking seat. Attached here rather than in
     # the chat route because this is the one place both local transports pass
