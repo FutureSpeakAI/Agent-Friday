@@ -992,6 +992,15 @@ def _call_ollama(messages, system=None, model=None, max_tokens=None,
     # tools it never called — and the badge keeps naming whoever answered.
     _seat_notice = None
 
+    # A step the owner asks to think deeply about goes to the plan's leased
+    # deep-thinking model for this one call, and FridayWeaver is put back when
+    # it ends (the lease below; services/heavy_turn.deep_step_model says when).
+    from agent_friday.services import heavy_turn as _heavy
+    _asked_model = model
+    _deep = _heavy.deep_step_model(messages, model, pinned=pinned is not None)
+    if _deep:
+        model = _deep
+
     # Bounded deliberation for a thinking seat. Attached here rather than in
     # the chat route because this is the one place both local transports pass
     # through -- the Ollama path below and the llama-server forward -- and it
@@ -1010,8 +1019,23 @@ def _call_ollama(messages, system=None, model=None, max_tokens=None,
     # Deep thinking on a model the plan LEASES has no server until the turn
     # takes the arbiter's heavy_turn lease (parks FridayWeaver, loads it,
     # restores FridayWeaver after). services/heavy_turn.py says why.
-    from agent_friday.services import heavy_turn as _heavy
-    _heavy_lease = _heavy.take_if_needed(model) if (model and pinned is None) else None
+    try:
+        _heavy_lease = _heavy.take_if_needed(model) if (model and pinned is None) else None
+    except _heavy.HeavyTurnUnavailable as _no_deep:
+        if not _deep:
+            raise
+        # The owner asked for a deep step and the deep model cannot start: the
+        # step stays on FridayWeaver, which is told why so the answer can say so.
+        model, _deep, _heavy_lease = _asked_model, None, None
+        _seat_notice = (_tbud.DELIBERATION_NUDGE
+                        if _tbud.looks_like_reasoning_model(model or "") else None)
+        system = ((system or "") + "\n\n[DEEP THINKING UNAVAILABLE] The owner asked for "
+                  "deep thinking, but it could not start: %s Answer yourself, and say in "
+                  "one sentence that the deep-thinking model could not start." % _no_deep)
+    if _deep:
+        orb_label = _heavy.handoff_label(_deep)
+        print("  [deep-step] the owner asked for deep thinking: %s answers this step, "
+              "%s is back after" % (_deep, _asked_model), flush=True)
     try:
         if model:
             _oai_local = pinned if pinned_adapter == "openai-compatible" else None

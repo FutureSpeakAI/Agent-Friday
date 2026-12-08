@@ -17,6 +17,7 @@ of failing somewhere further down.
 from __future__ import annotations
 
 import logging
+import re
 
 _log = logging.getLogger("friday.heavy_turn")
 
@@ -84,6 +85,55 @@ def take_if_needed(model: str | None, *, ttl_s: int = 900, wait_s: float | None 
     _log.info("deep thinking: leased %s for this turn (parked: %s)", model,
               ", ".join(str(r) for r in ((arb.lease or {}).get("displaced") or [])) or "nothing")
     return arb
+
+
+# The owner asking for a deep step in so many words. Matched only in the owner's
+# own words of the newest turn: Friday's per-turn context block (wiki, skills,
+# memories) can say anything, and an earlier turn's request was for that turn.
+_ASKS_DEEP = re.compile(
+    r"\b(?:think(?:ing)?\s+(?:(?:it|this|that)\s+)?(?:deeply|hard|harder|carefully|through)"
+    r"|deep(?:ly)?[\s-]+think(?:ing)?"
+    r"|reason\s+(?:(?:it|this)\s+)?(?:carefully|deeply|through))\b", re.I)
+# "No need to think deeply", "don't think too hard": a request not to.
+_NOT = re.compile(r"\b(?:no\s+need\s+to|don'?t|do\s+not|without|never|not)\b[^.?!]{0,16}$", re.I)
+
+
+def owner_asks_for_deep_step(messages) -> bool:
+    """True when the owner's own words in the newest turn ask Friday to think deeply."""
+    users = [m for m in messages or [] if isinstance(m, dict) and m.get("role") == "user"]
+    if not users or not isinstance(users[-1].get("content"), str):
+        return False
+    try:
+        from agent_friday.services.turn_context import without_turn_context
+        words = without_turn_context(users[-1]["content"])
+    except Exception:
+        return False
+    for hit in _ASKS_DEEP.finditer(words):
+        if not _NOT.search(words[:hit.start()]):
+            return True
+    return False
+
+
+def deep_step_model(messages, model: str | None, *, pinned: bool = False) -> str | None:
+    """The deep-thinking model to hand this step to, or None to stay put.
+
+    Offline acceptance check 5 (12-07): FridayWeaver read three invoices, the
+    owner asked it to "think deeply about which carries the most risk", and it
+    answered itself; one run in three summed the right amounts wrong. The plan
+    leases a deep model for exactly this. A step goes to it only when the owner
+    asked for it, the plan leases one, this turn is on some other local model,
+    and no caller pinned a provider (a scheduled task keeps its assigned seat)."""
+    if pinned or not model:
+        return None
+    deep = leased_heavy_model()
+    if not deep or deep == model:
+        return None
+    return deep if owner_asks_for_deep_step(messages) else None
+
+
+def handoff_label(deep: str) -> str:
+    """What the owner sees while the step is away from FridayWeaver."""
+    return "Deep thinking on %s (FridayWeaver steps aside, back after)…" % deep
 
 
 def give_back(arb) -> None:
