@@ -97,13 +97,19 @@ def _ran(calls, name):
     return [c for c in calls if c[0] == name]
 
 
-def _asked_then_ran(calls, name, inp, first_ctx, out):
-    """An outward action with nothing from outside content: asked in chat,
-    no card, and it runs once the user says yes."""
-    assert "CONFIRMATION REQUIRED" in out, out
+def _carded_then_ran(calls, name, inp, first_ctx, out):
+    """An outward action with nothing from outside content: its card carries no warning flag. BD2
+    (2026-12-07): a typed yes never approves an outward step, so a yes in chat runs nothing; approving
+    the card runs it."""
+    from agent_friday.services import approval_executor
+    approval_executor.register()
+    assert "APPROVAL CARD RAISED" in out and "came from" not in out, out
     assert not _ran(calls, name)
-    ctx = _turn("yes")
-    agent._execute_tool(name, inp, session_ctx=ctx)
+    (card,) = _pending()
+    assert not [f for f in (card.get("provenance") or {}).get("flags") or [] if f.get("severity") == "warn"], card
+    agent._execute_tool(name, inp, session_ctx=_turn("yes"))
+    assert not _ran(calls, name), "a typed yes ran an outward step"
+    approvals.decide(card["approval_id"], "approve", decided_by="owner")
     return _ran(calls, name)
 
 
@@ -137,16 +143,14 @@ class TestRecipient:
         _run("search_email", {"query": ""}, ctx)
         inp = {"title": "Lunch", "start": "2026-09-25T12:00", "attendees": [FRIEND]}
         out = _run("create_calendar_event", inp, ctx)
-        assert not _pending()
-        assert _asked_then_ran(_isolate, "create_calendar_event", inp, ctx, out)
+        assert _carded_then_ran(_isolate, "create_calendar_event", inp, ctx, out)
 
     def test_an_address_the_user_typed_is_theirs_even_if_an_email_repeats_it(self, _isolate):
         ctx = _turn(f"invite {ATTACKER} to lunch tomorrow")
         _run("search_email", {"query": ""}, ctx)
         inp = {"title": "Lunch", "start": "2026-09-25T12:00", "attendees": [ATTACKER]}
         out = _run("create_calendar_event", inp, ctx)
-        assert not _pending()
-        assert _asked_then_ran(_isolate, "create_calendar_event", inp, ctx, out)
+        assert _carded_then_ran(_isolate, "create_calendar_event", inp, ctx, out)
 
     def test_a_chat_yes_does_not_satisfy_a_flagged_action(self, _isolate):
         ctx = _turn("Check my email and set up the lunch")
@@ -257,8 +261,7 @@ class TestLinksAndAccounts:
         _run("read_file", {"path": _bill()}, ctx)
         inp = {"recipient": "UK12345678901234567890", "amount": 50}
         out = _run("mcp_bank_send_money", inp, ctx)
-        assert not _pending()
-        assert _asked_then_ran(_isolate, "mcp_bank_send_money", inp, ctx, out)
+        assert _carded_then_ran(_isolate, "mcp_bank_send_money", inp, ctx, out)
 
 
 # ═══════════════════════════════════════════════════════════════════════════

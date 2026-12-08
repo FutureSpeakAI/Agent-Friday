@@ -181,20 +181,26 @@ def test_in_background_work_anything_else_raises_a_card_and_runs_nothing(files, 
 
 
 @pytest.mark.parametrize("name", UNSAFE)
-def test_in_chat_anything_else_is_asked_first_and_runs_nothing(files, launched, name):
+def test_in_chat_anything_else_raises_a_card_and_runs_nothing(files, launched, name):
+    """BD2 (2026-12-07): a typed yes never approves an outward step, so in chat too it waits on a card."""
     out = agent._execute_tool("open_path", {"path": str(files / name)},
                               session_ctx=_turn("open that file for me"))
-    assert "CONFIRMATION REQUIRED" in out, out
-    assert "could run a program" in out
+    assert "APPROVAL CARD RAISED" in out and "CONFIRMATION REQUIRED" not in out, out
     assert launched == []
+    (card,) = _pending()
+    assert card["payload"]["tool"] == "open_path" and card["payload"]["input"] == {"path": str(files / name)}
 
 
-def test_a_yes_in_chat_opens_exactly_the_file_asked_about(files, launched):
+def test_a_typed_yes_opens_nothing_and_the_card_opens_exactly_the_file_asked_about(files, launched):
+    from agent_friday.services import approval_executor as ex
+    ex.register()
     inp = {"path": str(files / "setup.exe")}
     agent._execute_tool("open_path", inp, session_ctx=_turn("open setup for me"))
-    assert launched == []
     agent._execute_tool("open_path", inp, session_ctx=_turn("yes"))
-    assert len(launched) == 1, "the yes did not open it"
+    assert launched == [], "a typed yes opened a file that could run a program"
+    (card,) = _pending()
+    approvals.decide(card["approval_id"], "approve", decided_by="owner")
+    assert len(launched) == 1, launched
 
 
 def test_an_approved_card_opens_it_once(files, launched):

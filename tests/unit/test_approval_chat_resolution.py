@@ -1,9 +1,10 @@
-"""A card the owner approves in chat is resolved once, everywhere, and only the owner's own page can do it.
+"""A card for an outward step is resolved once, everywhere, and never by a yes typed in chat.
 
-The owner's typed yes on their own page answers the confirmation card of the question it replies to: the card is
-approved and spent in that one step, the page feed says it is resolved (so every open list drops it), and the pending
-list no longer holds it. Nothing a model writes (a turn that says "approved", the same call issued again with no new
-owner message), and no yes from a phone, a relay or a script, resolves a card. Synthetic data only.
+BD2 (Stephen, 2026-12-07): a typed yes never approves an outward step, not even the owner's own on their own page.
+The step waits on its approval card; approving the card runs it once, the page feed says it is resolved (so every
+open list drops it), and the pending list no longer holds it. Nothing a model writes (a turn that says "approved",
+the same call issued again with no new owner message), and no yes from a phone, a relay or a script, resolves a
+card. Synthetic data only.
 """
 from __future__ import annotations
 
@@ -43,10 +44,10 @@ def _turn(message, owner_surface=True):
 
 
 def _ask():
-    """The first ask: the question goes to chat and the same request is raised as one tray card."""
+    """The first ask: no chat question (BD2), the request is raised as one tray card."""
     out = agent._execute_tool("create_calendar_event", dict(CALL), session_ctx=_turn("Put lunch on the calendar"))
-    assert "CONFIRMATION REQUIRED" in out, out
-    (card,) = approvals.list_approvals(status="pending", kind="tool_confirm")
+    assert "APPROVAL CARD RAISED" in out and "CONFIRMATION REQUIRED" not in out, out
+    (card,) = approvals.list_approvals(status="pending", kind="tainted_action")
     return card
 
 
@@ -59,16 +60,17 @@ def _frames(q):
             return out
 
 
-def test_the_owners_yes_in_chat_resolves_the_card_everywhere_and_it_runs_once(_isolate):
+def test_the_owners_typed_yes_resolves_nothing_and_the_card_waits(_isolate):
+    """BD2 (2026-12-07): a typed yes never approves an outward step, even the owner's own on their own page."""
     card = _ask()
     q = approval_feed.subscribe()
-    agent._execute_tool("create_calendar_event", dict(CALL), session_ctx=_turn("yes"))
-    assert _isolate == [CALL], "the approved action did not run exactly once"
+    for word in ("yes", "confirm"):
+        agent._execute_tool("create_calendar_event", dict(CALL), session_ctx=_turn(word))
+    assert _isolate == [], "a typed yes ran an outward step"
     stored = approvals.get_approval(card["approval_id"])
-    assert stored["status"] == "approved" and stored["consumed"] is True, stored
-    assert approvals.list_approvals(status="pending") == [], "the resolved card is still in the pending list"
-    resolved = [f for f in _frames(q) if f.get("type") == "resolved" and f.get("approval_id") == card["approval_id"]]
-    assert len(resolved) == 1, "every open list must be told once that the card is resolved"
+    assert stored["status"] == "pending" and not stored.get("consumed"), stored
+    assert [c["approval_id"] for c in approvals.list_approvals(status="pending")] == [card["approval_id"]]
+    assert not [f for f in _frames(q) if f.get("type") == "resolved"], "a typed yes resolved the card"
 
 
 def test_a_yes_from_a_phone_a_relay_or_a_script_resolves_nothing(_isolate):
@@ -88,7 +90,7 @@ def test_a_model_that_says_approved_or_calls_again_resolves_nothing(_isolate):
     assert _isolate == [], "a model-authored claim of approval ran the action"
     stored = approvals.get_approval(card["approval_id"])
     assert stored["status"] == "pending" and not stored.get("consumed"), stored
-    assert approvals.list_approvals(status="pending", kind="tool_confirm"), "the card was resolved by the model"
+    assert approvals.list_approvals(status="pending", kind="tainted_action"), "the card was resolved by the model"
 
 
 def test_the_card_the_tray_approves_is_dropped_from_the_pending_list_too(_isolate):

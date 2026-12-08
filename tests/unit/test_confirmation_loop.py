@@ -388,7 +388,15 @@ class TestThroughExecuteTool:
         # for the same reason.
         monkeypatch.setenv("FRIDAY_SANDBOX_ROOT", str(tmp_path))
 
-    def test_owners_transcript_ends_with_the_file_on_disk(self, tmp_path):
+    def test_owners_transcript_ends_with_the_file_on_disk(self, tmp_path, monkeypatch):
+        """BD2 (2026-12-07): a typed yes never approves an outward step. The owner's two plain approvals in
+        chat write nothing; the one card those turns left waiting writes the file when approved."""
+        from agent_friday.services import approval_executor, approvals
+        monkeypatch.setattr(approvals, "APPROVALS_FILE", tmp_path / "approvals.json")
+        monkeypatch.setattr(approvals, "FRIDAY_DIR", tmp_path)
+        monkeypatch.setattr(approvals, "_notify_pending", lambda rec: None)
+        monkeypatch.setattr(approval_executor, "_post_back", lambda *a: None)
+        approval_executor.register()
         target = tmp_path / "bold-panel-prep.md"
         replies = []
         for msg in TestTheLoopItself.TRANSCRIPT:
@@ -398,8 +406,11 @@ class TestThroughExecuteTool:
                 {"path": str(target), "content": "# Bold panel prep\n"},
                 session_ctx=ctx))
 
+        assert not target.exists(), "a plain approval typed in chat wrote the file"
+        (card,) = approvals.list_approvals(status="pending", kind="tainted_action")
+        approvals.decide(card["approval_id"], "approve", decided_by="owner")
         assert target.exists(), (
-            "five turns, two plain approvals, and the file still does not "
+            "five turns, the card approved, and the file still does not "
             "exist on disk:\n  " + "\n  ".join(r[:70] for r in replies))
 
     def test_the_question_is_not_repeated_through_dispatch(self, tmp_path):

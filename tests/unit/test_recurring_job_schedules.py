@@ -370,7 +370,8 @@ def test_creating_a_schedule_that_will_send_later_asks_first_and_one_that_does_n
     assert ag.classify("schedule_job", quiet)[0] == ag.INTERNAL
     assert ag.classify("schedule_job", {"action": "list"})[0] == ag.INTERNAL
     v = ag.authorize("schedule_job", sends, {"session_id": "s1"})
-    assert v.action == "confirm", "an outward schedule in chat is asked about first"
+    # BD2 (2026-12-07): a typed yes never approves an outward step
+    assert v.action == "card", "an outward schedule in chat waits on a card"
 
 
 def test_a_background_job_cannot_create_schedules(monkeypatch):

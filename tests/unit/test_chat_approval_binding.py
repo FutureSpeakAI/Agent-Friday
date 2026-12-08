@@ -75,12 +75,14 @@ def test_a_different_argument_is_still_a_different_question(_isolate):
 
 
 def test_with_two_questions_waiting_a_bare_approved_binds_neither_and_asks_which(_isolate):
+    # BD2 (2026-12-07): an outward step (a calendar event) is a card, never a chat question, so the two
+    # questions waiting are two internal ones.
     _call("navigate", {"workspace": "code"}, _turn("switch to code"))
-    _call("create_calendar_event", {"title": "Synthetic", "start": "2026-11-25T12:00"}, _turn("book it"))
+    _call("navigate", {"workspace": "settings"}, _turn("and open settings"))
     assert len(_cards()) == 2
     yes = _turn("approved")
     a = _call("navigate", {"workspace": "code"}, yes)
-    b = _call("create_calendar_event", {"title": "Synthetic", "start": "2026-11-25T12:00"}, yes)
+    b = _call("navigate", {"workspace": "settings"}, yes)
     assert _isolate == [], "an approval that could mean either ran one of them"
     assert "WHICH ONE" in a and "WHICH ONE" in b, (a, b)
     assert len(_cards()) == 2 and all(c["status"] == "pending" for c in _cards()), "a card was decided by a guess"
@@ -138,8 +140,9 @@ def test_after_ask_which_the_owner_names_one_and_only_that_one_runs(_isolate):
     """Asking which must be answerable in chat: the owner names one, the model asks it again, and the next yes binds
     that one alone. The other card stays waiting in the tray and no longer blocks a yes in this conversation."""
     nav = ("navigate", {"workspace": "code"})
-    cal = ("create_calendar_event", {"title": "Synthetic", "start": "2026-11-25T12:00"})
-    _call(*cal, _turn("book it"))
+    # BD2 (2026-12-07): an outward step is a card, never a chat question; the other question is internal
+    cal = ("navigate", {"workspace": "settings"})
+    _call(*cal, _turn("open settings"))
     _call(*nav, _turn("switch to code"))
     yes = _turn("approved")
     assert "WHICH ONE" in _call(*nav, yes)
@@ -150,7 +153,7 @@ def test_after_ask_which_the_owner_names_one_and_only_that_one_runs(_isolate):
     assert _isolate == [nav], "the named question did not run once, or the other one ran: %r / %s" % (_isolate, out)
     assert not _said_not_run(out), out
     waiting = [c for c in _cards() if c["status"] == "pending"]
-    assert [c["payload"]["tool"] for c in waiting] == ["create_calendar_event"], "the other card was decided by the answer"
+    assert [c["payload"]["input"] for c in waiting] == [{"workspace": "settings"}], "the other card was decided by the answer"
     assert "WHICH ONE" not in _call(*cal, _turn("approved")), "the card the owner did not pick still blocks every yes"
 
 
