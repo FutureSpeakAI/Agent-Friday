@@ -91,7 +91,7 @@ class TurnRoute:
     route: object                 # laya_router.Route
     action: str                   # "run" | "ask" | "model" | "shadow" (nothing runs)
     cloud: bool = False
-    off_record: bool = False      # shadow: no outcome row is written
+    off_record: bool = False      # nothing about this turn is counted or logged (laya_status, chat_shadow.jsonl)
     would: Optional[str] = None   # shadow: the action she would have taken ("run" | "ask" | "model")
 
 
@@ -218,7 +218,14 @@ def receipt(tr: TurnRoute, *, ran: Optional[str], outcome: str) -> dict:
 
 
 def record(turn_id: Optional[str], tr: TurnRoute, *, ran: Optional[str], outcome: str) -> None:
-    """Put the route's receipt in this turn's TurnPlan (and so its receipt)."""
+    """Put the route's receipt in this turn's TurnPlan (and so its receipt), and count the turn for Laya's status
+    readout (seat and outcome only; never off the record)."""
+    if not tr.off_record:
+        try:
+            from agent_friday.services import laya_status
+            laya_status.note_turn(tr, outcome)
+        except Exception as e:
+            _log.debug("chat route not counted: %s", e)
     try:
         from agent_friday.services import turn_plan as _tp
         if not turn_id:

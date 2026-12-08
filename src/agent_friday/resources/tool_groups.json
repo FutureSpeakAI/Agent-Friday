@@ -65,6 +65,9 @@
   "laya_check": [
    "settings"
   ],
+  "laya_status": [
+   "settings"
+  ],
   "ask_local_for_context": [
    "privacy"
   ],

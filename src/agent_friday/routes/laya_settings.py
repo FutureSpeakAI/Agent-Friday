@@ -55,6 +55,26 @@ def overview():
         return jsonify({"status": "error", "message": "Could not read Laya's settings."}), 500
 
 
+@laya_settings_bp.route("/api/laya/settings/status")
+def status():
+    """Laya status (services/laya_status): what she routes, her counts and her last decisions."""
+    try:
+        from agent_friday.services import laya_status
+        return jsonify(dict(laya_status.status(), status="ok"))
+    except Exception:   # a fixed sentence, never an exception's text
+        return jsonify({"status": "error", "message": "Could not read Laya's status."}), 500
+
+
+@laya_settings_bp.route("/api/laya/settings/status/reset", methods=["POST"])
+def status_reset():
+    """Start Laya's counts again. Only the owner's press on this screen; the logs are kept."""
+    from agent_friday.services import screen_click
+    if not screen_click.screen_session(request):
+        return jsonify({"status": "error", "message": "Reset the counts with the button on Settings > Laya."}), 403
+    from agent_friday.services import laya_status
+    return jsonify({"status": "ok", "since": laya_status.reset()})
+
+
 @laya_settings_bp.route("/api/laya/settings/replay", methods=["POST"])
 def replay():
     try:
