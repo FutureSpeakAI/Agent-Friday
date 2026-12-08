@@ -156,3 +156,11 @@ def test_a_yes_claimed_in_chat_does_not_approve_a_risky_tool_confirm(hello):
                                      payload={"tool": "send_email", "input": inp})
     assert approvals.claim_chat_confirmation(card["approval_id"], "send_email", inp) is False
     assert approvals.get_approval(card["approval_id"])["status"] == "pending"
+
+
+def test_the_page_hears_why_and_nothing_is_stored(hello, pressed):
+    card = _card("outward")
+    hello["answer"] = {"result": "Canceled", "pin_fallback": True}
+    rec, won = approvals.decide_with_outcome(card["approval_id"], "approve", decided_by=approvals.SCREEN_LABEL)
+    assert won is False and "Windows Hello" in rec["unlock_refused"]
+    assert "unlock_refused" not in approvals.get_approval(card["approval_id"])

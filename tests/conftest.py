@@ -445,6 +445,56 @@ def _no_real_dpapi_for_the_keystore(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_windows_hello(monkeypatch):
+    """A risky card pressed on the PC asks Windows Hello (services/hello_unlock, Stephen 12-08). A test must never
+    show the real Hello prompt on the machine running it, and a Windows runner must answer like a Linux one, so by
+    default Hello is not present and a plain press approves no risky card. Tests of the Hello path use the
+    `hello_verified` fixture below or set their own answer."""
+    try:
+        from agent_friday.services import hello_unlock
+    except Exception:
+        return
+    monkeypatch.setattr(hello_unlock, "_ask_windows", lambda reason: {"result": "DeviceNotPresent",
+                                                                       "pin_fallback": False})
+
+
+UNLOCKED_DEVICE_ID = "test-unlocked-phone"
+
+
+@pytest.fixture
+def unlocked_device(monkeypatch):
+    """A risky card (one that sends, spends, deletes or changes something outside Friday) is approved only after a
+    device unlock (services/approvals.is_risky_card, Stephen 12-08). A test whose subject is what happens AFTER such
+    an approval approves it as the owner would, from this synthetic paired phone whose approval key asks for its own
+    unlock every time. Returns its decided_by label. It does not change the rule."""
+    from agent_friday.services import approvals, device_pairing
+    real = device_pairing.get_device
+    dev = {"id": UNLOCKED_DEVICE_ID, "kind": "phone", "approval_spki": "AAAA", "approval_biometric": False,
+           "approval_unlock": device_pairing.DEVICE_UNLOCK}
+
+    def get_device(device_id):
+        return dict(dev) if device_id == UNLOCKED_DEVICE_ID else real(device_id)
+
+    monkeypatch.setattr(device_pairing, "get_device", get_device)
+    return approvals.DEVICE_LABEL + UNLOCKED_DEVICE_ID
+
+
+@pytest.fixture
+def hello_verified(monkeypatch):
+    """Windows Hello on this PC answers Verified, with its PIN fallback, so a verified press approves a risky card
+    (services/hello_unlock). Synthetic: no real prompt. Returns the list of prompts asked."""
+    from agent_friday.services import hello_unlock
+    asked = []
+
+    def ask(reason):
+        asked.append(reason)
+        return {"result": hello_unlock.VERIFIED, "pin_fallback": True}
+
+    monkeypatch.setattr(hello_unlock, "_ask_windows", ask)
+    return asked
+
+
+@pytest.fixture(autouse=True)
 def _held_detail_cards_off(request, monkeypatch):
     """The gate raises a card for every private detail it holds back (services/cloud_release,
     owner ruling 2026-10-17). Hundreds of tests seal private text through a shared scratch home;
