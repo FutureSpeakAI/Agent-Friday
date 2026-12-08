@@ -15,6 +15,7 @@ hide the gap). Nothing here reaches the network: the cut refuses it.
 from __future__ import annotations
 
 import socket
+import time
 import uuid
 from pathlib import Path
 
@@ -160,7 +161,55 @@ def test_the_local_address_check_answers_from_the_hosts_file_offline(offline, cu
     assert "local address" in _paused_services()
 
 
-# ── online is unchanged ────────────────────────────────────────────────────
+def _status_offline(monkeypatch, tmp_path):
+    """The Settings card's background check, as Friday runs it, on a PC whose
+    hosts file lists the name (so the name 'resolves' without DNS)."""
+    from agent_friday.services import local_address as la
+    hosts = tmp_path / "hosts"
+    hosts.write_text("127.0.0.1 localhost\n127.0.0.1 agent.friday\n", encoding="utf-8")
+    monkeypatch.setattr(la, "_hosts_path", lambda: hosts)
+    monkeypatch.setattr(la, "resolve_host", lambda s=None: ("agent.friday", "test", ""))
+    monkeypatch.setattr(la, "_proxy_status", lambda heal=False: {})
+    monkeypatch.setattr(la, "state_dir", lambda: tmp_path)
+    return la
+
+
+def test_the_local_address_status_does_not_probe_the_name_offline(offline, cut, monkeypatch, tmp_path):
+    """Found by the 12-08 night run: compute_status probed https://agent.friday,
+    which resolves the name (local_address.py:298), after #1253 answered
+    resolves_to_loopback from the hosts file."""
+    la = _status_offline(monkeypatch, tmp_path)
+    with la._STATUS_LOCK:
+        la._STATUS.update(value=None, ts=0.0)
+    st = la.compute_status()
+    assert cut() == [], cut()
+    for kind in ("https", "http"):
+        assert "offline" in str(st[kind].get("error") or "").lower(), st[kind]
+        assert st[kind].get("checked") is False, st[kind]
+    assert "local address" in _paused_services()
+
+
+def test_the_local_address_status_keeps_what_it_last_knew_offline(offline, cut, monkeypatch, tmp_path):
+    """Pausing is not forgetting: the card keeps the last real answer and says
+    it was not re-checked, instead of flipping to 'not working'."""
+    la = _status_offline(monkeypatch, tmp_path)
+    before = {"https": {"origin": "https://agent.friday", "answers": True, "friday": True,
+                        "instance": la.INSTANCE_ID, "trusted": True, "redirect": None, "error": ""},
+              "http": {"origin": "http://agent.friday", "answers": True, "friday": True,
+                       "instance": la.INSTANCE_ID, "trusted": None, "redirect": None, "error": ""}}
+    with la._STATUS_LOCK:
+        la._STATUS.update(value=before, ts=time.time())
+    try:
+        st = la.compute_status()
+    finally:
+        with la._STATUS_LOCK:
+            la._STATUS.update(value=None, ts=0.0)
+    assert cut() == [], cut()
+    assert st["https"]["instance"] == la.INSTANCE_ID and st["https"]["trusted"] is True
+    assert st["https"]["checked"] is False and st["secure"] is True
+
+
+# ── online is unchanged────────────────────────────────────────────────────
 
 def test_online_nothing_is_paused(monkeypatch):
     import agent_friday.core as core
