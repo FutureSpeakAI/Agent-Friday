@@ -63,7 +63,7 @@ def test_a_move_into_published_by_patch_is_refused(client, home):
     assert client.get("/api/media/" + cid).get_json()["card"]["status"] == "idea"
 
 
-def test_publish_raises_the_one_approval_card_and_nothing_goes_out_before_it(client, home):
+def test_publish_raises_the_one_approval_card_and_nothing_goes_out_before_it(client, home, unlocked_device):
     cid = _draft(client)
     r = client.post("/api/media/" + cid + "/publish")
     d = r.get_json()
@@ -73,8 +73,10 @@ def test_publish_raises_the_one_approval_card_and_nothing_goes_out_before_it(cli
     assert recs and recs[0]["status"] == "pending"
     c = client.get("/api/media/" + cid).get_json()["card"]
     assert c["status"] == "idea" and c["privacy"] == "private", "nothing happens before the owner approves"
-    # approving the card is what publishes
-    approvals.decide(recs[0]["approval_id"], "approve", decided_by="user")
+    # approving the card is what publishes. Stephen 12-08: a risky card needs a device unlock, so a plain
+    # yes leaves it waiting and the owner's unlocked phone approves it.
+    assert approvals.decide(recs[0]["approval_id"], "approve", decided_by="user")["status"] == "pending"
+    approvals.decide(recs[0]["approval_id"], "approve", decided_by=unlocked_device)
     c = client.get("/api/media/" + cid).get_json()["card"]
     assert c["status"] == "published" and c["privacy"] == "published" and c["published_at"].startswith("This PC")
     # and a second ask for the same card is answered by the same, now used, card: no silent repeat

@@ -61,7 +61,8 @@ def test_a_send_card_is_not_approved_by_a_request_that_is_not_a_page_at_all(clie
     assert _status(card["approval_id"]) == "pending"
 
 
-def test_a_press_on_this_desktop_approves_and_its_receipt_says_so(client):
+def test_a_press_on_this_desktop_approves_and_its_receipt_says_so(client, hello_verified):
+    # Stephen 12-08: a risky card needs a device unlock; a press here approves it after Windows Hello.
     card = _card()
     r = client.post("/api/approvals/%s/decide" % card["approval_id"],
                     json={"decision": "approve", "decided_by": "owner:ui"}, headers=desk_headers())
@@ -71,9 +72,20 @@ def test_a_press_on_this_desktop_approves_and_its_receipt_says_so(client):
     assert rec["decided_by"] == "owner:ui"
     assert rec.get("decided_source") == "desktop_press"
     assert ap.get_approval(card["approval_id"]).get("decided_source") == "desktop_press"
+    assert rec.get("decided_unlock") == "windows_hello" and len(hello_verified) == 1
 
 
-def test_a_screen_only_card_is_approved_by_a_press_on_this_desktop(client):
+def test_a_press_on_this_desktop_without_windows_hello_leaves_a_risky_card_pending(client):
+    # Stephen 12-08: a risky card needs a device unlock. Hello is not present (tests/conftest), so the press alone
+    # approves nothing, and the page hears why.
+    card = _card()
+    r = client.post("/api/approvals/%s/decide" % card["approval_id"],
+                    json={"decision": "approve", "decided_by": "owner:ui"}, headers=desk_headers())
+    assert r.status_code == 403 and r.get_json()["error"] == "needs_device_unlock"
+    assert _status(card["approval_id"]) == "pending"
+
+
+def test_a_screen_only_card_is_approved_by_a_press_on_this_desktop(client, hello_verified):
     card = _card(kind="web_task_plan")
     r = client.post("/api/approvals/%s/decide" % card["approval_id"],
                     json={"decision": "approve", "decided_by": "owner:ui"}, headers=desk_headers())
@@ -141,7 +153,7 @@ def test_a_share_card_is_not_sent_by_a_press_from_another_device(client, action)
     assert _status(card["approval_id"]) == "pending"
 
 
-def test_a_share_card_is_sent_by_a_press_on_this_desktop(client):
+def test_a_share_card_is_sent_by_a_press_on_this_desktop(client, hello_verified):
     card = _share_card()
     r = client.post("/api/local-context/%s/act" % card["approval_id"],
                     json={"action": "send"}, headers=desk_headers())

@@ -61,10 +61,11 @@ def test_the_same_card_raised_again_is_not_pushed_twice():
     assert len(_drain(q)) == 1
 
 
-def test_deciding_drops_the_card_everywhere():
+def test_deciding_drops_the_card_everywhere(unlocked_device):
     rec = _card()
     pages = [feed.subscribe() for _ in range(3)]
-    ap.decide(rec["approval_id"], "approve", decided_by="owner:voice")
+    # Stephen 12-08: this email card is risky; it is approved after a device unlock (the owner's phone).
+    ap.decide(rec["approval_id"], "approve", decided_by=unlocked_device)
     for q in pages:
         (evt,) = _drain(q)
         assert evt == {"type": "resolved", "approval_id": rec["approval_id"],
@@ -81,9 +82,9 @@ def test_expiry_drops_the_card_everywhere(monkeypatch):
     assert evt["type"] == "resolved" and evt["status"] == "expired"
 
 
-def test_deciding_a_decided_card_publishes_nothing_and_does_not_win():
+def test_deciding_a_decided_card_publishes_nothing_and_does_not_win(unlocked_device):
     rec = _card()
-    first, won1 = ap.decide_with_outcome(rec["approval_id"], "approve")
+    first, won1 = ap.decide_with_outcome(rec["approval_id"], "approve", decided_by=unlocked_device)
     q = feed.subscribe()
     second, won2 = ap.decide_with_outcome(rec["approval_id"], "deny")
     assert (won1, won2) == (True, False)
@@ -98,7 +99,7 @@ def test_decide_keeps_its_old_return_shape():
     assert ap.decide("appr_missing", "deny") is None
 
 
-def test_many_simultaneous_decisions_have_exactly_one_winner():
+def test_many_simultaneous_decisions_have_exactly_one_winner(unlocked_device):
     rec = _card()
     fired = []
     ap.register_decision_hook("test_feed", fired.append)
@@ -110,7 +111,8 @@ def test_many_simultaneous_decisions_have_exactly_one_winner():
         def click(i):
             start.wait()
             results.append(ap.decide_with_outcome(
-                rec["approval_id"], "approve" if i % 2 else "deny", decided_by="tab%d" % i))
+                rec["approval_id"], "approve" if i % 2 else "deny",
+                decided_by=unlocked_device if i % 2 else "tab%d" % i))   # an approve comes from an unlocked device
 
         threads = [threading.Thread(target=click, args=(i,)) for i in range(12)]
         for t in threads:
@@ -139,12 +141,12 @@ def test_a_page_that_falls_behind_is_told_to_resync():
         [str(i) for i in range(feed.QUEUE_MAX + 1, feed.QUEUE_MAX + 5)]
 
 
-def test_a_failing_feed_never_fails_an_approval(monkeypatch):
+def test_a_failing_feed_never_fails_an_approval(monkeypatch, unlocked_device):
     monkeypatch.setattr(feed, "card_pending", lambda r: 1 / 0)
     monkeypatch.setattr(feed, "card_resolved", lambda r: 1 / 0)
     rec = _card()
     assert rec["status"] == "pending"
-    assert ap.decide(rec["approval_id"], "approve")["status"] == "approved"
+    assert ap.decide(rec["approval_id"], "approve", decided_by=unlocked_device)["status"] == "approved"
 
 
 def test_an_unsubscribed_page_gets_nothing():

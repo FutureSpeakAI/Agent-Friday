@@ -59,6 +59,11 @@ def cards(tv):
             if (c.get("payload") or {}).get("device_id") == tv.id]
 
 
+# Stephen 12-08: the keep-this-device card is classed as risky (no class of its own, so outward), so the
+# owner's press is confirmed with Windows Hello (a synthetic Verified, tests/conftest).
+pytestmark = pytest.mark.usefixtures("hello_verified")
+
+
 def press(card):
     with pressed():
         rec, won = ap.decide_with_outcome(card["approval_id"], "approve", decided_by="owner:ui")

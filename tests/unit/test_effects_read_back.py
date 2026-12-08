@@ -112,7 +112,7 @@ def test_the_tool_call_hands_what_it_read_back_to_the_loop(monkeypatch):
     assert agent._take_verified() == [{"kind": "calendar", "ref": "e-synthetic"}]
     assert agent._take_verified() == [], "taken once"
 
-def test_a_sent_email_found_in_sent_is_marked_verified(tmp_path, monkeypatch):
+def test_a_sent_email_found_in_sent_is_marked_verified(tmp_path, monkeypatch, unlocked_device):
     from agent_friday.services import approvals
     from agent_friday.services import gmail_send as gs
     monkeypatch.setattr(approvals, "APPROVALS_FILE", tmp_path / "approvals.json")
@@ -140,7 +140,7 @@ def test_a_sent_email_found_in_sent_is_marked_verified(tmp_path, monkeypatch):
     import googleapiclient.discovery as disc
     monkeypatch.setattr(disc, "build", lambda *a, **k: _Svc(), raising=False)
     aid = gs.request_send(to="someone@example.test", subject="Synthetic", body="Synthetic text.")["approval_id"]
-    approvals.decide(aid, "approve")
+    approvals.decide(aid, "approve", decided_by=unlocked_device)   # Stephen 12-08: after a device unlock
     out = gs.send(aid)
     assert out.get("verified") is True
     assert gs.outbox()[0].get("verified") is True

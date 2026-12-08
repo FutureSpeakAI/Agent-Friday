@@ -51,7 +51,8 @@ def _parsed(i=0):
     return email.message_from_bytes(base64.urlsafe_b64decode(SENT[i]["raw"]))
 
 
-def test_reply_threads_and_carries_formatting_and_attachment():
+# Stephen 12-08: a send card is risky; these approve it after a device unlock (the owner's phone).
+def test_reply_threads_and_carries_formatting_and_attachment(unlocked_device):
     att = gs.store_attachment(b"%PDF-1.4 plan", "plan.pdf", "application/pdf")
     aid = gs.request_send(to="ada@example.com", subject="Re: Plans", body="Sounds good.",
                           html="<p><b>Sounds good.</b></p>", thread_id="t9",
@@ -61,7 +62,7 @@ def test_reply_threads_and_carries_formatting_and_attachment():
     assert "reply in an existing conversation" in card["action_description"]
     assert "plan.pdf" in card["action_description"]
     assert SENT == []                                  # asking sends nothing
-    approvals.decide(aid, "approve")
+    approvals.decide(aid, "approve", decided_by=unlocked_device)
     gs.send(aid)
     assert SENT[0]["threadId"] == "t9"
     m = _parsed()
@@ -72,20 +73,20 @@ def test_reply_threads_and_carries_formatting_and_attachment():
     assert pdf.get_payload(decode=True) == b"%PDF-1.4 plan" and pdf.get_filename() == "plan.pdf"
 
 
-def test_attachment_swapped_after_approval_is_refused(tmp_path):
+def test_attachment_swapped_after_approval_is_refused(tmp_path, unlocked_device):
     att = gs.store_attachment(b"original", "a.txt", "text/plain")
     aid = gs.request_send(to="ada@example.com", subject="S", body="B", attachments=[att])["approval_id"]
-    approvals.decide(aid, "approve")
+    approvals.decide(aid, "approve", decided_by=unlocked_device)
     (tmp_path / att["sha256"]).write_bytes(b"something else")
     with pytest.raises(gs.SendRefused):
         gs.send(aid)
     assert SENT == []
 
 
-def test_thread_retargeted_after_approval_is_refused():
+def test_thread_retargeted_after_approval_is_refused(unlocked_device):
     aid = gs.request_send(to="ada@example.com", subject="Re: x", body="B", thread_id="t1",
                           in_reply_to="<a@m>")["approval_id"]
-    approvals.decide(aid, "approve")
+    approvals.decide(aid, "approve", decided_by=unlocked_device)
     recs = approvals._read_store()
     for r in recs:
         if r["approval_id"] == aid:

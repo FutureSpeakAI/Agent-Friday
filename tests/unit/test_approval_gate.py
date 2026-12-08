@@ -112,11 +112,12 @@ class TestGateAction:
         assert second["status"] == "pending"
         assert first["approval"]["approval_id"] == second["approval"]["approval_id"]
 
-    def test_approved_then_gate_action_reports_approved_once_then_auto_approved(self):
+    def test_approved_then_gate_action_reports_approved_once_then_auto_approved(self, unlocked_device):
         pending = approvals.gate_action(kind="test", subject_type="widget", subject_id="w4",
                                         title="Send it", action_description="Send an email")
         aid = pending["approval"]["approval_id"]
-        approvals.decide(aid, "approve")
+        # Stephen 12-08: an email card is risky; it is approved after a device unlock (the owner's phone).
+        approvals.decide(aid, "approve", decided_by=unlocked_device)
 
         first_after = approvals.gate_action(kind="test", subject_type="widget", subject_id="w4",
                                             title="Send it", action_description="Send an email")
@@ -151,11 +152,13 @@ class TestDecide:
             kind="test", subject_type="widget", subject_id=subject_id,
             title="Send it", action_description="Send an email to the client")
 
-    def test_approve_sets_status_and_metadata(self):
+    def test_approve_sets_status_and_metadata(self, unlocked_device):
         appr = self._pending()
-        out = approvals.decide(appr["approval_id"], "approve", decided_by="owner", note="looks fine")
+        # Stephen 12-08: a plain owner yes leaves a risky card pending; the owner's unlocked phone approves it.
+        assert approvals.decide(appr["approval_id"], "approve", decided_by="owner")["status"] == "pending"
+        out = approvals.decide(appr["approval_id"], "approve", decided_by=unlocked_device, note="looks fine")
         assert out["status"] == "approved"
-        assert out["decided_by"] == "owner"
+        assert out["decided_by"] == unlocked_device and out["decided_unlock"] == "device"
         assert out["decision_note"] == "looks fine"
         assert out["decided_at"] is not None
 
@@ -172,12 +175,12 @@ class TestDecide:
     def test_unknown_approval_returns_none(self):
         assert approvals.decide("appr_nope", "approve") is None
 
-    def test_deciding_an_already_decided_card_is_a_noop(self):
+    def test_deciding_an_already_decided_card_is_a_noop(self, unlocked_device):
         appr = self._pending()
-        first = approvals.decide(appr["approval_id"], "approve", decided_by="a")
+        first = approvals.decide(appr["approval_id"], "approve", decided_by=unlocked_device)
         second = approvals.decide(appr["approval_id"], "deny", decided_by="b")
         assert second["status"] == "approved"  # unchanged — 'deny' never applied
-        assert second["decided_by"] == "a"
+        assert second["decided_by"] == unlocked_device
 
     def test_auto_approved_card_cannot_be_re_decided(self):
         appr = approvals.create_approval(kind="test", subject_type="widget", subject_id="s2",
@@ -186,24 +189,24 @@ class TestDecide:
         out = approvals.decide(appr["approval_id"], "deny")
         assert out["status"] == "auto_approved"  # decide() can't move a non-pending card
 
-    def test_decision_hook_fires_on_approve(self):
+    def test_decision_hook_fires_on_approve(self, unlocked_device):
         seen = []
         approvals.register_decision_hook("hook_test_kind", seen.append)
         appr = approvals.create_approval(kind="hook_test_kind", subject_type="widget",
                                          subject_id="s3", title="Send it",
                                          action_description="Send an email")
-        approvals.decide(appr["approval_id"], "approve")
+        approvals.decide(appr["approval_id"], "approve", decided_by=unlocked_device)
         assert len(seen) == 1
         assert seen[0]["status"] == "approved"
 
-    def test_broken_hook_never_raises_to_caller(self):
+    def test_broken_hook_never_raises_to_caller(self, unlocked_device):
         def _boom(_approval):
             raise RuntimeError("hook exploded")
         approvals.register_decision_hook("boom_kind", _boom)
         appr = approvals.create_approval(kind="boom_kind", subject_type="widget",
                                          subject_id="s4", title="Send it",
                                          action_description="Send an email")
-        out = approvals.decide(appr["approval_id"], "approve")  # must not raise
+        out = approvals.decide(appr["approval_id"], "approve", decided_by=unlocked_device)  # must not raise
         assert out["status"] == "approved"
 
 

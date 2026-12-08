@@ -29,6 +29,19 @@ from agent_friday.services import platforms as preg
 from agent_friday.services import publisher as pub
 from agent_friday.services.platforms import base as pbase
 
+# Stephen 12-08: publishing is risky, so its card is approved after a device unlock: the owner's synthetic
+# unlocked phone (tests/conftest). A decline needs no unlock.
+_UNLOCK = {}
+
+
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_device):
+    """The owner's synthetic unlocked phone (tests/conftest unlocked_device), for the helpers and calls below."""
+    _UNLOCK["by"] = unlocked_device
+    yield
+    _UNLOCK.clear()
+
+
 BODY = "Gate proof: these exact words, and nothing else."
 PAST = "2026-07-01T09:00:00Z"
 
@@ -94,7 +107,7 @@ def _draft(client, body=BODY, platforms=("mock",)):
 def _decide(post_id, decision):
     cards = _cards(post_id)
     assert cards, "no card was raised"
-    ap.decide(cards[0]["approval_id"], decision, decided_by="owner")
+    ap.decide(cards[0]["approval_id"], decision, decided_by=_UNLOCK["by"] if decision == "approve" else "owner")
     return cards[0]
 
 

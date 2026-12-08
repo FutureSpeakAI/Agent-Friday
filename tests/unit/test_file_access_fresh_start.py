@@ -27,6 +27,10 @@ ROOT = Path(__file__).resolve().parents[2]
 TEXT = ("The old permissions file, which has a line no current key signed, is set "
         "aside unchanged; you start with no file permissions and grant again")
 
+# Stephen 12-08: the fresh-start card is classed as risky (no class of its own, so outward), so the owner's
+# press is confirmed with Windows Hello (a synthetic Verified, tests/conftest).
+pytestmark = pytest.mark.usefixtures("hello_verified")
+
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):

@@ -139,7 +139,8 @@ def test_the_tool_is_outward_with_the_ring_of_its_sibling_and_is_registered_like
     assert goals._GRANT_LABELS["delete_calendar_event"] == "Delete calendar events"
 
 
-def test_the_tool_waits_on_a_card_that_names_the_event_and_a_typed_yes_deletes_nothing(gate, monkeypatch):
+def test_the_tool_waits_on_a_card_that_names_the_event_and_a_typed_yes_deletes_nothing(gate, monkeypatch,
+                                                                                        unlocked_device):
     """BD2 (2026-12-07): a typed yes never approves an outward step; the card does, and it runs once."""
     from agent_friday.services import approval_executor
     monkeypatch.setattr(approval_executor, "_post_back", lambda *a: None)
@@ -152,7 +153,8 @@ def test_the_tool_waits_on_a_card_that_names_the_event_and_a_typed_yes_deletes_n
     assert gate.deleted == [], "nothing is deleted before the card is approved"
     agent._execute_tool("delete_calendar_event", {"event_id": "ev42"}, session_ctx=_turn("yes"))
     assert gate.deleted == [], "a typed yes deleted the event"
-    approvals.decide(card["approval_id"], "approve")
+    # Stephen 12-08: the card is approved after a device unlock (the owner's phone).
+    approvals.decide(card["approval_id"], "approve", decided_by=unlocked_device)
     assert gate.deleted == [("primary", "ev42")]
 
 

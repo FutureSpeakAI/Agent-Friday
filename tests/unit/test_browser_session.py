@@ -211,7 +211,7 @@ def test_friday_never_ticks_a_certification(sess, server):
     assert sess.call(lambda: sess._locator(c).is_checked()) is False
 
 
-def test_a_payment_field_waits_for_a_card_and_the_number_is_not_stored(sess, server, tmp_path):
+def test_a_payment_field_waits_for_a_card_and_the_number_is_not_stored(sess, server, tmp_path, unlocked_device):
     out = bs.tool_open(server + "/pay")
     card = _num(out, "Card number")
     assert action_gate.classify("browser_type", {"element": card, "text": "4"})[0] == "outward"
@@ -222,7 +222,8 @@ def test_a_payment_field_waits_for_a_card_and_the_number_is_not_stored(sess, ser
     assert "4111 1111 1111 1111" not in stored and "4111111111111111" not in stored
     [rec] = _pending()
     assert rec["payload"]["value"] == "•••• 1111"
-    approvals.decide(rec["approval_id"], "approve")
+    # Stephen 12-08: a submit or payment card is risky; it is approved after a device unlock (the phone).
+    approvals.decide(rec["approval_id"], "approve", decided_by=unlocked_device)
     assert sess.call(lambda: sess._locator(card).input_value()) == "4111 1111 1111 1111"
     assert not _Handler.posts, "filling a payment field must not submit it"
 
@@ -269,12 +270,12 @@ def test_a_submit_click_without_an_approved_card_does_not_submit(sess, server):
     assert _Handler.posts == []
 
 
-def test_an_approved_card_submits_exactly_the_previewed_values(sess, server):
+def test_an_approved_card_submits_exactly_the_previewed_values(sess, server, unlocked_device):
     out = _fill_form(server)
     res = json.loads(bs.tool_click(_num(out, "Submit application")))
     [rec] = _pending()
     assert rec["approval_id"] == res["approval_id"]
-    approvals.decide(rec["approval_id"], "approve")
+    approvals.decide(rec["approval_id"], "approve", decided_by=unlocked_device)
     assert len(_Handler.posts) == 1
     posted = _Handler.posts[0]
     shown = {f["field"]: f["value"] for f in rec["payload"]["fields"]}
@@ -285,14 +286,14 @@ def test_an_approved_card_submits_exactly_the_previewed_values(sess, server):
     assert approvals.get_approval(rec["approval_id"])["consumed"]
 
 
-def test_a_form_changed_after_approval_is_not_submitted(sess, server):
+def test_a_form_changed_after_approval_is_not_submitted(sess, server, unlocked_device):
     out = _fill_form(server)
     btn = _num(out, "Submit application")
     bs.tool_click(btn)
     [rec] = _pending()
     # The page (or anything else) changes a value after the card was raised.
     sess.call(lambda: sess._page.fill("input[name=email]", "someone@else.example"))
-    approvals.decide(rec["approval_id"], "approve")
+    approvals.decide(rec["approval_id"], "approve", decided_by=unlocked_device)
     assert _Handler.posts == [], "a changed form went out on an old approval"
     fresh = _pending()
     assert fresh and "someone@else.example" in fresh[-1]["description"]

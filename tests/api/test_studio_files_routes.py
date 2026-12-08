@@ -202,7 +202,8 @@ def _request(client, **body):
     return j["approval_id"]
 
 
-def test_delete_waits_for_approval_then_recycles(client, docs, monkeypatch):
+def test_delete_waits_for_approval_then_recycles(client, docs, monkeypatch, hello_verified):
+    # Stephen 12-08: deleting the owner's file is risky, so the press is confirmed with Windows Hello.
     recycled = []
     monkeypatch.setattr(sf, "_recycle", lambda p: recycled.append(p.name))
     aid = _request(client, op="delete", root="documents", path="notes.md")

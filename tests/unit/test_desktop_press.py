@@ -129,7 +129,8 @@ def test_a_body_cannot_name_another_channel_or_a_server_label(label):
         assert sc.decided_by(request, label) == "owner"
 
 
-def test_a_press_is_granted_to_its_own_card_only(store):
+def test_a_press_is_granted_to_its_own_card_only(store, hello_verified):
+    # Stephen 12-08: this card is risky, so the verified press is confirmed with Windows Hello.
     """A decision hook running inside the press's request cannot spend the press on another card."""
     mine, other = _card(kind="web_task_plan", sid="mine"), _card(kind="web_task_plan", sid="other")
     with _ctx(_desk()):
@@ -181,7 +182,8 @@ def test_voice_typed_and_message_approvals_never_approve_a_screen_only_card(stor
     assert won is False and rec["status"] == "pending", label
 
 
-def test_a_verified_press_approves_a_screen_only_card(store):
+def test_a_verified_press_approves_a_screen_only_card(store, hello_verified):
+    # Stephen 12-08: this card is risky, so the verified press is confirmed with Windows Hello.
     card = _card(kind="web_task_plan")
     with _ctx(_desk()):
         from flask import request
@@ -199,7 +201,8 @@ def _stored(aid):
     return next(r for r in rows if r.get("approval_id") == aid)
 
 
-def test_the_receipt_of_a_desktop_press_says_desktop_press(store):
+def test_the_receipt_of_a_desktop_press_says_desktop_press(store, hello_verified):
+    # Stephen 12-08: this card is risky, so the verified press is confirmed with Windows Hello.
     card = _card()
     with _ctx(_desk()):
         from flask import request

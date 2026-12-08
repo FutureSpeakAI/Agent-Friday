@@ -99,7 +99,8 @@ def test_a_claimed_owner_approval_installs_nothing(client, skills):
     assert not _installed(skills["root"])
 
 
-def test_the_owners_press_installs_exactly_what_the_card_showed(client, skills):
+# Stephen 12-08: an install card is risky, so the owner's press is confirmed with Windows Hello (hello_verified).
+def test_the_owners_press_installs_exactly_what_the_card_showed(client, skills, hello_verified):
     aid = _upload(client, _zip(extra={"weekly-tidy/run.py": "print('hi')"})).get_json()["approval_id"]
     r = client.post("/api/approvals/%s/decide" % aid, json={"decision": "approve", "decided_by": "owner:ui"},
                     headers=_press())
@@ -114,7 +115,7 @@ def test_the_owners_press_installs_exactly_what_the_card_showed(client, skills):
     assert approvals.get_approval(aid)["consumed"] is True
 
 
-def test_a_held_install_says_so_in_fixed_words(client, skills, monkeypatch):
+def test_a_held_install_says_so_in_fixed_words(client, skills, hello_verified, monkeypatch):
     """The card and the notice say the checkpoint held it; the exception's own text (which can
     quote a path or an OS error) is not shown."""
     def held(action, **kw):
@@ -178,7 +179,7 @@ def test_a_procedure_too_long_to_show_in_full_is_refused(client, skills, monkeyp
     assert not _installed(skills["root"])
 
 
-def test_an_install_whose_target_changed_after_the_card_installs_nothing(client, skills):
+def test_an_install_whose_target_changed_after_the_card_installs_nothing(client, skills, hello_verified):
     aid = _upload(client, _zip()).get_json()["approval_id"]
     # The owner (or anything) makes a skill folder of that name after the card said "Install".
     (skills["root"] / "weekly-tidy").mkdir(parents=True)

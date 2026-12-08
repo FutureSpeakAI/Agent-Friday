@@ -16,6 +16,19 @@ from agent_friday.governance import action_gate as ag
 from agent_friday.services import action_journal as journal
 from agent_friday.services import agent, approvals as ap, desktop_bus, item_actions as ia
 
+# Stephen 12-08: an Undo card changes something outside Friday (it deletes or remakes an event, a task, a
+# file), so it is approved after a device unlock: the owner's synthetic unlocked phone (tests/conftest).
+_UNLOCK = {}
+
+
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_device):
+    """The owner's synthetic unlocked phone (tests/conftest unlocked_device), for the helpers and calls below."""
+    _UNLOCK["by"] = unlocked_device
+    yield
+    _UNLOCK.clear()
+
+
 _ids = itertools.count(1)
 
 
@@ -144,7 +157,7 @@ def _undo_on_card(receipt_id):
     """Ask for Undo, approve its card, wait for it to run. Returns the undo's receipt."""
     out = ia.undo(receipt_id)
     assert out["status"] == "pending_approval", out
-    ap.decide_with_outcome(out["approval_id"], "approve", decided_by="owner")
+    ap.decide_with_outcome(out["approval_id"], "approve", decided_by=_UNLOCK["by"])
     done = ia.wait_for(out["approval_id"], 10)
     assert done and done["status"] == "complete", done
     return done
@@ -258,7 +271,7 @@ def test_an_event_that_gained_guests_is_not_deleted_by_undo(world):
     new = [k for k in cal.store if k.startswith("new")][0]
     cal.store[new]["attendees"] = [{"email": "guest@example.com"}]
     out = ia.undo(rid)
-    ap.decide_with_outcome(out["approval_id"], "approve", decided_by="owner")
+    ap.decide_with_outcome(out["approval_id"], "approve", decided_by=_UNLOCK["by"])
     done = ia.wait_for(out["approval_id"], 10)
     assert done and done["status"] == "failed" and new in cal.store, "guests would be cancelled on silently"
 
@@ -367,7 +380,7 @@ def test_a_decided_card_keeps_no_title_and_its_kept_text_never_had_one(world):
     pending = ap.get_approval(out["approval_id"])
     assert "Lunch with Dana" not in pending["action_description"], "the kept text (dissent input) names none"
     assert any("Lunch with Dana" in line for line in pending["payload"]["lines"]), "the live card does"
-    ap.decide_with_outcome(out["approval_id"], "approve", decided_by="owner")
+    ap.decide_with_outcome(out["approval_id"], "approve", decided_by=_UNLOCK["by"])
     assert ia.wait_for(out["approval_id"], 10)
     decided = ap.get_approval(out["approval_id"])
     assert "Lunch with Dana" not in json.dumps(decided, ensure_ascii=False), "a decided card keeps no title"

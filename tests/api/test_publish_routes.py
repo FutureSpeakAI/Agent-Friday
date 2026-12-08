@@ -72,13 +72,14 @@ def test_the_preview_is_served_sandboxed_from_staging_only(client):
     assert client.get("/api/publish/preview/not-a-staging/index.html").status_code == 404
 
 
-def test_list_and_unpublish(client, monkeypatch):
+def test_list_and_unpublish(client, monkeypatch, unlocked_device):
     from agent_friday.governance import action_gate
     monkeypatch.setattr(action_gate, "record_external", lambda *a, **k: None)
     pw.register()
     rec = art.put(CID, kind="markdown", title="Letter", content="# hi\n")
     d = client.post("/api/publish/request", json={"conversation_id": CID, "artifact_id": rec["id"]}).get_json()
-    approvals.decide(d["approval"]["approval_id"], "approve")
+    # Stephen 12-08: publishing is risky, so the card is approved on the owner's unlocked phone.
+    approvals.decide(d["approval"]["approval_id"], "approve", decided_by=unlocked_device)
     listed = client.get("/api/publish/list").get_json()["published"]
     assert [p["slug"] for p in listed] == ["letter"]
     r = client.post("/api/publish/letter/unpublish")
