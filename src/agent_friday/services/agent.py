@@ -750,7 +750,7 @@ CLAUDE_TOOLS = [
          "offset": {"type": "integer", "description": "1-based line to start from (default 1). Use the offset a previous page named to continue."},
          "limit": {"type": "integer", "description": "Maximum lines to return (default and ceiling 2,000)."}},
          "required": ["path"]}},
-    {"name": "search_files", "description": "Find local filenames in Documents, Downloads, Desktop and Friday creations (roots configurable in Settings), never the vault. content_query searches md/txt and already-read PDF/docx text, not other binaries. Returns path, name, size (bytes) and modification time, at most `limit` rows; `count` says how many matched in all. To count what is in one folder, pass root and no query, and quote in_this_folder.count.",
+    {"name": "search_files", "description": "Find local filenames in Documents, Downloads, Desktop and Friday creations (roots configurable in Settings), never the vault. content_query searches md/txt and already-read PDF/docx text, not other binaries. Returns path, name, size and modification time.",
      "input_schema": {"type": "object", "properties": {
          "query": {"type": "string", "description": "Filename substring/fuzzy match, e.g. 'resume' or 'cv'. Blank lists a root's newest files."},
          "root": {"type": "string", "description": "One root: documents, downloads, desktop, creations, or a configured extra root. Default: all."},

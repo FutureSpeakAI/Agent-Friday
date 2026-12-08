@@ -26,14 +26,19 @@ import time
 import urllib.request
 from pathlib import Path
 
-if not os.environ.get("FRIDAY_HOME"):
-    sys.exit("set FRIDAY_HOME to a temp dir first")
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+friday_home = agent = fs = lg = None  # bound by _load_friday() once FRIDAY_HOME is checked
 
-from agent_friday.paths import friday_home  # noqa: E402
-from agent_friday.services import agent  # noqa: E402
-from agent_friday.services import file_search as fs  # noqa: E402
-from agent_friday.services import local_grounding as lg  # noqa: E402
+
+def _load_friday() -> None:
+    """Import Friday only after FRIDAY_HOME points somewhere safe, from this tree."""
+    global friday_home, agent, fs, lg
+    if not os.environ.get("FRIDAY_HOME"):
+        sys.exit("set FRIDAY_HOME to a temp dir first")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from agent_friday.paths import friday_home
+    from agent_friday.services import agent
+    from agent_friday.services import file_search as fs
+    from agent_friday.services import local_grounding as lg
 
 PAIRS = [  # (question, words the answer must contain: any one of them)
     ("How many items are on my Desktop?", ["18"]),
@@ -151,6 +156,7 @@ def correct(answer: str, want: list) -> bool:
 
 
 def main() -> int:
+    _load_friday()
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://127.0.0.1:8090")
     ap.add_argument("--model", default="gemma4:e2b-fridayweaver-2.0")
