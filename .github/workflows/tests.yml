@@ -25,7 +25,12 @@ jobs:
     # it runs the red-evidence job instead of the full matrix.
     if: ${{ github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'red-evidence') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    # Windows runs the same suites about 1.5x slower: main's py3.11 job took
+    # 78 min (unit + API alone 71 min), and PR heads reached 82.7 min of
+    # unit + API before the old 90-min cap cancelled them mid-integration
+    # (#1251, #1260 on 12-07/08). 150 keeps a real hang bounded; Ubuntu
+    # (about 30 min) keeps 90.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 150 || 90 }}
     strategy:
       fail-fast: false
       matrix:
