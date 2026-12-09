@@ -186,6 +186,8 @@ async function page(browser, port, w, h) {
     await check('offline: one chip, held work listed by name, Cancel removes one', async () => {
       const chip = off.p.locator('[data-testid="shell-offline"]');
       assert.match(await chip.innerText(), /^Offline · on this PC · 3 held$/);
+      const font = l => l.evaluate(e => getComputedStyle(e).fontFamily + ' ' + getComputedStyle(e).fontSize);
+      assert.equal(await font(chip), await font(off.p.locator('[data-testid="shell-who"]')), 'the offline chip is set like the other chips');
       await chip.click();
       const held = off.p.locator('[data-testid="shell-held"]');
       await held.getByText('News refresh', { exact: true }).waitFor();

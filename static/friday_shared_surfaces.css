@@ -220,7 +220,7 @@ body.friday-experience-enabled .friday-surface-error { border: 1px solid color-m
 body.friday-experience-enabled .friday-surface-error > div:first-child { font: 500 15px/1.6 var(--fr-font-body) !important; color: var(--fr-error) !important; }
 body.friday-experience-enabled .friday-surface-error button { min-height: 36px; margin-top: 16px !important; }
 body.friday-experience-enabled :is(.sc-msgline.bad, .sc-msg.note[role="alert"]) { padding: 12px; border-left: 2px solid var(--fr-error); border-radius: 5px; color: var(--fr-text); background: color-mix(in srgb, var(--fr-error) 7%, var(--fr-surface)); }
-body.friday-experience-enabled [data-friday-connection-state] { padding: 6px 10px !important; font: 11px/1.4 var(--fr-font-mono) !important; text-shadow: none !important; }
+body.friday-experience-enabled [data-friday-connection-state]:not(.fs-chip) { padding: 6px 10px !important; font: 11px/1.4 var(--fr-font-mono) !important; text-shadow: none !important; }
 
 @media (max-width: 900px) {
   body.friday-experience-enabled .sc-head { padding: 16px 20px; }
