@@ -321,3 +321,86 @@ def test_the_deep_seat_preflight_names_what_is_missing(tmp_path):
     # No declared engine is fine (the arbiter's default engine order applies).
     assert C.deep_seat_ready("m", {"gguf": str(gguf)}, {})[0] is True
     assert C.deep_seat_ready("", {"gguf": str(gguf)}, {})[0] is False
+
+
+# ── --with-arbiter: the deep turn's lease is given back before the run ends ──
+
+def test_the_arbiter_is_settled_only_with_no_lease_and_the_default_plan():
+    assert C.arbiter_settled({"state": "DEFAULT", "lease": None})[0] is True
+    r = C.arbiter_settled({"state": "LEASED", "lease": {"kind": "heavy_turn", "displaced": ["fw2"]}})
+    assert r[0] is False and "heavy_turn" in r[1], r
+    # Lease gone but the parked seats not yet back.
+    r = C.arbiter_settled({"state": "RESTORING", "lease": None})
+    assert r[0] is False and "RESTORING" in r[1], r
+    assert C.arbiter_settled(None)[0] is False
+    assert C.arbiter_settled({})[0] is False
+
+
+# ── --with-arbiter: the scratch Friday can run the seats it is asked to (Dispatch 12-08 09:15) ──
+
+import offline_mvp_acceptance as A  # noqa: E402
+
+
+def test_a_seat_with_no_declared_engine_gets_the_owners_default_engine(tmp_path):
+    """FW2's store record names no engine, so a scratch arbiter looked for one
+    in the empty scratch runtime. The scratch copy names the owner's default
+    engine instead; a declared engine is never replaced."""
+    eng = tmp_path / "llama.cpp" / "llama-server.exe"
+    store = {"version": 1, "models": {
+        "fw2": {"path": "w.gguf", "engine": None},
+        "bonsai": {"path": "b.gguf", "engine": "C:/x/llama.cpp-bonsai/llama-server.exe"}}}
+    out = A.scratch_seat_store(store, str(eng))
+    assert out["models"]["fw2"]["engine"] == str(eng)
+    assert out["models"]["bonsai"]["engine"] == "C:/x/llama.cpp-bonsai/llama-server.exe"
+    assert store["models"]["fw2"]["engine"] is None            # the owner's record is not touched
+    assert A.scratch_seat_store(store, None)["models"]["fw2"]["engine"] is None
+
+
+def test_the_scratch_runtime_gets_the_owners_machine_profile(tmp_path):
+    """The plan (rp.plan) is a pure function of the machine profile: without it
+    the scratch arbiter planned a different machine and pinned the 27B at boot."""
+    src, dst = tmp_path / "owner", tmp_path / "scratch"
+    src.mkdir()
+    for n in ("endpoints.json", "hardware-profile.json", "calibration.json", "measurements.json", "other.json"):
+        (src / n).write_text("{}", encoding="utf-8")
+    copied = A.copy_residency(src, dst)
+    assert sorted(copied) == ["calibration.json", "endpoints.json", "hardware-profile.json", "measurements.json"]
+    assert not (dst / "other.json").exists()
+
+
+def test_the_scratch_friday_reads_laya_from_the_owners_model_cache_without_the_network(tmp_path):
+    hub = tmp_path / "hub"
+    hub.mkdir()
+    env = A.child_env(tmp_path / "scratch", 1, hf_hub=hub)
+    assert env["HF_HUB_CACHE"] == str(hub)
+    assert env["HF_HUB_OFFLINE"] == "1" and env["TRANSFORMERS_OFFLINE"] == "1"
+    assert "HF_HOME" not in env
+    assert "HF_HUB_CACHE" not in A.child_env(tmp_path / "scratch2", 1, hf_hub=tmp_path / "missing")
+
+
+class _Inst:
+    """A scratch instance whose arbiter answers 'busy' and then stops answering."""
+    def __init__(self):
+        self.calls = 0
+
+    def _req(self, *a, **k):
+        self.calls += 1
+        if self.calls > 1:
+            raise OSError("refused")
+        import io
+
+        class R(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *x):
+                return False
+        return R(json.dumps({"arbiter": {"state": "TRANSITIONING", "lease": None}}).encode())
+
+
+def test_the_settle_report_keeps_the_last_real_arbiter_reason():
+    """12-08: the last poll hit a server going down, and 'status unreadable'
+    replaced the real reason (the arbiter never got back to its plan)."""
+    out = A.settle_arbiter(_Inst(), limit_s=1, every_s=0.2)
+    assert "TRANSITIONING" in out["why"], out
+    assert out["state"] == "TRANSITIONING", out

@@ -364,6 +364,20 @@ def deep_seat_ready(model_id: str, seat_files: Optional[dict], record: Optional[
     return True, "%s: weights and engine found" % model_id
 
 
+def arbiter_settled(status: Optional[dict]):
+    """Has the arbiter given the deep turn's lease back and put the parked
+    seats back? (ok, why). `status` is /api/arbiter/status -> arbiter."""
+    if not status:
+        return False, "no arbiter status"
+    lease = status.get("lease")
+    if lease:
+        return False, "a lease is still held (%s)" % (lease.get("kind") or lease.get("holder") or "?")
+    state = str(status.get("state") or "")
+    if state != "DEFAULT":
+        return False, "the arbiter is %s, not back to its plan" % (state or "in no state")
+    return True, "no lease held; the arbiter is back to its plan"
+
+
 # ── the report ─────────────────────────────────────────────────────────────
 
 def table(results: List[dict], header: str = "") -> str:

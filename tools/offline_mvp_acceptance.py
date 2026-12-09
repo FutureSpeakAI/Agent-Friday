@@ -56,6 +56,12 @@ sys.path.insert(0, str(HERE))
 import offline_mvp_checks as C  # noqa: E402
 
 OWNER_HOME = Path(os.path.expanduser("~")) / ".friday"
+#: The owner's Hugging Face cache, where Laya's model already is. The scratch
+#: Friday reads it offline (HF_HUB_OFFLINE): nothing is downloaded or updated.
+OWNER_HF_HUB = Path(os.path.expanduser("~")) / ".cache" / "huggingface" / "hub"
+#: The residency files the plan is computed from (rp.plan is a pure function
+#: of the machine profile) plus the seats already running. Copied, not linked.
+RESIDENCY_FILES = ("endpoints.json", "hardware-profile.json", "calibration.json", "measurements.json")
 _SECRET_HINTS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSPHRASE", "CREDENTIAL")
 _PROFILE_VARS = {"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH",
                  "TEMP", "TMP", "TMPDIR"}
@@ -133,13 +139,37 @@ def write_settings(home: Path, as_live: bool) -> Dict[str, object]:
     (home / "settings.json").write_text(json.dumps(s, indent=1), encoding="utf-8")
     (home / "install_choices.json").write_text('{"install": "existing", "decided_at": "offline MVP run"}',
                                                encoding="utf-8")
-    src = OWNER_HOME / "runtime" / "residency" / "endpoints.json"
-    if src.is_file():
-        dst = home / "runtime" / "residency"
-        dst.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, dst / "endpoints.json")
-        notes["seats"] = json.loads(src.read_text(encoding="utf-8")).get("endpoints")
+    res = OWNER_HOME / "runtime" / "residency"
+    notes["residency_copied"] = copy_residency(res, home / "runtime" / "residency")
+    if (res / "endpoints.json").is_file():
+        notes["seats"] = json.loads((res / "endpoints.json").read_text(encoding="utf-8-sig")).get("endpoints")
     return notes
+
+
+def copy_residency(src: Path, dst: Path) -> List[str]:
+    """Copy the plan's inputs and the running seats' endpoints into the scratch
+    runtime, so a scratch arbiter plans the same machine the owner's does."""
+    out = []
+    for name in RESIDENCY_FILES:
+        if (src / name).is_file():
+            dst.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src / name, dst / name)
+            out.append(name)
+    return out
+
+
+def scratch_seat_store(store: dict, default_engine: Optional[str]) -> dict:
+    """The owner's model store as the scratch Friday gets it. A record with no
+    declared engine would resolve one under runtime_dir(), the empty scratch
+    runtime, so it names the owner's default engine (the binary the owner's
+    arbiter tries first) by absolute path. Declared engines are kept. The
+    owner's dict is not changed."""
+    out = json.loads(json.dumps(store))
+    if default_engine:
+        for rec in (out.get("models") or {}).values():
+            if isinstance(rec, dict) and not str(rec.get("engine") or "").strip():
+                rec["engine"] = default_engine
+    return out
 
 
 def arbiter_preflight(python: str, tree: Path, env: Dict[str, str], home: Path, notes: dict):
@@ -153,27 +183,93 @@ def arbiter_preflight(python: str, tree: Path, env: Dict[str, str], home: Path, 
         return False, "the owner has no model store (%s)" % src
     dst = home / "runtime" / "models"
     dst.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, dst / "models.json")
+    engine = OWNER_HOME / "runtime" / "llama.cpp" / "llama-server.exe"
+    store = scratch_seat_store(json.loads(src.read_text(encoding="utf-8-sig")),
+                               str(engine) if engine.is_file() else None)
+    (dst / "models.json").write_text(json.dumps(store, indent=1), encoding="utf-8")
     model = str((notes.get("deep_seat") or {}).get("model") or "")
+    # The deep seat, and every seat already running: the scratch arbiter adopts
+    # those and must be able to start them again after the deep turn parks them.
+    models = [model] + [m for m in (notes.get("seats") or {}) if m and m != model]
     code = ("import json,sys\n"
             "from agent_friday.services import model_store as ms\n"
-            "m=sys.argv[1]\n"
-            "print(json.dumps({'files': ms.seat_file_map().get(m), 'record': ms.get(m) or {},"
+            "fm=ms.seat_file_map()\n"
+            "print(json.dumps({'seen': {m: {'files': fm.get(m), 'record': ms.get(m) or {}} for m in sys.argv[1:]},"
             " 'store': str(ms.registry_path())}))\n")
     try:
-        r = subprocess.run([python, "-c", code, model], cwd=str(tree), env={**env, "PYTHONPATH": str(tree / "src")},
+        r = subprocess.run([python, "-c", code] + models, cwd=str(tree), env={**env, "PYTHONPATH": str(tree / "src")},
                            capture_output=True, text=True, timeout=120)
         seen = json.loads((r.stdout or "").strip().splitlines()[-1])
     except Exception as e:
         return False, "preflight could not read the scratch model store: %s" % (str(e)[:200],)
     if Path(seen.get("store") or "") != dst / "models.json":
         return False, "the scratch instance reads a different model store (%s)" % seen.get("store")
-    return C.deep_seat_ready(model, seen.get("files"), seen.get("record"))
+    whys = []
+    for m in models:
+        got = (seen.get("seen") or {}).get(m) or {}
+        ok, why = C.deep_seat_ready(m, got.get("files"), got.get("record"))
+        if not ok:
+            return False, why
+        whys.append(why)
+    return True, "; ".join(whys)
 
 
-def child_env(scratch: Path, port: int) -> Dict[str, str]:
+def settle_arbiter(inst: "Instance", limit_s: int = 300, every_s: float = 5) -> dict:
+    """--with-arbiter only. A deep turn's lease is given back by the product
+    itself when the turn ends (heavy_turn.give_back), and the arbiter then puts
+    the seats it parked back. Wait for that before stopping anything, so the
+    run never ends mid-restore. Releases nothing itself."""
+    # The last status actually read is kept: a poll that fails (the scratch
+    # server going down) must not replace the arbiter's real reason (12-08).
+    end, last, why, unreadable = time.time() + limit_s, None, "no arbiter status", ""
+    while time.time() < end:
+        try:
+            with inst._req("GET", "/api/arbiter/status?fresh=1", timeout=10) as r:
+                last = (json.loads(r.read().decode("utf-8", "replace")) or {}).get("arbiter") or last
+            unreadable = ""
+        except Exception as e:
+            unreadable = "status unreadable at the last poll: %s" % (str(e)[:120],)
+        if last is not None:
+            ok, why = C.arbiter_settled(last)
+            if ok and not unreadable:
+                break
+        elif unreadable:
+            why = unreadable
+        time.sleep(every_s)
+    else:
+        why = "not settled after %d s: %s%s" % (limit_s, why,
+                                                 ("; " + unreadable) if (unreadable and last is not None) else "")
+    return {"why": why, "state": (last or {}).get("state"), "lease": (last or {}).get("lease"),
+            "resident_llama_server": (last or {}).get("resident_llama_server"),
+            "transitions": ((last or {}).get("transitions") or [])[-6:]}
+
+
+def stop_keeping_seats(root_pid: int) -> List[str]:
+    """--with-arbiter only. Stop the scratch Friday (its Python processes) but
+    never a llama-server: a seat that is up stays up for the owner's arbiter to
+    adopt at restart (RELEASE LEAD 14:17: no model process is killed by hand).
+    Returns the llama-servers that were in the scratch tree and still run."""
+    ps = ("$all = Get-CimInstance Win32_Process; $ids = @(%d); $grew = $true; "
+          "while ($grew) { $grew = $false; foreach ($p in $all) { if ($ids -contains $p.ParentProcessId -and "
+          "-not ($ids -contains $p.ProcessId)) { $ids += $p.ProcessId; $grew = $true } } }; "
+          "$all | Where-Object { $ids -contains $_.ProcessId } | ForEach-Object { [string]$_.ProcessId + '|' + $_.Name }"
+          % int(root_pid))
+    try:
+        rows = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+                              timeout=60).stdout.splitlines()
+    except Exception:
+        rows = []
+    tree = [r.strip().split("|", 1) for r in rows if "|" in r]
+    seats = ["pid %s" % pid for pid, name in tree if name.lower() == "llama-server.exe"]
+    for pid, name in reversed(tree):
+        if name.lower() != "llama-server.exe":
+            subprocess.run(["taskkill", "/PID", pid, "/F"], capture_output=True)
+    return seats
+
+
+def child_env(scratch: Path, port: int, hf_hub: Path = OWNER_HF_HUB) -> Dict[str, str]:
     env = {k: v for k, v in os.environ.items()
-           if not k.upper().startswith(("FRIDAY_", "ONEDRIVE", "XDG_")) and k.upper() not in _PROFILE_VARS
+           if not k.upper().startswith(("FRIDAY_", "ONEDRIVE", "XDG_", "HF_")) and k.upper() not in _PROFILE_VARS
            and not any(h in k.upper() for h in _SECRET_HINTS)}
     home, user = scratch / "friday", scratch / "user"
     for d in (home, user / "AppData" / "Roaming", user / "AppData" / "Local", user / "tmp"):
@@ -190,6 +286,11 @@ def child_env(scratch: Path, port: int) -> Dict[str, str]:
     enc = OWNER_HOME / "models" / "laya2-encoder"
     if enc.is_dir():
         env["FRIDAY_ENCODER_DIR"] = str(enc)    # read-only; its sha256 pin still applies
+    # Laya's model is in the owner's Hugging Face cache, not the scratch
+    # profile's (ASTRA NEXT 12-08 03:00). Read offline: nothing is fetched.
+    env["HF_HUB_OFFLINE"] = env["TRANSFORMERS_OFFLINE"] = "1"
+    if Path(hf_hub).is_dir():
+        env["HF_HUB_CACHE"] = str(hf_hub)
     return env
 
 
@@ -464,10 +565,15 @@ def main(argv=None) -> int:
             ]
             results = [r for r in results if r["id"].rstrip("ab") in only | {"6"}]
     finally:
-        try:
-            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
-        except Exception:
-            proc.kill()
+        if a.with_arbiter:
+            notes["arbiter_end"] = settle_arbiter(inst)
+            print("[offline-mvp] arbiter at the end: %s" % notes["arbiter_end"]["why"])
+            notes["seats_left_running"] = stop_keeping_seats(proc.pid)
+        else:
+            try:
+                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+            except Exception:
+                proc.kill()
         log.close()
 
     head = git_head(tree)
