@@ -11,7 +11,7 @@ What the seat promises:
   * the download fetches BOTH files, each against the publisher's sha256, and the disk check counts both;
   * the serve flags are the ones b13004 really has; the table stays off the card (-ot ...=CPU) and is read
     from disk on demand (--lazy-mode on); text turns load no vision tower;
-  * its memory shows as "not yet measured" until a dry run measures it;
+  * its memory shows the 12-09 measurement (card + host peak with the served flags);
   * "switch to Qwen 4" finds it, and deep thinking names it when FW2 stands down.
 
 Synthetic files and hashes for anything that runs; the shipped row's pins are checked for shape only.
@@ -87,18 +87,31 @@ def test_the_serve_flags_are_ones_b13004_has_and_keep_the_table_off_the_card():
         assert made_up not in args, made_up     # mmap is the default; text needs no vision tower; own table
 
 
-def test_its_memory_is_not_yet_measured():
+def test_its_memory_is_the_12_09_measurement():
     mem = _row()["memory"]
-    assert mem.get("gpu_mib_measured") is None and mem.get("host_mib_measured") is None
+    assert mem["gpu_mib_measured"] == 10570 and mem["host_mib_measured"] == 13940
+    assert mem["measured_at"] == "2026-12-09"
+
+
+def test_the_measured_serve_flags_use_the_files_own_mtp_head_at_32k():
+    serve = _row()["serve"]
+    args = serve["serve_args"]
+    pairs = {(a, b) for a, b in zip(args, args[1:])}
+    assert serve["serve_num_ctx"] == 32768
+    assert ("--n-cpu-moe", "24") in pairs
+    assert ("--spec-type", "draft-mtp") in pairs and ("--spec-draft-n-max", "2") in pairs
+    assert "--spec-draft-model" not in args and "-md" not in args   # the head is in file 1, nothing extra
+    old = _row()["serve_superseded"][0]
+    assert ("--n-cpu-moe", "26") in set(zip(old["serve_args"], old["serve_args"][1:]))
 
 
 # ── the catalogue says so ──────────────────────────────────────────────────────────────────────────────────
 
-def test_the_models_screen_row_says_not_yet_measured_and_counts_both_files_on_disk():
+def test_the_models_screen_row_shows_the_measurement_and_counts_both_files_on_disk():
     from agent_friday.services import model_catalog_rows as rows
     from tests import residency_fixtures as fx
     r = rows.model_row(_row(), fx.P1, installed=False)
-    assert r["memory_label"] == "not yet measured"
+    assert r["memory_label"] == "measured: 10.3 GB graphics · 13.6 GB memory"
     f = next(x for x in r["files"] if x["default"])
     assert f["disk_gib"] > f["gib"] + 10          # the 11.5 GB table is on disk too
 

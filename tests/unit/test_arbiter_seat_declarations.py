@@ -133,3 +133,19 @@ def test_describing_an_image_asks_for_the_projector_first(monkeypatch):
     out = lv.describe("aGk=")
     assert asked == ["bonsai2:27b"]
     assert out["ok"] is False and "projector" in out["reason"]
+
+
+# ── a measured expert split is not undone by the lease's default (Qwen 4, 12-09) ──────────────────
+
+def test_a_declared_n_cpu_moe_is_not_overridden_by_the_lease_default(monkeypatch, tmp_path):
+    # Qwen 4 measured at --n-cpu-moe 24 (11.0 GB on the 12 GB card); the lease passes 20 for an MoE seat
+    # with no planned offload, and llama.cpp takes the last copy, so appending it loaded ~12.3 GB.
+    cap = _capture(monkeypatch, tmp_path, {"serve_args": ["--n-cpu-moe", "24"]})
+    _spawn(tmp_path, n_cpu_moe=20)
+    assert _flag(cap["cmds"][0], "--n-cpu-moe") == ["24"]
+
+
+def test_without_a_declaration_the_lease_split_still_applies(monkeypatch, tmp_path):
+    cap = _capture(monkeypatch, tmp_path, {})
+    _spawn(tmp_path, n_cpu_moe=20)
+    assert _flag(cap["cmds"][0], "--n-cpu-moe") == ["20"]
