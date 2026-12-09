@@ -175,11 +175,20 @@ def rules():
             fh.write(PROBE)
         out = subprocess.run([node, js, str(SHELL), str(WHOSE)], capture_output=True, text=True,
                              encoding="utf-8", timeout=60)
-    assert out.returncode == 0, out.stderr
+    # A probe that cannot run (no static/friday_shell.js, say) is handed to each test, so
+    # each one FAILS on its own assert instead of erroring in setup.
+    if out.returncode != 0:
+        return {"error": out.stderr.strip()[-600:]}
     return json.loads(out.stdout)
 
 
+def _ok(rules):
+    assert "error" not in rules, rules.get("error")
+    return rules
+
+
 def test_who_is_answering_says_where_or_says_none(rules):
+    rules = _ok(rules)
     none, local, resident, cloud, unknown = rules["answering"]
     assert none == {"label": "No model answering", "where": "", "state": "none"}
     assert local == {"label": "Bonsai2", "where": "on this PC", "state": "local"}
@@ -190,20 +199,24 @@ def test_who_is_answering_says_where_or_says_none(rules):
 
 
 def test_a_held_item_always_has_a_name(rules):
+    rules = _ok(rules)
     assert rules["held"] == ["News refresh", "Weekly summary", "Held task", "Hello"]
 
 
 def test_laya_mode_words(rules):
+    rules = _ok(rules)
     assert rules["laya"] == ["off", "off", "watching", "watching", "acting", "acting", "acting"]
 
 
 def test_the_heading_says_whose_move_or_greets(rules):
+    rules = _ok(rules)
     assert rules["heading"][:6] == ["Good evening.", "One move is yours.", "Two moves are yours.",
                                     "Three moves are yours.", "Ten moves are yours.", "11 moves are yours."]
     assert rules["heading"][6:] == ["A quiet night.", "Good morning.", "Good afternoon.", "Good evening."]
 
 
 def test_receipts_say_who_and_where(rules):
+    rules = _ok(rules)
     assert rules["who"] == ["You", "You", "Laya", "Friday", "Friday", "Your paired device", "", "someone"]
     assert rules["where"] == ["on this PC", "on this PC", "in the cloud", "in the cloud", "", ""]
 
