@@ -768,10 +768,11 @@
             // holds the avatar.
             const hideCards = enabled && state.cards === 'hidden' && doc.body.dataset.fridayHomeVisible === 'true' && win.innerWidth >= 1100 && !shortLandscape;
             const compact = enabled && (win.innerWidth < 1100 || (area.w < 680 && !hideCards));
-            const gutter = win.innerWidth < 760 ? 8 : 16;
-            // A compact chat shares the work region beneath the stage. Its
-            // former horizontal reservation must not squeeze that stage out.
-            const base = compact ? { ...area, x:gutter, w:Math.max(1,win.innerWidth-gutter*2) } : { ...area };
+            // Compact stacks the stage over the work region; it does not move
+            // the sides. The area already leaves out the sidebar and a docked
+            // chat (fridayDesktopArea), so a window never runs under either.
+            // A phone's chat is a sheet, not a side, and reserves nothing.
+            const base = { ...area };
             if (enabled) {
                 const bar = doc.querySelector('.top-bar'), dock = doc.querySelector('.dock');
                 const barBox = bar?.getBoundingClientRect(), dockBox = dock?.getBoundingClientRect();
@@ -790,7 +791,7 @@
                 ownedTopbar=false;
             }
             const next = reserveCaption(spatialLayout(base, { enabled, compact, hideCards, shortLandscape, viewportWidth: win.innerWidth, arrangement: state.arrangement, rightChat: rightChat > 0 }));
-            if (enabled && !compact && (rightChat || leftChat)) next.chat = {
+            if (enabled && (rightChat || leftChat)) next.chat = {
                 x: leftChat ? 0 : win.innerWidth-rightChat, y:base.y,
                 w: leftChat || rightChat, h:base.h
             };

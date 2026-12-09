@@ -3802,6 +3802,7 @@ window.addEventListener('DOMContentLoaded',function(){
 <link rel="stylesheet" href="/static/friday_responsive_topbar.css"/>
 <link rel="stylesheet" href="/static/friday_workspace_tools.css"/>
 <link rel="stylesheet" href="/static/friday_display_style.css"/>
+<link rel="stylesheet" href="/static/friday_shell.css"/>
 </head>
 
 <body>
@@ -3980,6 +3981,7 @@ window.addEventListener('DOMContentLoaded',function(){
     <script src="/static/friday_workspace_depth.js"></script>
 <script src="/static/friday_holographic_workspace.js"></script>
 <script src="/static/friday_workspace_compositions.js"></script>
+<script src="/static/friday_whose_move.js"></script>
 <script src="/static/friday_experience.js"></script>
 <script src="/static/friday_appearance.js"></script>
 <script src="/static/friday_crew_playback.js"></script>
@@ -3987,7 +3989,7 @@ window.addEventListener('DOMContentLoaded',function(){
 <script src="/static/friday_crew.js"></script>
 <script src="/static/friday_responsive_topbar.js"></script>
 <script src="/static/friday_display_style.js"></script>
-    <script src="/static/friday_workspace_switcher.js"></script>
+<script src="/static/friday_shell.js"></script>
 
     <script>
         // --- UI INTERACTION LOGIC ---
@@ -12987,6 +12989,13 @@ function fridayDesktopArea() {
   const dr = dock && dock.getBoundingClientRect();
   const floor = dr && dr.height ? Math.round(dr.top) : vh;
   const area = fridaySnapArea(vw, vh, top, floor, left ? { side: 'left', w: left } : right ? { side: 'right', w: right } : null);
+  // The redesign's sidebar holds the left edge the dock never did: snap beside it, not under it.
+  const side = document.body && document.body.classList.contains('fs-has-sidebar') && document.querySelector('.fs-sidebar');
+  const sr = side && side.getBoundingClientRect();
+  if (sr && sr.width && sr.right > area.x) {
+    const shift = Math.round(sr.right) - area.x;
+    area.x += shift; area.w = Math.max(1, area.w - shift);
+  }
   const classes = document.body && document.body.classList;
   if (classes && classes.contains('friday-experience-desktop')) {
     const gutter = vw < 760 ? 8 : 16;
@@ -14863,7 +14872,8 @@ function FWin({
   const vh = () => window.innerHeight || document.documentElement.clientHeight || 800;
   const experienceInset = () => {
     const classes = document.body && document.body.classList;
-    return classes && typeof classes.contains === 'function' && classes.contains('friday-experience-desktop') && vw() >= 760 ? fridayDesktopArea().x : 0;
+    // The redesign's sidebar holds the left edge in Classic too: a free window opens and stays beside it.
+    return classes && typeof classes.contains === 'function' && (classes.contains('friday-experience-desktop') && vw() >= 760 || classes.contains('fs-has-sidebar')) ? fridayDesktopArea().x : 0;
   };
   const clampW = w => Math.max(400, Math.min(w, vw() - experienceInset() - 20));
   const clampH = h => Math.max(280, Math.min(h, vh() - 50));
@@ -60015,7 +60025,7 @@ function SettingsTabVoice({
       fontSize: 11
     }
   }, o.l)))), /*#__PURE__*/React.createElement(StRow, {
-    label: "Spoken approvals in a room",
+    label: /*#__PURE__*/React.createElement(React.Fragment, null, "Spoken approvals in a room", window.FridayShell ? /*#__PURE__*/React.createElement(window.FridayShell.OnlyYou, { setting: "voice_room_approvals_require_name" }) : null),
     desc: ("When " + fridayName() + " can hear more than one person, whose spoken yes counts on an approval. The card on screen is the same either way. Setup asks this too.")
   }, /*#__PURE__*/React.createElement("div", {
     style: {
@@ -61658,7 +61668,11 @@ function SettingsTabPrivacy({
     value: !!s.off_record,
     onChange: () => fridayToggleOffRecord(!!s.off_record, save),
     desc: "Nothing about your conversations is written to disk until you turn this back off: no messages, transcripts, summaries, traces or indexes. Approvals and signed receipts keep only what was done and when."
-  }), fridayOffRecordFrom(s) && React.createElement(FridayOffRecordElsewhere, null), /*#__PURE__*/React.createElement(StToggle, {
+  }), fridayOffRecordFrom(s) && /*#__PURE__*/React.createElement("div", {
+    role: "note",
+    "data-off-record-notice": "true",
+    style: { fontSize: 11.5, color: 'var(--st-dim)', margin: '-8px 0 12px', lineHeight: 1.5 }
+  }, FRIDAY_OFF_RECORD_NOTICE), fridayOffRecordFrom(s) && React.createElement(FridayOffRecordElsewhere, null), /*#__PURE__*/React.createElement(StToggle, {
     label: "Artifact panel beside the chat",
     value: s.artifact_panel_enabled !== false,
     onChange: () => save({
@@ -62402,7 +62416,7 @@ function LayaReflexPanel({s, save}) {
         ? 'You have not chosen yet. Until you do, these requests go to the model, as they do today.'
         : openChoice ? 'On. If Laya is not available on this PC, a request goes to the model as usual.'
         : 'Off. These requests go to the model.'),
-    E('div', {style:{fontSize:12,margin:'16px 0 6px'}}, 'When you ask ' + fridayName() + ' to look something up in chat, like \u201cwhat\u2019s on my calendar\u201d, who picks the tool?'),
+    E('div', {style:{fontSize:12,margin:'16px 0 6px'}}, 'When you ask ' + fridayName() + ' to look something up in chat, like \u201cwhat\u2019s on my calendar\u201d, who picks the tool?', window.FridayShell ? E(window.FridayShell.OnlyYou, {setting:'chat_tool_routing'}) : null),
     pickTool('laya', 'Laya picks it (Recommended)',
       'A small model on this PC reads your line first. For a plain lookup it runs the tool itself, through the same approvals, and your chat model answers from the result. Anything it is unsure of goes to the chat model, as today.'),
     pickTool('shadow', 'Laya watches (shadow)',
@@ -62685,7 +62699,7 @@ function LayaSafeWritesPanel() {
     E('span', {style:{display:'block',fontWeight:600}}, label),
     E('span', {style:{display:'block',fontSize:11,color:'var(--st-dim)',marginTop:2}}, desc));
   return E('div', {'data-st-key':'settings.laya.safe_writes'},
-    E('div', {style:{fontSize:12,margin:'0 0 8px'}}, 'When you point at mail ("archive these", "star the ones from Dana", "mark these as read", "move this to Receipts"), ' + fridayName() + ' can put the approval card up for you, without waking a model. Every change can be undone, and you approve every card.'),
+    E('div', {style:{fontSize:12,margin:'0 0 8px'}}, 'When you point at mail ("archive these", "star the ones from Dana", "mark these as read", "move this to Receipts"), ' + fridayName() + ' can put the approval card up for you, without waking a model. Every change can be undone, and you approve every card.', window.FridayShell ? E(window.FridayShell.OnlyYou, {setting:'laya_safe_writes'}) : null),
     pick('shadow', 'Watch only',
       'Records what she would have proposed, as counts and hashes, and changes nothing.'),
     pick('on', 'Raise the card',
@@ -69798,16 +69812,30 @@ function StandaloneApprovals() {
     setBusy(id);
     fridayDecideApproval(id, decision).then(() => setBusy(''));
   };
+  // The one door to the "Needs you" tray (UI redesign 3.1): Home and Ctrl K
+  // ask it to open with this event; they never decide a card themselves.
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener('friday:needs-you', show);
+    return () => window.removeEventListener('friday:needs-you', show);
+  }, []);
+  // Escape closes the tray, as it closes every other surface the bar opens.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = e => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
   if (!items.length && !open) return null;
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
-    className: 'ws-tab-ask' + (items.length ? '' : ' none'),
+    className: 'ws-tab-ask fs-needs' + (items.length ? '' : ' none'),
     "data-testid": "ws-tab-approvals",
     onClick: () => setOpen(v => !v),
-    title: items.length ? (fridayName() + ' is waiting for your approval') : 'Nothing is waiting for your approval'
-  }, items.length ? '✋ ' + items.length + ' waiting for you' : '✋ No approvals waiting'), open && /*#__PURE__*/React.createElement("div", {
+    title: items.length ? (fridayName() + ' is waiting for your yes or no') : 'Nothing needs you'
+  }, items.length ? items.length + (items.length === 1 ? ' needs you' : ' need you') : 'Nothing needs you'), open && ReactDOM.createPortal(/*#__PURE__*/React.createElement("div", {
     className: "ws-tab-drawer",
     role: "dialog",
-    "aria-label": "Approvals"
+    "aria-label": "Needs you"
   }, /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
@@ -69819,7 +69847,7 @@ function StandaloneApprovals() {
     style: {
       color: '#ffd699'
     }
-  }, "Waiting for your approval"), /*#__PURE__*/React.createElement("button", {
+  }, "Needs you"), /*#__PURE__*/React.createElement("button", {
     "aria-label": 'Close',
     title: 'Close',
     className: "ws-tab-link",
@@ -69834,7 +69862,7 @@ function StandaloneApprovals() {
     a: a,
     busy: busy,
     onDecide: decide
-  }))));
+  }))), document.body));
 }
 // ── Approval cards in every open Friday page ──
 // One feed per page (/api/approvals/events, services/approval_feed.py): the
@@ -70720,12 +70748,16 @@ function ApprovalPopups() {
     if (fresh) fridayAnnounce(freshItems.length === 1
       ? fridayName() + ' is waiting for your approval: ' + (freshItems[0].title || 'a request') + '.'
       : freshItems.length + ' requests are waiting for your approval: ' + freshItems.slice(0, 3).map(a => a.title || 'a request').join('; ') + (freshItems.length > 3 ? '; and more' : '') + '.');
+    // With the redesigned shell there is one tray (UI redesign 3.1): a fresh
+    // card opens "Needs you" rather than a second copy of the card here.
+    if (fresh && window.FridayShell) window.dispatchEvent(new CustomEvent('friday:needs-you'));
   }, [items]);
   // A helper's orb that needs the owner's OK, clicked (FridayOrbHands):
   // unfold to the card it is waiting on, the same card, and outline it.
   useEffect(() => {
     const on = e => {
       const id = e && e.detail && e.detail.approval_id;
+      if (window.FridayShell) { window.dispatchEvent(new CustomEvent('friday:needs-you')); return; }
       setLater(false);
       setPeek(true);
       setTimeout(() => {
@@ -70749,6 +70781,7 @@ function ApprovalPopups() {
     return () => window.removeEventListener('friday:approval-focus', on);
   }, []);
   if (!items.length) return null;
+  if (window.FridayShell) return null;
   const decide = (id, decision) => {
     fridayDecideApproval(id, decision);
   };
@@ -71561,7 +71594,7 @@ function App() {
   // Predictive workspaces — ids Friday predicts you'll want now (dock glow).
   const [countdowns, setCountdowns] = useState([]);
   const [promptText, setPromptText] = useState('');
-  const [settingsOpen, setSettingsOpen] = useState(false);
+
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifCardExpanded, setNotifCardExpanded] = useState({});
   const bellRef = useRef(null);
@@ -71800,17 +71833,6 @@ function App() {
   const [speakerTestActive, setSpeakerTestActive] = useState(false);
   const [speakerTestMsg, setSpeakerTestMsg] = useState('');
   const [settingsSaveMsg, setSettingsSaveMsg] = useState('');
-  const refreshSettingsData = () => {
-    fetch('/api/settings').then(r => r.json()).then(d => {
-      if (d && d.settings) setAgentSettings({
-        ...DEFAULT_AGENT_SETTINGS,
-        ...d.settings
-      });
-    }).catch(() => {});
-  };
-  useEffect(() => {
-    if (settingsOpen) refreshSettingsData();
-  }, [settingsOpen]);
   // Load settings on mount so the model picker, voice engine selector, and other
   // controls reflect the actual saved state before the Settings panel is ever opened.
   useEffect(() => {
@@ -71974,10 +71996,14 @@ function App() {
   const [sceneMenuOpen, setSceneMenuOpen] = useState(false);
   useEffect(() => { const details = () => setSceneMenuOpen(true); window.addEventListener('friday:scene-details',details); return () => window.removeEventListener('friday:scene-details',details); }, []);
   const sceneMenuRef = useRef(null);
+  // The scene anchor may sit in the folded "More" sheet, which is inert and
+  // hidden once the status flyout takes the tap. The menu then renders on the
+  // page itself, so it stays visible, tappable and announced.
+  const sceneMenuHost = menu => { const anchor = sceneMenuRef.current; return anchor && anchor.closest('.friday-topbar-pullout') ? ReactDOM.createPortal(menu, document.body) : menu; };
   useEffect(() => {
     if (!sceneMenuOpen) return;
     const h = e => {
-      if (sceneMenuRef.current && !sceneMenuRef.current.contains(e.target)) setSceneMenuOpen(false);
+      if (sceneMenuRef.current && !sceneMenuRef.current.contains(e.target) && !e.target.closest?.('.friday-scene-menu')) setSceneMenuOpen(false);
     };
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
@@ -74294,7 +74320,7 @@ function App() {
   }, []);
   // Always show top bar when any overlay panel is open; close model menu when overlays open
   useEffect(() => {
-    if (settingsOpen || chatOpen || quickDraft || paletteOpen || notifOpen) {
+    if (chatOpen || quickDraft || paletteOpen || notifOpen) {
       setTopBarHidden(false);
       if (topBarTimer.current) {
         clearTimeout(topBarTimer.current);
@@ -74303,7 +74329,7 @@ function App() {
       setModelMenuOpen(false);
       setSceneMenuOpen(false);
     }
-  }, [settingsOpen, chatOpen, quickDraft, paletteOpen, notifOpen]);
+  }, [chatOpen, quickDraft, paletteOpen, notifOpen]);
 
   // Anchor notif dropdown below bell + close on outside click / Escape
   useEffect(() => {
@@ -74331,15 +74357,6 @@ function App() {
     };
   }, [notifOpen]);
 
-  // Settings panel: Escape closes (outside click handled via the slide-out itself + dedicated × button)
-  useEffect(() => {
-    if (!settingsOpen) return;
-    const onKey = e => {
-      if (e.key === 'Escape') setSettingsOpen(false);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [settingsOpen]);
   // Audio device popup: outside-click close
   useEffect(() => {
     if (!audioDevicePopup) return;
@@ -74420,7 +74437,7 @@ function App() {
     if (fridayWsHeld(rawId)) return true;
     if (!STANDALONE_WS || STANDALONE_WS === 'settings') return false;
     const id = fridayWorkspaceId(rawId);
-    if (id === 'settings') setSettingsOpen(true);else if (id !== STANDALONE_WS) window.location.href = '/w/' + encodeURIComponent(id);
+    if (id === 'settings') window.location.href = '/?workspace=settings';else if (id !== STANDALONE_WS) window.location.href = '/w/' + encodeURIComponent(id);
     return true;
   };
   const toggle = id => {
@@ -75627,7 +75644,6 @@ function App() {
   const toggleNotifs = () => {
     setNotifOpen(o => !o);
     if (!notifOpen) {
-      setSettingsOpen(false);
       setChatOpen(false);
       setQuickDraft(false);
     }
@@ -75636,13 +75652,11 @@ function App() {
     setQuickDraft(!quickDraft);
     if (!quickDraft) {
       setChatOpen(false);
-      setSettingsOpen(false);
     }
   };
   const toggleChat = () => {
     if (chatOpen) showChat(false); else showGlobalChat();
     if (!chatOpen) {
-      setSettingsOpen(false);
       setQuickDraft(false);
     }
   };
@@ -75744,14 +75758,13 @@ function App() {
     id: 'quick-draft',
     ico: '\u270D\uFE0F',
     label: 'Quick Draft',
-    meta: 'Top bar',
+    meta: 'Status menu',
     aka: ['draft', 'write', 'compose'],
     run: toggleQuickDraft
   }, {
     id: 'notifications',
     ico: '\uD83D\uDD14',
     label: 'Notifications',
-    meta: 'Top bar',
     aka: ['bell', 'alerts', 'tasks'],
     run: toggleNotifs
   }];
@@ -76050,19 +76063,43 @@ function App() {
     window.dispatchEvent(new CustomEvent('friday:desktop-view', {detail:{view}}));
     return true;
   };
-  const shellWorkspaceSwitcher = typeof window.FridayWorkspaceSwitcher === 'function' && React.createElement(window.FridayWorkspaceSwitcher, {
+  const shellOpenSettings = tab => {
+    if (tab) {
+      window.__fridaySettingsTab = tab;
+      try { window.dispatchEvent(new CustomEvent('friday:settings-tab', { detail: { tab } })); } catch (_) {}
+    }
+    if (shellChat || shellTab) { navigateWithDrafts('/?workspace=settings'); return; }
+    openWs('settings');
+  };
+  // The sidebar (UI redesign 2.4): Today, Activity, six workspaces, recent
+  // chats and Settings, in place of the dock and the workspace switcher.
+  const shellSidebarShown = !!window.FridayShell && !STANDALONE_WS && !shellChat && !shellTab;
+  useEffect(() => {
+    document.body.classList.toggle('fs-has-sidebar', shellSidebarShown);
+    return () => document.body.classList.remove('fs-has-sidebar');
+  }, [shellSidebarShown]);
+  const shellNewChat = () => {
+    apiFetch('/api/conversations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'New chat', project: null }) })
+      .then(r => r.json()).then(d => {
+        if (!d || d.status !== 'ok' || !d.conversation || !d.conversation.id) throw new Error((d && (d.message || d.error)) || 'A new chat could not be started. Try again.');
+        openConversation(d.conversation.id); showChat(true); refreshConvs();
+      }).catch(e => fridayToast(e.message || 'A new chat could not be started. Try again.', { error: true }));
+  };
+  const shellSidebar = shellSidebarShown && React.createElement(window.FridayShell.Sidebar, {
     workspaces: WS.filter(w => !fridayWsHeld(w.id)),
-    currentWorkspace: shellTab ? shellTab.id : shellChat || experienceDesktop ? null : focusWin,
-    onSelect: id => {
-      if (shellChat || shellTab) {
-        if (shellTab && shellTab.id === id) return true;
-        navigateWithDrafts(id === 'settings' ? '/?workspace=settings' : '/w/' + encodeURIComponent(id));
-        return true;
-      }
-      openWs(id); return true;
-    },
-    onOpenTab: id => !!fridayOpenWorkspaceTab(id, null, {background:true}),
-    onHome: () => { if (shellChat || shellTab) navigateWithDrafts('/'); else { setExperienceDesktop(true); if (!experienceEnabled) summonLanding(); } }
+    // The owner's dock choices (Settings > Appearance, or "show/hide X" by asking) shape
+    // the sidebar too: their order once they have arranged it, never a hidden one.
+    pinned: dockShape.configured ? dockShape.visible : null,
+    conversations: convList,
+    openIds: openWins,
+    current: !experienceDesktop && focusWin ? 'ws:' + focusWin : experienceEnabled && experienceDesktop ? 'today' : null,
+    onNewChat: shellNewChat,
+    onToday: () => { setExperienceDesktop(true); window.dispatchEvent(new CustomEvent('friday:desktop-view', { detail: { view: 'day' } })); if (!experienceEnabled) summonLanding(); },
+    onActivity: () => { if (experienceEnabled) shellDesktopView('activity'); else openWs('system'); },
+    onOpenWorkspace: id => openWs(id),
+    onAllWorkspaces: () => { if (experienceEnabled) shellDesktopView('workspaces'); else setPaletteOpen(true); },
+    onOpenConversation: cid => { openConversation(cid); showChat(true); },
+    onOpenSettings: () => shellOpenSettings()
   });
   const ShellTopBar = window.FridayResponsiveTopBar || 'div';
   const shellTopBar = /*#__PURE__*/React.createElement(ShellTopBar, {
@@ -76090,21 +76127,9 @@ function App() {
     size: 15,
     onClick: () => { if (!shellExperienceAvailable) { toggle('system'); return; } setExperienceDesktop(true); window.dispatchEvent(new CustomEvent('friday:desktop-view', {detail:{view:'day'}})); },
     title: shellExperienceAvailable ? "Return to desktop" : "Open System workspace"
-  }), /*#__PURE__*/React.createElement("span", {
-    "aria-hidden": "true",
-    style: {
-      color: 'rgba(255,255,255,0.28)',
-      fontSize: 13,
-      userSelect: 'none'
-    }
-  }, "|"),
-  shellWorkspaceSwitcher,
-  window.FridayDisplayStyleControl && React.createElement(window.FridayDisplayStyleControl),
+  }),
   // The top-bar plugin slot (static/js/friday_topbar_slot.js): absent until an add-on registers.
   window.fridayTopBarSlot && window.fridayTopBarSlot.size() > 0 && React.createElement(FridayTopBarPlugins),
-  shellExperienceAvailable && React.createElement('button', {className:'fx-shell-entry', onClick:() => shellDesktopView('projects')}, 'Projects'),
-  shellExperienceAvailable && React.createElement('button', {className:'fx-shell-entry fx-shell-activity', onClick:() => shellDesktopView('activity')}, 'Activity'),
-  shellExperienceAvailable && React.createElement('button', {className:'fx-shell-entry fx-shell-depth', 'aria-label':'Scene and workspace depth', onClick:() => window.FridayHolographicWorkspace && window.FridayHolographicWorkspace.open()}, '◈ Depth'),
   // Not positioned, on purpose: the menu's containing block is then the
   // top bar itself, not this half of it, whose sides clip on a narrow
   // window. With no top or left the menu sits where it would flow, right
@@ -76116,7 +76141,8 @@ function App() {
     histOpen: tabHistOpen,
     onHistory: () => setTabHistOpen(v => !v)
   }) : /*#__PURE__*/React.createElement("div", {
-    ref: sceneMenuRef
+    ref: sceneMenuRef,
+    className: "fs-scene-anchor"
   }, /*#__PURE__*/React.createElement("button", {
     onClick: () => {
       setSceneMenuOpen(o => !o);
@@ -76151,7 +76177,7 @@ function App() {
       opacity: 0.85
     },
     "aria-hidden": "true"
-  }, "\u25BE")), sceneMenuOpen && /*#__PURE__*/React.createElement("div", {className:"friday-shell-menu friday-scene-menu",
+  }, "\u25BE")), sceneMenuOpen && sceneMenuHost(/*#__PURE__*/React.createElement("div", {className:"friday-shell-menu friday-scene-menu",
     style: {
       position: 'absolute',
       marginTop: 6,
@@ -76338,14 +76364,7 @@ function App() {
       fontFamily: 'Inter',
       lineHeight: 1.5
     }
-  }, "Uses your webcam. First use loads MediaPipe from a CDN, so it needs internet."))), /*#__PURE__*/React.createElement("span", {
-    "aria-hidden": "true",
-    style: {
-      color: 'rgba(255,255,255,0.28)',
-      fontSize: 13,
-      userSelect: 'none'
-    }
-  }, "|"), !shellChat && !shellTab && orbiting.length > 0 && /*#__PURE__*/React.createElement("button", {
+  }, "Uses your webcam. First use loads MediaPipe from a CDN, so it needs internet.")))), !shellChat && !shellTab && orbiting.length > 0 && /*#__PURE__*/React.createElement("button", {
     onClick: clearOrbs,
     disabled: clearingOrbs,
     title: orbiting.length + ' orb(s) in orbit. Clears everything that has '
@@ -76360,124 +76379,31 @@ function App() {
     },
   }, '\u2726 ' + orbiting.length, /*#__PURE__*/React.createElement('span', {
     style: { opacity: 0.75, fontSize: 10 },
-  }, clearingOrbs ? 'clearing...' : 'clear')), /*#__PURE__*/React.createElement(QuickSwitch, {
-    current: curOrchId,
-    switching: pendingSeat,
-    onPick: m => {
-      // Write the capability the chat seat actually dispatches on. The
-      // server mirrors it into orchestrator_model; writing the flat key
-      // alone is what let a selection sit unread for eleven minutes.
-      setPendingSeat(m);
-      apiFetch('/api/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        // MUST be wrapped in `settings` — the route reads data['settings'].
-        body: JSON.stringify({ settings: { capability_routing: { reasoning: { model: m.id, provider: (m.providers || [])[0] } } } })
-      }).then(r => r.json()).then(res => {
-          // The server refuses a local seat whose weights are not on this
-          // machine (seat_not_installed). Say exactly what it said.
-          if (res && res.status === 'error' && res.detail) {
-            throw new Error(res.detail);
-          }
-          return apiFetch('/api/settings');
-        })
-        .then(r => r.json()).then(d => {
-          // Confirm against what the SERVER now holds. A 200 means the request
-          // was accepted, not that the seat changed.
-          const seated = ((((d || {}).settings || {}).capability_routing || {})
-            .reasoning || {}).model;
-          if (seated !== m.id) {
-            setPendingSeat(null);
-            console.error('[seat] save did not take: asked for', m.id, 'server holds', seated);
-            fridayToast('That model did not stick — the server still has ' + (seated || 'nothing') +
-                  '. Nothing was changed.');
-            return;
-          }
-          setAgentSettings(a => ({ ...a, orchestrator_model: m.id }));
-          try { fridayInvalidateModelCatalog(); } catch (_) {}
-        }).catch(e => {
-          setPendingSeat(null);
-          if (e && e.message) fridayToast(e.message);
-        });
-    }
-  })), /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: 10
-    }
-  }, /*#__PURE__*/React.createElement(StandaloneApprovals, null), /*#__PURE__*/React.createElement(LocalAiQueueChip, null), /*#__PURE__*/React.createElement("span", {
-    className: "top-bar-clock",
-    style: {
-      fontFamily: 'JetBrains Mono',
-      fontSize: 11,
-      color: '#888'
-    }
-  }, clock.toLocaleTimeString('en-US', {
-    hour12: false
-  })), !shellChat && /*#__PURE__*/React.createElement("button", {
-    ref: bellRef,
-    onClick: toggleNotifs,
-    style: {
-      background: 'none',
-      border: 'none',
-      color: notifOpen ? '#00d4ff' : '#ddd',
-      cursor: 'pointer',
-      fontSize: 14,
-      position: 'relative'
-    },
-    title: 'Notifications',
-    "aria-label": 'Open notifications'
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 13
-    }
-  }, "\uD83D\uDD14")), !shellChat && /*#__PURE__*/React.createElement("button", {
-    onClick: toggleQuickDraft,
-    style: {
-      background: 'none',
-      border: 'none',
-      color: quickDraft ? '#00d4ff' : '#bbb',
-      cursor: 'pointer',
-      fontSize: 14
-    },
-    title: "Quick Draft",
-    "aria-label": "Open Quick Draft"
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 13
-    }
-  }, "\u270D\uFE0F")), !shellChat && !codeChatActive && /*#__PURE__*/React.createElement("button", {
-    onClick: toggleChat,
-    style: {
-      background: 'none',
-      border: 'none',
-      color: chatOpen ? '#00d4ff' : '#bbb',
-      cursor: 'pointer',
-      fontSize: 14
-    },
-    title: chatOpen ? 'Close chat' : ('Open chat with ' + fridayName()),
-    "aria-label": chatOpen ? 'Close chat' : ('Open chat with ' + fridayName())
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 13
-    }
-  }, "\uD83D\uDCAC")), !shellChat && /*#__PURE__*/React.createElement("button", {
-    onClick: () => layoutRef.current.toggleLayout(),
-    style: {
-      background: 'none',
-      border: 'none',
-      color: fsOn ? '#00d4ff' : '#bbb',
-      cursor: 'pointer',
-      fontSize: 14,
-      minWidth: 24,
-      minHeight: 24
-    },
-    title: fsOn ? 'Back to the normal layout (Ctrl+Shift+F)' : 'Fullscreen with the chat beside it (Ctrl+Shift+F)',
-    "aria-label": fsOn ? 'Leave fullscreen with chat' : 'Fullscreen with chat',
-    "aria-pressed": !!fsOn,
-    "data-testid": "fs-chat-toggle"
-  }, '⤢'), !shellChat && !shellTab && /*#__PURE__*/React.createElement("button", {
+  }, clearingOrbs ? 'clearing...' : 'clear'))), /*#__PURE__*/React.createElement("div", {
+    className: "fs-bar-right"
+  },
+  // The bar (UI redesign 2.1): who is answering, held work, Laya, what needs
+  // you, Search and Settings. The camera and computer-control lights show
+  // whenever they are live; nothing else lives here (tests/unit/test_redesign_shell.py).
+  window.FridayShell && React.createElement(window.FridayShell.WhoChip, {
+    connHealth: connHealth,
+    onOpenSettings: shellOpenSettings,
+    machine: React.createElement(ArbiterStrip, null),
+    styleControl: window.FridayDisplayStyleControl ? React.createElement(window.FridayDisplayStyleControl) : null,
+    onOpenScene: !shellChat && !shellTab ? () => { setModelMenuOpen(false); setSceneMenuOpen(true); } : null,
+    onFullscreen: !shellChat ? () => layoutRef.current.toggleLayout() : null,
+    fullscreen: !!fsOn,
+    onQuickDraft: !shellChat ? toggleQuickDraft : null,
+    onCamera: !shellChat && !shellTab ? (() => { if (cameraOn) setCameraControlsOpen(o => !o); else toggleCamera(); }) : null,
+    cameraOn: cameraOn,
+    onChat: !shellChat && !codeChatActive ? toggleChat : null,
+    chatOpen: chatOpen
+  }),
+  window.FridayShell && React.createElement(window.FridayShell.OfflineChip, { net: netState }),
+  window.FridayShell && React.createElement(window.FridayShell.LayaChip, { onOpenSettings: shellOpenSettings }),
+  /*#__PURE__*/React.createElement(StandaloneApprovals, null), /*#__PURE__*/React.createElement(LocalAiQueueChip, null),
+  window.FridayShell && !shellChat && React.createElement(window.FridayShell.SearchButton, { onOpen: () => setPaletteOpen(true) }),
+  cameraOn && !shellChat && !shellTab && /*#__PURE__*/React.createElement("button", {
     onClick: () => {
       if (cameraOn) {
         setCameraControlsOpen(o => !o);
@@ -76511,86 +76437,19 @@ function App() {
       fontSize: 10,
       color: '#00d4ff'
     }
-  }, "\uD83D\uDC41")), ccGranted && /*#__PURE__*/React.createElement("span", {
+  }, "\uD83D\uDC41")),
+  ccGranted && /*#__PURE__*/React.createElement("span", {
     className: "cc-indicator",
     title: ("Computer control ACTIVE \u2014 " + fridayName() + " can move your mouse and type. Press Ctrl+Shift+Q or click STOP to terminate.")
   }, /*#__PURE__*/React.createElement("span", {
     className: "cc-dot"
   }), /*#__PURE__*/React.createElement("span", null, "CC LIVE")), !shellChat && /*#__PURE__*/React.createElement("button", {
-    onClick: () => {
-      setSettingsOpen(!settingsOpen);
-      if (!settingsOpen) setChatOpen(false);
-    },
-    style: {
-      background: 'none',
-      border: 'none',
-      color: settingsOpen ? '#00d4ff' : '#bbb',
-      cursor: 'pointer',
-      fontSize: 15
-    },
+    className: "fs-gear",
+    "data-testid": "shell-settings",
+    onClick: () => shellOpenSettings(),
     title: "Settings",
     "aria-label": "Open settings"
-  }, /*#__PURE__*/React.createElement("span", null, "\u2699")), /*#__PURE__*/React.createElement(ArbiterStrip, null), (netState.status === 'offline' || netState.status === 'degraded') && /*#__PURE__*/React.createElement("span", {
-    "data-friday-connection-state": netState.status, role: "status",
-    title: netState.status === 'offline' ? netState.ollama_available ? 'Offline — running on local models (Ollama). Cloud tasks are queued until you reconnect.' : 'Offline — no local model available; cloud tasks are queued until you reconnect.' : 'Network degraded — retrying connection',
-    style: {
-      display: 'inline-flex',
-      alignItems: 'center',
-      gap: 5,
-      fontFamily: 'JetBrains Mono',
-      fontSize: 10,
-      fontWeight: 700,
-      letterSpacing: '0.07em',
-      padding: '3px 8px',
-      borderRadius: 10,
-      background: netState.status === 'offline' ? 'rgba(245,158,11,0.16)' : 'rgba(245,158,11,0.10)',
-      border: '1px solid rgba(245,158,11,0.5)',
-      color: '#f59e0b',
-      textShadow: '0 0 6px rgba(0,0,0,0.8)'
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 11
-    }
-  }, netState.status === 'offline' ? '\u{1F4F4}' : '⚠'), netState.status === 'offline' ? netState.ollama_available ? 'OFFLINE · LOCAL' : 'OFFLINE' : 'DEGRADED', netState.queued > 0 && /*#__PURE__*/React.createElement("span", {
-    style: {
-      opacity: 0.85
-    }
-  }, "\xB7 ", netState.queued, " queued")), (netState.paused || []).length > 0 && /*#__PURE__*/React.createElement("span", {
-    "data-friday-offline-paused": netState.paused.length,
-    role: "status",
-    title: 'Offline mode (local only). Paused until ' + fridayName() + ' is back online: ' + netState.paused.map(p => p.what).join('; '),
-    style: {
-      display: 'inline-flex',
-      alignItems: 'center',
-      gap: 5,
-      fontFamily: 'JetBrains Mono',
-      fontSize: 10,
-      fontWeight: 700,
-      letterSpacing: '0.07em',
-      padding: '3px 8px',
-      borderRadius: 10,
-      background: 'rgba(245,158,11,0.10)',
-      border: '1px solid rgba(245,158,11,0.5)',
-      color: '#f59e0b',
-      textShadow: '0 0 6px rgba(0,0,0,0.8)'
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 11
-    }
-  }, '⏸'), "OFFLINE MODE \xB7 ", netState.paused.length, " PAUSED"), /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontFamily: 'JetBrains Mono',
-      fontSize: 11,
-      fontWeight: 600,
-      letterSpacing: '0.06em',
-      color: connHealth === 'ok' ? '#00ff80' : connHealth === 'degraded' ? '#f59e0b' : connHealth === 'down' ? '#ff0080' : '#888',
-      transition: 'color .3s',
-      textShadow: '0 0 6px rgba(0,0,0,0.8)'
-    },
-    title: connHealth === 'ok' ? 'Connected' : connHealth === 'degraded' ? 'Degraded — server returned a non-OK status' : connHealth === 'down' ? 'Disconnected — cannot reach /api/health' : 'Checking…'
-  }, connHealth === 'ok' ? '● LIVE' : connHealth === 'degraded' ? '● DEGRADED' : connHealth === 'down' ? '○ DOWN' : '○ —')));
+  }, /*#__PURE__*/React.createElement("span", { "aria-hidden": "true" }, "\u2699"))));
   const shellKillSwitch = ccGranted && /*#__PURE__*/React.createElement("button", {
     className: "kill-switch",
     onClick: killSwitch,
@@ -77167,146 +77026,6 @@ function App() {
     }, "\uD83D\uDCC1 Open Folder")));
     return digestHeader ? [digestHeader, row] : row;
   }));
-  const shellSettings = /*#__PURE__*/React.createElement("div", {
-    className: `settings-panel ${settingsOpen ? 'open' : ''}`
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      padding: '10px 16px',
-      borderBottom: '1px solid rgba(255,255,255,0.04)'
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontFamily: 'Orbitron, sans-serif',
-      fontSize: 11,
-      color: '#00d4ff'
-    }
-  }, "QUICK SETTINGS"), /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      gap: 8,
-      alignItems: 'center'
-    }
-  }, settingsSaveMsg && /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 11,
-      color: '#00ff80',
-      fontFamily: 'JetBrains Mono'
-    }
-  }, settingsSaveMsg), /*#__PURE__*/React.createElement("button", {
-    onClick: () => setSettingsOpen(false),
-    title: "Close settings",
-    "aria-label": "Close settings",
-    style: {
-      background: 'none',
-      border: 'none',
-      color: '#999',
-      cursor: 'pointer',
-      fontSize: 16
-    }
-  }, "\u2715"))), /*#__PURE__*/React.createElement("div", {
-    style: {
-      padding: '14px 16px'
-    }
-  }, /*#__PURE__*/React.createElement("button", {
-    className: "btn",
-    style: {
-      width: '100%',
-      marginBottom: 14,
-      fontSize: 12,
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-      padding: '9px'
-    },
-    onClick: () => {
-      setSettingsOpen(false);
-      toggle('settings');
-    }
-  }, "Open full Settings"), /*#__PURE__*/React.createElement("div", {
-    className: "settings-section-title",
-    style: {
-      marginBottom: 8
-    }
-  }, "Quick toggles"),
-  // Once the dock has been shaped by hand, this toggle no longer decides
-  // anything — dockArrangement() ignores show_all_workspaces the moment a
-  // custom arrangement exists. A switch that flips and changes nothing is
-  // worse than one that says why it is off, so it says why.
-  dockShape.configured
-    ? /*#__PURE__*/React.createElement("div", {
-        className: "settings-toggle",
-        role: "button",
-        tabIndex: 0,
-        onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } },
-        style: { opacity: 0.5, cursor: 'default' },
-        title: "Your own dock arrangement is in use, so this no longer applies.",
-        onClick: () => { window.__fridaySettingsTab = 'appearance'; setSettingsOpen(false); toggle('settings'); try { window.dispatchEvent(new CustomEvent('friday:settings-tab', { detail: { tab: 'appearance' } })); } catch (e) {} }
-      }, /*#__PURE__*/React.createElement("span", {
-        className: "settings-toggle-label"
-      }, "Show all workspaces — set in Settings → Appearance"))
-    : /*#__PURE__*/React.createElement("div", {
-        className: "settings-toggle",
-        role: "switch",
-        "aria-checked": !!showAllWorkspaces,
-        tabIndex: 0,
-        onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } },
-        onClick: () => saveAgentSettings({
-          show_all_workspaces: !showAllWorkspaces
-        })
-      }, /*#__PURE__*/React.createElement("span", {
-        className: "settings-toggle-label"
-      }, "Show all workspaces"), /*#__PURE__*/React.createElement("div", {
-        className: `settings-toggle-switch ${showAllWorkspaces ? 'on' : ''}`
-      })),
-  /*#__PURE__*/React.createElement("div", {
-    className: "settings-toggle",
-    role: "switch",
-    "aria-checked": !!agentSettings.off_record,
-    tabIndex: 0,
-    onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } },
-    onClick: () => fridayToggleOffRecord(!!agentSettings.off_record, saveAgentSettings)
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "settings-toggle-label",
-    style: {
-      color: agentSettings.off_record ? '#ff0080' : undefined
-    }
-  }, agentSettings.off_record && agentSettings.off_record_stops_storage !== false ? FRIDAY_OFF_RECORD_TEXT : "Go off the record"), /*#__PURE__*/React.createElement("div", {
-    className: `settings-toggle-switch ${agentSettings.off_record ? 'on' : ''}`
-  })), fridayOffRecordFrom(agentSettings) && /*#__PURE__*/React.createElement("div", {
-    role: "note",
-    "data-off-record-notice": "true",
-    style: { fontSize: 11, color: 'rgba(255,255,255,0.6)', padding: '0 12px 8px', lineHeight: 1.5 }
-  }, FRIDAY_OFF_RECORD_NOTICE), fridayOffRecordFrom(agentSettings) && React.createElement(FridayOffRecordElsewhere, null), /*#__PURE__*/React.createElement("div", {
-    className: "settings-toggle",
-    role: "button",
-    tabIndex: 0,
-    title: "Logging is changed in Settings, Privacy & Data, next to the log and its erase controls.",
-    onClick: () => { window.__fridaySettingsTab = 'privacy'; setSettingsOpen(false); toggle('settings'); try { window.dispatchEvent(new CustomEvent('friday:settings-tab', { detail: { tab: 'privacy' } })); } catch (e) {} },
-    onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "settings-toggle-label"
-  }, "Log conversations"), /*#__PURE__*/React.createElement("span", {
-    style: { fontSize: 11, color: agentSettings.context_logging_enabled ? '#00ff80' : 'rgba(255,255,255,0.45)', fontFamily: 'JetBrains Mono' }
-  }, (agentSettings.context_logging_enabled ? 'On' : 'Off') + ' \u2192')),
-  // Computer control is high risk and needs a separate grant, so it is
-  // switched only in Privacy & Data, beside its warning and grant
-  // status. This row reports the state and goes there.
-  /*#__PURE__*/React.createElement("div", {
-    className: "settings-toggle",
-    role: "button",
-    tabIndex: 0,
-    title: "Computer control is changed in Settings, next to its warning and grant.",
-    onClick: () => { window.__fridaySettingsTab = 'privacy'; setSettingsOpen(false); toggle('settings'); try { window.dispatchEvent(new CustomEvent('friday:settings-tab', { detail: { tab: 'privacy' } })); } catch (e) {} },
-    onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "settings-toggle-label"
-  }, "Computer Control"), /*#__PURE__*/React.createElement("span", {
-    style: { fontSize: 11, color: agentSettings.computer_control_enabled ? '#ffb347' : 'rgba(255,255,255,0.45)', fontFamily: 'JetBrains Mono' }
-  }, (agentSettings.computer_control_enabled ? 'On' : 'Off') + ' \u2192'))));
   const shellQuickDraft = quickDraft && /*#__PURE__*/React.createElement("div", {
     className: "friday-quick-draft",
     ref: quickDraftRef,
@@ -77442,8 +77161,19 @@ function App() {
     onClose: () => setShortcutsOpen(false),
     settings: agentSettings
   });
+  // Ctrl K reaches every Settings page (spec 1.3, the part that needs no row index).
+  const settingsCommands = [{id:'settings-general',ico:'⚙',label:'Settings: General',meta:'Settings',aka:['settings','general','name','setup','profile'],run:()=>{setPaletteOpen(false);shellOpenSettings('general')}},
+    {id:'settings-voice',ico:'⚙',label:'Settings: Voice',meta:'Settings',aka:['settings','voice','speech','microphone','wake word','room'],run:()=>{setPaletteOpen(false);shellOpenSettings('voice')}},
+    {id:'settings-intelligence',ico:'⚙',label:'Settings: Intelligence',meta:'Settings',aka:['settings','intelligence','model','brain','local','offline'],run:()=>{setPaletteOpen(false);shellOpenSettings('intelligence')}},
+    {id:'settings-costs',ico:'⚙',label:'Settings: Costs',meta:'Settings',aka:['settings','costs','spend','budget','money'],run:()=>{setPaletteOpen(false);shellOpenSettings('costs')}},
+    {id:'settings-privacy',ico:'⚙',label:'Settings: Privacy',meta:'Settings',aka:['settings','privacy','cloud','retention','data'],run:()=>{setPaletteOpen(false);shellOpenSettings('privacy')}},
+    {id:'settings-laya',ico:'⚙',label:'Settings: Laya',meta:'Settings',aka:['settings','laya','routing','safe writes','tool'],run:()=>{setPaletteOpen(false);shellOpenSettings('laya')}},
+    {id:'settings-connections',ico:'⚙',label:'Settings: Connections',meta:'Settings',aka:['settings','connections','accounts','google','mail','mcp'],run:()=>{setPaletteOpen(false);shellOpenSettings('connections')}},
+    {id:'settings-appearance',ico:'⚙',label:'Settings: Appearance',meta:'Settings',aka:['settings','appearance','theme','avatar','look','style'],run:()=>{setPaletteOpen(false);shellOpenSettings('appearance')}},
+    {id:'settings-advanced',ico:'⚙',label:'Settings: Advanced',meta:'Settings',aka:['settings','advanced','hooks','developer','debug'],run:()=>{setPaletteOpen(false);shellOpenSettings('advanced')}},
+    {id:'settings-about',ico:'⚙',label:'Settings: About',meta:'Settings',aka:['settings','about','version','licence','license'],run:()=>{setPaletteOpen(false);shellOpenSettings('about')}}];
   const shellPalette = paletteOpen && /*#__PURE__*/React.createElement(CommandPalette, {
-    commands: layoutCommands.concat(landingCommands, barCommands, keysCommands),
+    commands: layoutCommands.concat(landingCommands, barCommands, keysCommands, settingsCommands),
     onClose: () => setPaletteOpen(false),
     onOpenWs: id => {
       toggle(id);
@@ -77581,7 +77311,7 @@ function App() {
       /*#__PURE__*/React.createElement(Safe, { name: sw.label }, wsMap[sw.id] || fridayBundleBody(sw.id)))
       : /*#__PURE__*/React.createElement("div", { className: 'ws-tab', style: { padding: 40 } },
         'There is no workspace called “' + STANDALONE_WS + '”. ',
-        /*#__PURE__*/React.createElement("a", { href: '/', style: { color: '#00d4ff' } }, ('Back to the ' + fridayName() + ' desktop'))), shellWsChat, shellChatPanel, shellTrace, shellActivity, shellNotifs, shellSettings, shellQuickDraft, shellPalette, shellShortcuts, shellQuickPost, shellPodcast, shellTaskModal);
+        /*#__PURE__*/React.createElement("a", { href: '/', style: { color: '#00d4ff' } }, ('Back to the ' + fridayName() + ' desktop'))), shellWsChat, shellChatPanel, shellTrace, shellActivity, shellNotifs, shellQuickDraft, shellPalette, shellShortcuts, shellQuickPost, shellPodcast, shellTaskModal);
   }
   return /*#__PURE__*/React.createElement(WsCustomCtx.Provider, {
     value: {
@@ -77916,7 +77646,7 @@ function App() {
         apiFetch: apiFetch,
       })
     : null,
-  shellChatPanel, threadOrb && React.createElement(ProcessOrbThread,{orb:threadOrb,meta:taskMeta,log:taskLog,steps:threadSteps,readState:threadReadState,position:threadPos,bodyRef:threadBodyRef,onDrag:startThreadDrag,onClose:closeThread,onMove:()=>setThreadPos(p=>fridayNextCorner(p,400,320))}), shellTrace, shellActivity, shellNotifs, shellSettings, shellQuickDraft, /*#__PURE__*/React.createElement("div", {
+  shellChatPanel, threadOrb && React.createElement(ProcessOrbThread,{orb:threadOrb,meta:taskMeta,log:taskLog,steps:threadSteps,readState:threadReadState,position:threadPos,bodyRef:threadBodyRef,onDrag:startThreadDrag,onClose:closeThread,onMove:()=>setThreadPos(p=>fridayNextCorner(p,400,320))}), shellTrace, shellActivity, shellNotifs, shellQuickDraft, shellSidebar, !window.FridayShell && /*#__PURE__*/React.createElement("div", {
     className: `dock ${dockHidden ? 'hidden' : ''}`,
     role: "navigation",
     "aria-label": "Workspaces"

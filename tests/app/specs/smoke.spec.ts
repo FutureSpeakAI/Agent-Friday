@@ -20,8 +20,9 @@ test.describe('Smoke — does the app work at all', () => {
    */
   test('the app actually renders when you open it', async ({ page }, info) => {
     await bootApp(page);
-    const dock = await page.locator('.dock-btn').count();
-    expect(dock, `The app mounted but the dock has ${dock} buttons — a person has nothing to click.`)
+    // The desktop redesign's sidebar replaced the dock.
+    const dock = await page.locator('[data-testid="shell-sidebar"] [data-workspace]').count();
+    expect(dock, `The app mounted but the sidebar has ${dock} workspaces — a person has nothing to click.`)
       .toBeGreaterThanOrEqual(4);
     await attachShot(page, info, 'app-on-open.png');
   });
@@ -37,24 +38,27 @@ test.describe('Smoke — does the app work at all', () => {
     ).toEqual([]);
   });
 
-  test('every workspace in the dock can be reached', async ({ page }) => {
+  test('every workspace in the sidebar can be reached', async ({ page }) => {
     await bootApp(page);
-    const names = await page.locator('.dock-btn img[alt]').evaluateAll(
-      els => els.map(e => e.getAttribute('alt')!).filter(Boolean));
-    expect(names.length, 'The dock rendered no named workspace icons.').toBeGreaterThan(4);
+    const side = page.locator('[data-testid="shell-sidebar"]');
+    const names = await side.locator('[data-workspace] .fs-nav-label').allTextContents();
+    expect(names.length, 'The sidebar rendered no named workspaces.').toBeGreaterThan(4);
     for (const n of names) {
-      await expect(dockButton(page, n), `Workspace "${n}" is not reachable from the dock.`).toHaveCount(1);
+      await expect(dockButton(page, n), `Workspace "${n}" is not reachable from the sidebar.`).toHaveCount(1);
     }
+    // The rest are one click away.
+    await expect(side.getByRole('button', { name: 'All workspaces ›', exact: true })).toHaveCount(1);
   });
 
   /** Motivated by a home icon that rendered twice. */
-  test('no workspace icon is rendered twice in the dock', async ({ page }) => {
+  test('no workspace is listed twice in the sidebar', async ({ page }) => {
     await bootApp(page);
-    const names = await page.locator('.dock-btn img[alt]').evaluateAll(
-      els => els.map(e => e.getAttribute('alt')!));
-    const dupes = names.filter((n, i) => names.indexOf(n) !== i);
+    const ids = await page.locator('[data-testid="shell-sidebar"] [data-workspace]').evaluateAll(
+      els => els.map(e => e.getAttribute('data-workspace')!));
+    expect(ids.length, 'The sidebar rendered no workspaces.').toBeGreaterThan(4);
+    const dupes = ids.filter((n, i) => ids.indexOf(n) !== i);
     expect([...new Set(dupes)],
-      `These workspace icons appear more than once in the dock: ${[...new Set(dupes)].join(', ')}.`)
+      `These workspaces appear more than once in the sidebar: ${[...new Set(dupes)].join(', ')}.`)
       .toEqual([]);
   });
 

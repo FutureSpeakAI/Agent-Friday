@@ -272,8 +272,8 @@ def test_the_ui_reads_the_route_and_shows_the_short_line_with_an_expand(source):
     assert "apiFetch('/api/off-record/external')" in comp
     assert "React.createElement('details'" in comp and "React.createElement('summary'" in comp
     assert "d.short" in comp and "d.lines" in comp
-    # Beside the off-the-record notice, and under the Settings switch, only while it is on.
-    assert re.search(r"fridayOffRecordFrom\(agentSettings\)\s*&&\s*React\.createElement\(FridayOffRecordElsewhere, null\)", text)
+    # Beside the off-the-record notice, under the Settings switch, only while it is on.
+    assert re.search(r"FRIDAY_OFF_RECORD_NOTICE[^;]{0,200}fridayOffRecordFrom\(s\)\s*&&\s*React\.createElement\(FridayOffRecordElsewhere, null\)", text, re.S)
     assert re.search(r"fridayOffRecordFrom\(s\)\s*&&\s*React\.createElement\(FridayOffRecordElsewhere, null\)", text)
     # And on the privacy map, as its own section.
     body = text[text.index("function SettingsPrivacyMap("):]
@@ -365,11 +365,13 @@ def test_the_switch_asks_before_writing_on_and_writes_off_at_once(source):
     assert not re.search(r"off_record\s*:\s*!", text)
     if source == "index.html":
         assert "onChange: () => fridayToggleOffRecord(!!s.off_record, save)," in text
-        assert "onClick: () => fridayToggleOffRecord(!!agentSettings.off_record, saveAgentSettings)" in text
+        # The quick-settings switch retired with that panel (UI redesign, direction A):
+        # off the record is the first row of Settings > Privacy, so one switch remains.
+        assert text.count("fridayToggleOffRecord(") == 2, "the function and the Privacy switch"
         assert text.count("React.createElement(FridayOffRecordConfirmHost, null)") == 2
     else:
         assert "onChange={()=>fridayToggleOffRecord(!!s.off_record,save)}" in text
-        assert "onClick={()=>fridayToggleOffRecord(!!agentSettings.off_record,saveAgentSettings)}" in text
+        assert text.count("fridayToggleOffRecord(") == 2, "the function and the Privacy switch"
         assert text.count("<FridayOffRecordConfirmHost/>") == 2
 
 

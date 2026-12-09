@@ -69,8 +69,9 @@ def console_messages(page: Page) -> List[ConsoleMessage]:
 def loaded_page(page: Page, console_messages):
     """Navigate to base URL and wait for the React app to render."""
     page.goto(BASE_URL, wait_until="domcontentloaded", timeout=30000)
-    # Wait for either greeting input or dock to confirm React mounted
-    page.wait_for_selector(".dock, textarea[placeholder*='Ask Friday']", timeout=15000)
+    # Wait for the greeting input, the sidebar (desktop redesign) or the
+    # classic dock to confirm React mounted
+    page.wait_for_selector("[data-testid='shell-sidebar'], .dock, textarea[placeholder*='Ask Friday']", timeout=15000)
     # Give Three.js a moment to attach the canvas
     page.wait_for_timeout(1500)
     return page
@@ -98,8 +99,9 @@ class TestPageLoad:
     def test_react_app_mounted(self, loaded_page: Page):
         # #ui-inner should have children once React renders the dock/header
         assert loaded_page.locator("#ui-inner").count() == 1
-        # dock or greeting should be visible
-        assert loaded_page.locator(".dock").count() >= 1 \
+        # sidebar (the dock's replacement), dock or greeting should be visible
+        assert loaded_page.locator("[data-testid='shell-sidebar']").count() >= 1 \
+            or loaded_page.locator(".dock").count() >= 1 \
             or loaded_page.locator("textarea[placeholder*='Ask Friday']").count() >= 1
 
 
@@ -158,21 +160,27 @@ class TestThreeJs:
 class TestWorkspaces:
     WS_LABELS = ["Home", "Career", "FutureSpeak", "Contacts", "Knowledge", "System"]
 
+    # The desktop redesign draws a sidebar in the dock's place: New chat, Today,
+    # Activity, the pinned workspaces, "All workspaces", recent chats, Settings.
+    SIDEBAR = "[data-testid='shell-sidebar']"
+
     def test_dock_visible(self, loaded_page: Page):
-        dock = loaded_page.locator(".dock")
-        expect(dock).to_be_visible(timeout=5000)
+        expect(loaded_page.locator(self.SIDEBAR)).to_be_visible(timeout=5000)
 
     def test_dock_buttons_count(self, loaded_page: Page):
-        btns = loaded_page.locator(".dock .dock-btn")
-        # Spec: 5 Life + 5 Work + 6 System = 16
-        cnt = btns.count()
-        assert cnt >= 10, f"Expected ≥10 dock buttons, got {cnt}"
+        side = loaded_page.locator(self.SIDEBAR)
+        # Six pinned workspaces by default (FridayShell.PINNED); the rest are
+        # one click away under "All workspaces".
+        cnt = side.locator("[data-workspace]").count()
+        assert cnt >= 6, f"Expected ≥6 pinned workspaces in the sidebar, got {cnt}"
+        for name in ("New chat", "Today", "Activity", "All workspaces ›", "Settings"):
+            expect(side.get_by_role("button", name=name, exact=True)).to_have_count(1)
 
     @pytest.mark.parametrize("label", WS_LABELS)
     def test_open_workspace(self, loaded_page: Page, label: str):
-        btn = loaded_page.locator(f".dock-btn:has-text('{label}')").first
+        btn = loaded_page.locator(f"{self.SIDEBAR} [data-workspace]:has-text('{label}')").first
         if btn.count() == 0:
-            pytest.skip(f"No dock button for {label}")
+            pytest.skip(f"No pinned sidebar item for {label}")
         btn.click()
         loaded_page.wait_for_timeout(800)
         # An .fwin should now exist with the corresponding title
@@ -261,13 +269,10 @@ class TestVoiceMode:
         assert mic.count() >= 1, "Mic / voice button not found in greeting"
 
     def test_open_chat_then_voice_button(self, loaded_page: Page):
-        # Open chat panel via 💬 button
-        chat_btns = loaded_page.locator("button").filter(has_text=re.compile(r"^\s*💬\s*$"))
-        if chat_btns.count() == 0:
-            # Try the 3rd icon button in the top-right header cluster
-            chat_btns = loaded_page.locator("[style*='display:flex'] > button")
-        # Use the dedicated chat icon (unicode 1F4AC) wrapped in span
-        loaded_page.locator("span").filter(has_text=re.compile(r"💬")).first.click(timeout=3000)
+        # Open the chat panel: the chat button lives in the status flyout
+        # behind the "who is answering" chip (desktop redesign).
+        loaded_page.locator(".top-bar [data-testid='shell-who']").click(timeout=3000)
+        loaded_page.locator("[data-testid='shell-flyout']").get_by_role("button", name="Chat", exact=True).click(timeout=3000)
         loaded_page.wait_for_timeout(500)
         # Inside the open chat panel there's a voice-mode toggle button with 🎤 or ■
         voice_btn = loaded_page.locator(
@@ -330,15 +335,15 @@ class TestResponsive:
     def test_layout_at_viewport(self, page: Page, w: int, h: int):
         page.set_viewport_size({"width": w, "height": h})
         page.goto(BASE_URL, wait_until="domcontentloaded")
-        page.wait_for_selector(".dock, textarea[placeholder*='Ask Friday']", timeout=15000)
+        page.wait_for_selector("[data-testid='shell-sidebar'], .dock, textarea[placeholder*='Ask Friday']", timeout=15000)
         page.wait_for_timeout(1200)
-        # Dock should be visible and not horizontally overflowing
-        dock = page.locator(".dock").first
-        if dock.count() == 0:
-            pytest.fail(f"Dock missing at {w}x{h}")
-        box = dock.bounding_box()
+        # The sidebar (the dock's replacement) should be visible and inside the viewport
+        side = page.locator("[data-testid='shell-sidebar']").first
+        if side.count() == 0:
+            pytest.fail(f"Sidebar missing at {w}x{h}")
+        box = side.bounding_box()
         assert box is not None
-        assert box["width"] <= w + 2, f"Dock overflows viewport at {w}: {box}"
+        assert box["width"] <= w + 2 and box["height"] <= h + 2, f"Sidebar overflows viewport at {w}x{h}: {box}"
         page.screenshot(path=str(SCREENSHOTS / f"responsive_{w}x{h}.png"))
 
 
@@ -553,7 +558,7 @@ class TestPerformance:
     def test_load_under_budget(self, page: Page):
         start = time.time()
         page.goto(BASE_URL, wait_until="domcontentloaded")
-        page.wait_for_selector(".dock, textarea[placeholder*='Ask Friday']", timeout=15000)
+        page.wait_for_selector("[data-testid='shell-sidebar'], .dock, textarea[placeholder*='Ask Friday']", timeout=15000)
         elapsed = time.time() - start
         # Allowed budget: 8 s on a cold start (Babel transpiling in-browser)
         assert elapsed < 8.0, f"Page load too slow: {elapsed:.2f}s"
@@ -592,7 +597,7 @@ class TestErrorHandling:
         labels = ["Home", "Family", "Health", "Finance", "Career", "FutureSpeak",
                   "Contacts", "Knowledge", "Trust", "Studio", "Code"]
         for label in labels:
-            btn = loaded_page.locator(f".dock-btn:has-text('{label}')").first
+            btn = loaded_page.locator(f"[data-testid='shell-sidebar'] [data-workspace]:has-text('{label}')").first
             if btn.count() == 0:
                 continue
             try:
@@ -624,13 +629,17 @@ class TestErrorHandling:
 # 18. QUICK DRAFT
 # ────────────────────────────────────────────────────────────────────────────
 class TestQuickDraft:
+    # Quick Draft moved from the bar into the status flyout (desktop redesign).
+    @staticmethod
+    def _flyout_button(page: Page):
+        page.locator(".top-bar [data-testid='shell-who']").click()
+        return page.locator("[data-testid='shell-flyout']").get_by_role("button", name="Quick draft", exact=True)
+
     def test_quick_draft_button_exists(self, loaded_page: Page):
-        btn = loaded_page.locator(".top-bar button[title='Quick Draft']").first
-        expect(btn).to_be_visible()
+        expect(self._flyout_button(loaded_page)).to_be_visible()
 
     def test_quick_draft_opens_panel(self, loaded_page: Page):
-        btn = loaded_page.locator(".top-bar button[title='Quick Draft']").first
-        btn.click()
+        self._flyout_button(loaded_page).click()
         loaded_page.wait_for_timeout(600)
         ta = loaded_page.locator("textarea[placeholder*='drafted']").first
         expect(ta).to_be_visible(timeout=3000)
@@ -641,33 +650,35 @@ class TestQuickDraft:
 # 19. SETTINGS
 # ────────────────────────────────────────────────────────────────────────────
 class TestSettingsPanel:
+    @staticmethod
+    def _open_settings(page: Page):
+        # The gear opens the Settings workspace directly; the Quick Settings
+        # panel ("Open Full Settings") was retired in the desktop redesign.
+        page.locator(".top-bar [data-testid='shell-settings']").click()
+        expect(page.locator(".st-root").first).to_be_visible(timeout=5000)
+        page.wait_for_timeout(800)
+
     def test_settings_button_present(self, loaded_page: Page):
-        btn = loaded_page.locator(".top-bar button[title='Settings']").first
+        btn = loaded_page.locator(".top-bar [data-testid='shell-settings']").first
         expect(btn).to_be_visible()
+        assert btn.get_attribute("aria-label") == "Open settings"
 
     def test_settings_opens_panel(self, loaded_page: Page):
-        """Open settings and verify the panel body renders.
+        """Open settings and verify the Settings workspace renders.
 
         API key fields live on the setup chat's checklist and in Settings >
-        Connections; this checks the panel's identity and model pickers.
+        Connections; this checks the workspace's General and Models tabs.
         """
-        # The top-bar gear opens QUICK SETTINGS; the full panel (IDENTITY →
-        # Agent Name, Orchestrator tab, …) is one click deeper.
-        btn = loaded_page.locator(".top-bar button[title='Settings']").first
-        btn.click()
-        loaded_page.locator("text=Open Full Settings").first.click()
-        loaded_page.wait_for_timeout(800)
-        expect(loaded_page.locator("text=Agent Name").first).to_be_visible(timeout=3000)
-        expect(loaded_page.locator("text=Orchestrator").first).to_be_visible()
+        self._open_settings(loaded_page)
+        root = loaded_page.locator(".st-root").first
+        expect(root.get_by_text("General", exact=True).first).to_be_visible(timeout=3000)
+        expect(root.get_by_text("Models", exact=True).first).to_be_visible()
         loaded_page.screenshot(path=str(SCREENSHOTS / "settings_open.png"))
 
     def test_settings_does_not_expose_raw_keys(self, loaded_page: Page):
         """If any input in the settings panel has a value that looks like a
         real API key (sk-ant-… or AIza…), flag it as a leak."""
-        btn = loaded_page.locator(".top-bar button[title='Settings']").first
-        btn.click()
-        loaded_page.locator("text=Open Full Settings").first.click()
-        loaded_page.wait_for_timeout(800)
+        self._open_settings(loaded_page)
         leaks = loaded_page.evaluate(
             """() => {
               const inputs = [...document.querySelectorAll('input')];

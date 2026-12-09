@@ -98,7 +98,7 @@ def desk():
             page.route("**/api/messages/t-deep**", srv.seen)
             page.route("**/api/messages?**", srv.never)
             page.goto(url, wait_until="domcontentloaded")
-            page.wait_for_selector(".dock-btn", timeout=60000)
+            page.wait_for_selector('[data-testid="shell-sidebar"]', timeout=60000)
             _until(page, lambda: any((s.get("state") or {}).get("manifest") for s in srv.states),
                    30, "the desktop never reported itself")
             yield page, srv

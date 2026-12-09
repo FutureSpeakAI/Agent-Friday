@@ -186,8 +186,11 @@ def test_the_briefing_task_is_on_the_desktop_with_its_model_and_an_openable_trac
                               " return { id: o.id, label: o.label, model: o.model }; }", tid)
             assert orb == {"id": tid, "label": "Daily briefing", "model": LOCAL_MODEL}, orb
 
-            # 2. The bell carries no count; running work is in Activity.
-            pg.locator("button[aria-label='Open notifications']").wait_for()
+            # 2. The bar carries no running count; running work is in Activity.
+            # (The desktop redesign took the bell out of the bar: Notifications
+            # is a Ctrl K command now, so nothing in the bar counts this job.)
+            pg.locator("[data-testid=friday-top-bar] [data-testid=shell-who]").wait_for()
+            assert pg.locator("button[aria-label='Open notifications']").count() == 0
             assert pg.locator("button[aria-label*='running, open notifications']").count() == 0
 
             # 3. Its row in Activity says who is working and what it is doing.

@@ -596,7 +596,7 @@
   "reader_file": "src/agent_friday/routes/chat.py",
   "reader_needle": "model=settings.get('orchestrator_model') or ANTHROPIC_MODEL_DEFAULT,",
   "status": "duplicate-accepted",
-  "note": "core._sync_capability_routing mirrors reasoning <-> orchestrator_model, so three controls write one seat: this row, Model browser 'Use for chat' (writes orchestrator_model) and the top-bar QuickSwitch. Local seats additionally read the key in services/local_seats._configured. Gated by _check_local_model_seat_gate / _check_local_only_seats / _check_seat_installed (a refusal shows in the red line under the heading)."
+  "note": "core._sync_capability_routing mirrors reasoning <-> orchestrator_model, so two controls write one seat: this row and Model browser 'Use for chat' (writes orchestrator_model). The top-bar QuickSwitch was retired in the desktop redesign; the status flyout's 'Change' (behind the who-is-answering chip) opens Settings > Models. Local seats additionally read the key in services/local_seats._configured. Gated by _check_local_model_seat_gate / _check_local_only_seats / _check_seat_installed (a refusal shows in the red line under the heading)."
  },
  {
   "section": "Models",
@@ -1070,7 +1070,7 @@
   "reader_file": "src/agent_friday/routes/chat.py",
   "reader_needle": "model=settings.get('orchestrator_model') or ANTHROPIC_MODEL_DEFAULT,",
   "status": "duplicate-accepted",
-  "note": "Duplicate of Model for each job > Everyday conversation (capability_routing.reasoning) and the top-bar QuickSwitch; _sync_capability_routing keeps them equal. Unlike the row picker it shows no seat-confirmation line, only the generic 'Error' in the heading when the server refuses."
+  "note": "Duplicate of Model for each job > Everyday conversation (capability_routing.reasoning); _sync_capability_routing keeps them equal. (The top-bar QuickSwitch that also wrote it was retired in the desktop redesign.) Unlike the row picker it shows no seat-confirmation line, only the generic 'Error' in the heading when the server refuses."
  },
  {
   "section": "Models",

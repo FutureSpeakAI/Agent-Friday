@@ -43,7 +43,9 @@ def _tab_branch(body: str) -> str:
     return body[a.start():body.index("\n  }\n", a.start())]
 
 
-SHELL = ("shellTopBar", "shellChatPanel", "shellNotifs", "shellSettings", "shellQuickDraft",
+# shellSettings (the Quick Settings panel) is gone in the desktop redesign: the
+# gear opens the Settings workspace (shellOpenSettings), checked below.
+SHELL = ("shellTopBar", "shellChatPanel", "shellNotifs", "shellQuickDraft",
          "shellPalette", "shellKillSwitch", "shellTaskModal")
 
 
@@ -60,11 +62,17 @@ def test_the_shell_is_defined_once_and_drawn_by_both_branches(rel):
         assert name in tab, rel + ": the tab does not draw " + name
         assert name in main, rel + ": the desktop does not draw " + name
     bar = body[body.index("const shellTopBar"):body.index("const shellKillSwitch")]
-    # index.html has the QuickSwitch component; the mirror still has its older
-    # inline model menu (noted in its header). Either way it is in the one bar.
-    assert "QuickSwitch" in bar or "modelMenuRef" in bar, "the model selector is in the shared bar"
-    assert "setChatOpen" in bar, "the chat button is in the shared bar"
+    # The desktop redesign: the model pill and the chat button moved into the
+    # status flyout behind the "who is answering" chip (FridayShell.WhoChip),
+    # which is in the one bar; its "Change" opens Settings > Intelligence.
+    who = bar[bar.index("FridayShell.WhoChip"):]
+    assert re.search(r"onOpenSettings: ?shellOpenSettings", who), "the model selector is reached from the shared bar"
+    assert re.search(r"onChat: ?!shellChat ?&& ?!codeChatActive ?\? ?toggleChat ?: ?null", who), (
+        "the chat button is in the shared bar's flyout")
     assert "StandaloneApprovals" in bar, "what is waiting shows in the bar"
+    assert 'data-testid="shell-settings"' in bar or '"data-testid": "shell-settings"' in bar, "the gear is in the bar"
+    assert "shellSettings" not in body and re.search(r"const shellOpenSettings ?=", body), (
+        rel + ": the gear opens the Settings workspace, not a Quick Settings panel")
 
 
 @pytest.mark.parametrize("rel", ("index.html", "ui_parts/app.html", "ui_parts/styles_and_scene.html"))
@@ -92,6 +100,26 @@ def test_a_tab_opens_other_workspaces_as_their_own_pages(rel):
 
 
 # ── in a real browser ─────────────────────────────────────────────────────────
+
+def _status_chip(page):
+    """The "who is answering" chip: in the bar, or, on a narrow window where
+    the bar folds its controls away, inside the "More Friday controls" sheet."""
+    bar_chip = page.locator('[data-testid="friday-top-bar"] [data-testid="shell-who"]')
+    if not bar_chip.count():
+        page.get_by_role("button", name="More Friday controls", exact=True).click()
+    chip = page.locator('[data-testid="shell-who"]')
+    chip.wait_for(state="visible", timeout=10000)
+    return chip
+
+
+def _open_chat(page):
+    """The chat button lives in the status flyout (UI redesign 2.1): open the
+    "who is answering" chip, then press Chat."""
+    _status_chip(page).click()
+    fly = page.locator('[data-testid="shell-flyout"]')
+    fly.wait_for(timeout=10000)
+    fly.get_by_role("button", name="Chat", exact=True).click()
+
 
 class _Handler(KeepAliveHandler):
     """The tree as the server serves it: /w/<id> is index.html with the marker."""
@@ -150,9 +178,9 @@ def test_a_workspace_tab_wears_the_desktop_top_bar(browser_page):
     assert "AGENT FRIDAY™" in text and "FutureSpeak.AI" in text
     assert page.locator('[data-testid="ws-tab-name"]').inner_text().startswith("News")
     assert page.locator('[data-testid="ws-tab-back"]').get_attribute("href") == "/?workspace=news"
-    assert bar.locator('[aria-label="Open chat with Friday"]').count() == 1
+    assert bar.locator('[data-testid="shell-who"]').count() == 1, "the status chip (chat lives in its flyout)"
     assert bar.locator('[aria-label="Open settings"]').count() == 1
-    assert page.locator('.dock-btn, .fwin').count() == 0, "no desktop in a tab"
+    assert page.locator('.dock-btn, .fwin, [data-testid="shell-sidebar"]').count() == 0, "no desktop in a tab"
     assert page.title() == "News · Agent Friday™"
 
 
@@ -160,7 +188,7 @@ def test_the_chat_button_docks_the_tray_beside_the_workspace(browser_page):
     page, base = browser_page
     page.goto(base + "/w/news", wait_until="domcontentloaded")
     page.wait_for_selector('[data-standalone="news"]', timeout=60000)
-    page.click('[data-testid="friday-top-bar"] [aria-label="Open chat with Friday"]')
+    _open_chat(page)
     page.wait_for_selector(".chat-panel.open", timeout=10000)
     page.wait_for_timeout(500)
     got = page.evaluate("""() => {
@@ -183,10 +211,7 @@ def test_standalone_chat_respects_the_header_at_every_size(browser_page, style, 
         page.goto(base + "/w/news?experience=" + style, wait_until="domcontentloaded")
         page.wait_for_selector('[data-standalone="news"]', timeout=60000)
         assert page.locator("body").get_attribute("data-friday-display-style") == style
-        chat = page.get_by_role("button", name="Open chat with Friday", exact=True)
-        if not chat.is_visible():
-            page.get_by_role("button", name="More Friday controls", exact=True).click()
-        chat.click()
+        _open_chat(page)
         page.wait_for_selector(".chat-panel.open", timeout=10000)
         assert not page.locator(".chat-panel.open .chat-resize-h").is_visible()
         page.wait_for_function("""() => {
@@ -201,11 +226,17 @@ def test_standalone_chat_respects_the_header_at_every_size(browser_page, style, 
 def test_the_desktop_keeps_its_scene_menu_and_one_bar(browser_page):
     page, base = browser_page
     page.goto(base + "/index.html", wait_until="domcontentloaded")
-    page.wait_for_selector(".dock-btn", timeout=60000)
+    page.wait_for_selector('[data-testid="shell-sidebar"]', timeout=60000)
     bar = page.locator('[data-testid="friday-top-bar"]')
     assert bar.count() == 1
     assert bar.locator('[aria-label="Scene selection"]').count() == 1
     assert bar.locator('[data-testid="ws-tab-name"]').count() == 0
+    # The scene menu is reached from the status flyout on the desktop.
+    bar.locator('[data-testid="shell-who"]').click()
+    fly = page.locator('[data-testid="shell-flyout"]')
+    fly.wait_for(timeout=10000)
+    assert fly.get_by_role("button", name="Scene and avatar", exact=True).count() == 1
+    page.keyboard.press("Escape")
 
 
 # ── fullscreen with chat (§5) ────────────────────────────────────────────────
@@ -214,7 +245,10 @@ def test_the_desktop_keeps_its_scene_menu_and_one_bar(browser_page):
 def test_both_pages_carry_the_layout(rel):
     body = _app_body(_read(rel))
     bar = body[body.index("const shellTopBar"):body.index("const shellKillSwitch")]
-    assert "fs-chat-toggle" in bar, rel + ": the button is in the shared bar"
+    # The bar's own button moved into the status flyout (UI redesign 2.1).
+    assert re.search(r"onFullscreen: ?!shellChat ?\? ?\(\) ?=> ?layoutRef\.current\.toggleLayout\(\) ?: ?null", bar), (
+        rel + ": the button is in the shared bar's flyout")
+    assert re.search(r"fullscreen: ?!!fsOn", bar), rel + ": the flyout button says whether it is on"
     assert re.search(r"id: ?'fs-chat'", body), rel + ": the palette's action"
     assert re.search(r"e\.shiftKey ?&& ?\(e\.key ?=== ?'F'", body), rel + ": the keystroke"
     assert re.search(r"addEventListener\('friday:layout', ?on\)", body), rel + ": Friday's change"
@@ -254,7 +288,6 @@ def _boxes(page):
       const r = s => { const e = document.querySelector(s); return e ? e.getBoundingClientRect() : null; };
       const w = r('.fwin.maxed'), tray = r('.chat-panel.open');
       return {maxed: !!w, trayOpen: !!tray, winRight: w && w.right, trayLeft: tray && tray.left,
-              dockHidden: !!document.querySelector('.dock.hidden'),
               body: document.body.classList.contains('fr-fs-chat')};
     }""")
 
@@ -263,29 +296,36 @@ def test_the_keystroke_lays_the_front_workspace_out_and_back(browser_page):
     page, base = browser_page
     with _Api(page) as api:
         page.goto(base + "/index.html", wait_until="domcontentloaded")
-        page.wait_for_selector('.dock-btn[data-ws="news"]', timeout=60000)
-        page.click('.dock-btn[data-ws="news"]')
+        news = '[data-testid="shell-sidebar"] [data-workspace="news"]'
+        page.wait_for_selector(news, timeout=60000)
+        page.click(news)
         page.wait_for_selector(".fwin", timeout=15000)
         page.wait_for_timeout(600)
         page.keyboard.press("Control+Shift+F")
         page.wait_for_selector(".chat-panel.open", timeout=10000)
         page.wait_for_timeout(700)
         on = _boxes(page)
-        assert on["maxed"] and on["trayOpen"] and on["dockHidden"] and on["body"], on
+        assert on["maxed"] and on["trayOpen"] and on["body"], on
         assert on["winRight"] <= on["trayLeft"] + 1, ("the tray covers the workspace", on)
         assert {"workspace_layouts": {"news": "fullscreen_chat"}} in api.saved, api.saved
-        assert page.locator('[data-testid="fs-chat-toggle"]').get_attribute("aria-pressed") == "true"
+        # The flyout's Fullscreen button (it replaced the bar's fs-chat-toggle) says it is on.
+        page.click('[data-testid="shell-who"]')
+        fly = page.locator('[data-testid="shell-flyout"]')
+        fly.wait_for(timeout=10000)
+        assert fly.get_by_role("button", name="Leave fullscreen", exact=True).get_attribute("aria-pressed") == "true"
+        page.keyboard.press("Escape")
+        page.wait_for_selector('[data-testid="shell-flyout"]', state="detached", timeout=5000)
         page.keyboard.press("Control+Shift+F")
         page.wait_for_timeout(700)
         off = _boxes(page)
-        assert not off["maxed"] and not off["trayOpen"] and not off["dockHidden"] and not off["body"], off
+        assert not off["maxed"] and not off["trayOpen"] and not off["body"], off
         assert api.saved[-1] == {"workspace_layouts": {}}, api.saved
 
 
 def test_the_palette_offers_it(browser_page):
     page, base = browser_page
     page.goto(base + "/index.html", wait_until="domcontentloaded")
-    page.wait_for_selector(".dock-btn", timeout=60000)
+    page.wait_for_selector('[data-testid="shell-sidebar"]', timeout=60000)
     page.keyboard.press("Control+k")
     page.keyboard.type("full")
     page.wait_for_timeout(400)

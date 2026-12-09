@@ -838,10 +838,10 @@
     function title(eyebrow, heading, subtitle, actions) {
       return h(React.Fragment, null, h('header', { className: 'fx-main-header' }, h('div', { className: 'fx-eyebrow' }, eyebrow), h('div', { className: 'fx-title-row' }, h('h1', null, heading), h('div', { className: 'fx-header-actions' }, actions, action('Shape this view', openShape, { className: 'fx-action-secondary', 'aria-expanded': !!(shapeDraft && shapeDraft.view === view) }))), subtitle && h('p', { className: 'fx-subtitle' }, subtitle)), shapeControls());
     }
+    // Today is Whose Move (static/friday_whose_move.js): your move, Friday's
+    // move, done today. Notes that only appear when they apply follow it; the
+    // box to type or talk in sits at the foot. No cards, no links row.
     function dayView() {
-      const resume=recentChats[0];
-      const date = new Date(homeClock), hour = date.getHours();
-      const greeting = hour < 5 ? 'A quiet moment for what matters.' : hour < 12 ? 'Good morning. What comes first?' : hour < 17 ? 'Good afternoon. Keep things moving.' : 'Good evening. Make room for tomorrow.';
       async function prepare(e) {
         e.preventDefault(); if(preparing || !homePrompt.trim())return;
         const submitted=homePrompt,context=selectedProject||'session';setPreparing(true);setError('');
@@ -849,11 +849,9 @@
         catch(_) {} finally { if(alive.current)setPreparing(false); }
       }
       return h(React.Fragment,null,
-        h('header', { className: 'fx-day-heading' }, h('div', null,
-          h('div', { className: 'fx-eyebrow' }, date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })),
-          h('h1', null, greeting), h('p', { className: 'fx-meta' }, 'Your space. Your work. Your ' + agentName + '.')),
-          h('div', { className: 'fx-day-links' }, action('Calendar', () => openWorkspace('calendar'), { className: 'fx-action-secondary' }), action('Avatars & depth', () => window.FridayHolographicWorkspace?.open(), { className: 'fx-action-secondary' }),
-            approvals.length > 0 && action(approvals.length + ' decision' + (approvals.length === 1 ? '' : 's') + ' to review', () => { go('activity'); setActivityTab('needs'); }, { className: 'fx-attention-action' }))),
+        h(window.FridayWhoseMove, { api, approvals, agentName, clock: homeClock, active: visible && p.enabled !== false,
+          onOpenWorkspace: openWorkspace, onOpenActivity: () => go('activity'), onOpenReceipts: () => openWorkspace('system') }),
+        h('div', { className: 'fx-day-notes' },
         h(SeeSoFar, { api, onNavigate: openWorkspace }),
         h(OnboardingChecks, { api }),
         leftovers.length > 0 && h('section', { className: 'fx-leftovers', 'aria-labelledby': 'fx-leftovers-h' },
@@ -865,17 +863,15 @@
           h('h2', { id: 'fx-known-h' }, 'Known issues that apply to this PC'),
           h('ul', null, knownHere.slice(0, 5).map(it => h('li', { key: it.rule || it.title }, it.title))),
           h('a', { className: 'fx-action-secondary', href: '/doctor#known', target: '_blank', rel: 'noopener' }, 'Read them on the Doctor page')),
-        h(HomeCards, { api, active: visible && p.enabled !== false, onNavigate: openWorkspace, onView: go, workspaces, clock: homeClock, draftCache: homeCardEditor, privacyContext: homeCardPrivacy, mutationContext: homeCardMutation }),
+          // The board of cards (/api/desktop/board) stays: the home_cards tool writes it,
+          // so a card saved there must have somewhere to be seen. It sits under the moves.
+          h(HomeCards, { api, active: visible && p.enabled !== false, onNavigate: openWorkspace, onView: go, workspaces, clock: homeClock, draftCache: homeCardEditor, privacyContext: homeCardPrivacy, mutationContext: homeCardMutation })),
         !p.chatOpen && h('form',{className:'fx-day-composer',onSubmit:prepare},
-          h('textarea',{value:homePrompt,onChange:e=>setHomePrompt(e.target.value),placeholder:'Ask, make, or pick up where you left off…','aria-label':'Ask '+agentName,rows:3,disabled:preparing}),
-          h('div',{className:'fx-day-composer-footer'},h('div',{className:'fx-day-context'},
-            h('select',{'aria-label':'Conversation project',value:materialProject?.id||'',disabled:preparing,onChange:e=>setSelectedProject(e.target.value)},h('option',{value:''},'Personal context'),projects.map(x=>h('option',{value:x.id,key:x.id},x.name))),
-            action('+ Materials',()=>go('explore'),{className:'fx-action-secondary'})),
-            h('button',{className:'fx-action',type:'submit',disabled:preparing||!homePrompt.trim()},preparing?'Preparing…':'Continue →')),
-          h('small',{className:'fx-meta'},'Opens your draft in the conversation, ready to review.')),
-        h('footer', { className: 'fx-day-resume' }, resume && action('Continue ' + (resume.title || 'your conversation'), () => openChat(resume), { className: 'fx-action-secondary' }),
-          project ? action('Open ' + project.name, () => chooseProject(project.id), { className: 'fx-action-secondary' }) : action('Start a project', () => { go('projects'); beginProjectForm(null); }, { className: 'fx-action-secondary' }),
-          action('All workspaces', () => go('workspaces'), { className: 'fx-action-secondary' })));
+          h('textarea',{value:homePrompt,onChange:e=>setHomePrompt(e.target.value),onKeyDown:e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();e.currentTarget.form.requestSubmit();}},placeholder:'Ask '+agentName+', or say it…','aria-label':'Ask '+agentName,rows:1,disabled:preparing}),
+          h('div',{className:'fx-day-composer-footer'},
+            h('select',{'aria-label':'Conversation project',value:materialProject?.id||'',disabled:preparing,onChange:e=>setSelectedProject(e.target.value)},h('option',{value:''},'Personal'),projects.map(x=>h('option',{value:x.id,key:x.id},x.name))),
+            action('+ Attach',()=>go('explore'),{className:'fx-action-secondary','aria-label':'Attach materials'}),
+            h('button',{className:'fx-action',type:'submit',disabled:preparing||!homePrompt.trim(),'aria-label':'Open in chat'},preparing?'…':'→'))));
     }
     function formView() {
       return h('form', { className: 'fx-form', onSubmit: saveProject }, h('h2', null, projectForm.id ? 'Edit project' : 'A place for your next idea'),

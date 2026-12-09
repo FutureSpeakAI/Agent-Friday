@@ -1,0 +1,235 @@
+/* The desktop shell: the quiet top bar's chips, the status flyout and the
+ * sidebar (static/friday_shell.js). Brand tokens only (--fr-*, index.html's
+ * friday-brand-tokens); no colour, face or radius is invented here.
+ * Three radii: 8px (chips, buttons, rows), 12px (flyouts), 999px (dots). */
+
+:root { --fs-side-w: 216px; }
+
+/* ── Top bar ─────────────────────────────────────────────────────────── */
+.top-bar .fs-bar-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fs-chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px;
+  border: 1px solid rgba(255,255,255,0.11); border-radius: 8px; background: rgba(255,255,255,0.025);
+  color: var(--fr-label); font: 500 var(--fr-text-md)/1 var(--fr-font-body); white-space: nowrap;
+  cursor: pointer; max-width: 280px; transition: border-color .15s ease, background-color .15s ease;
+}
+.fs-chip:hover { border-color: rgba(255,255,255,0.22); background: rgba(255,255,255,0.05); }
+.fs-chip:focus-visible, .fs-btn:focus-visible, .fs-nav-item:focus-visible, .fs-link:focus-visible { outline: 2px solid var(--fr-cyan); outline-offset: 2px; }
+.fs-chip-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fs-ghost { border-color: transparent; background: none; }
+.fs-chip kbd { font: 500 var(--fr-text-xs)/1 var(--fr-font-mono); color: var(--fr-dim); border: 1px solid rgba(255,255,255,0.11); border-radius: 4px; padding: 2px 5px; }
+.fs-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--fr-neutral); flex: none; }
+.fs-caret { color: var(--fr-faint); font-size: var(--fr-text-xs); }
+
+.fs-who[data-state="local"] .fs-dot { background: var(--fr-ok); }
+.fs-who[data-state="cloud"] .fs-dot { background: var(--fr-cyan); }
+.fs-who[data-state="down"] { border-color: rgba(255,0,128,0.5); color: var(--fr-deny); }
+.fs-who[data-state="down"] .fs-dot { background: var(--fr-deny); }
+.fs-who[data-state="stalled"] { color: var(--fr-warn); }
+.fs-who[data-state="stalled"] .fs-dot { background: var(--fr-warn); }
+
+.fs-laya { border-color: rgba(167,139,250,0.45); color: var(--fr-violet-soft); border-radius: 999px; }
+.fs-laya .fs-dot { background: var(--fr-violet-soft); }
+.fs-laya[data-mode="off"], .fs-laya[data-mode="unknown"] { border-color: rgba(122,134,153,0.45); color: var(--fr-neutral); }
+.fs-laya[data-mode="off"] .fs-dot, .fs-laya[data-mode="unknown"] .fs-dot { background: var(--fr-neutral); }
+
+.fs-offline { border-color: rgba(122,134,153,0.55); color: var(--fr-label); }
+.fs-offline[data-state="degraded"] .fs-dot { background: var(--fr-warn); }
+
+/* "N need you": index.html's StandaloneApprovals, the one door to approvals. */
+.top-bar .ws-tab-ask.fs-needs {
+  height: 26px; padding: 0 11px; border-radius: 8px; border: 1px solid rgba(245,158,11,0.55);
+  background: rgba(245,158,11,0.12); color: var(--fr-warn); font: 600 var(--fr-text-md)/1 var(--fr-font-body);
+  display: inline-flex; align-items: center; cursor: pointer; white-space: nowrap;
+}
+
+.top-bar .fs-gear {
+  width: 28px; height: 28px; border-radius: 8px; border: 0; background: none; color: var(--fr-label);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 15px; cursor: pointer;
+}
+.top-bar .fs-gear:hover { background: rgba(255,255,255,0.06); color: #fff; }
+
+/* The scene and avatar menu keeps its own panel; its old trigger is hidden and
+ * the flyout's "Scene and avatar" opens it. */
+.top-bar .fs-scene-anchor > button:first-child { display: none; }
+.top-bar .fs-scene-anchor { position: static; }
+
+/* ── Flyouts ─────────────────────────────────────────────────────────── */
+.fs-flyout {
+  position: fixed; top: calc(var(--fr-topbar-h, 36px) + 8px); right: 16px; z-index: 120; width: 340px;
+  max-height: calc(100vh - var(--fr-topbar-h, 36px) - 32px); overflow: auto;
+  padding: 14px 16px; border: 1px solid rgba(255,255,255,0.11); border-radius: 12px;
+  background: rgba(10,14,26,0.94); backdrop-filter: var(--fr-glass-blur); -webkit-backdrop-filter: var(--fr-glass-blur);
+  box-shadow: 0 18px 48px rgba(0,0,0,0.5); color: var(--fr-text); font: 400 var(--fr-text-base)/1.45 var(--fr-font-body);
+  animation: fs-in .16s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes fs-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .fs-flyout { animation-duration: .01s; } }
+.fs-fly-row { display: flex; align-items: center; gap: 12px; padding: 4px 0 12px; border-bottom: 1px solid var(--fr-glass-edge); }
+.fs-fly-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fs-fly-copy b { font-weight: 500; color: #fff; }
+.fs-fly-copy span { color: var(--fr-dim); font-size: var(--fr-text-md); }
+.fs-fly-machine { flex-direction: column; align-items: stretch; gap: 6px; padding-top: 12px; }
+.fs-fly-group { padding: 12px 0; border-bottom: 1px solid var(--fr-glass-edge); }
+.fs-fly-label { font: 600 var(--fr-text-xs)/1 var(--fr-font-body); letter-spacing: var(--fr-track-label); text-transform: uppercase; color: var(--fr-dim); margin-bottom: 9px; }
+.fs-fly-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.fs-fly-style { margin-bottom: 8px; }
+.fs-fly-foot { display: flex; justify-content: space-between; padding-top: 12px; }
+.fs-btn {
+  height: 28px; padding: 0 11px; border: 1px solid rgba(255,255,255,0.11); border-radius: 8px; background: rgba(255,255,255,0.03);
+  color: var(--fr-label); font: 500 var(--fr-text-md)/1 var(--fr-font-body); cursor: pointer; white-space: nowrap;
+}
+.fs-btn:hover { border-color: rgba(255,255,255,0.24); color: #fff; }
+.fs-btn[aria-pressed="true"] { border-color: rgba(0,212,255,0.5); color: var(--fr-cyan); }
+.fs-btn:disabled { opacity: .55; cursor: default; }
+.fs-btn-quiet { border-color: transparent; background: none; color: var(--fr-dim); }
+.fs-link { background: none; border: 0; padding: 0; color: var(--fr-cyan); font: 500 var(--fr-text-md)/1.4 var(--fr-font-body); cursor: pointer; text-decoration: none; }
+.fs-note { margin: 0 0 8px; color: var(--fr-dim); font-size: var(--fr-text-md); }
+.fs-error { margin: 8px 0 0; color: var(--fr-error); font-size: var(--fr-text-md); }
+.fs-held-list { list-style: none; margin: 0; padding: 0; }
+.fs-held-list li { display: flex; align-items: center; gap: 10px; min-height: 34px; border-top: 1px solid var(--fr-glass-edge); }
+.fs-held-name { flex: 1; min-width: 0; color: var(--fr-text); overflow-wrap: anywhere; }
+.fs-held-meta { color: var(--fr-faint); font-size: var(--fr-text-sm); }
+
+/* ── Sidebar ─────────────────────────────────────────────────────────── */
+.fs-sidebar {
+  position: fixed; z-index: 60; top: var(--fr-topbar-h, 36px); left: 0; bottom: 0; width: var(--fs-side-w);
+  display: flex; flex-direction: column; gap: 1px; padding: 14px 10px 12px; overflow-y: auto;
+  background: linear-gradient(90deg, rgba(8,11,20,0.9) 0%, rgba(8,11,20,0.82) 100%);
+  backdrop-filter: var(--fr-glass-blur); -webkit-backdrop-filter: var(--fr-glass-blur);
+  border-right: 1px solid var(--fr-glass-edge); font: 400 var(--fr-text-base)/1.3 var(--fr-font-body);
+}
+.fs-side-top { display: flex; flex-direction: column; gap: 1px; }
+.fs-side-label { margin: 16px 10px 6px; font: 600 var(--fr-text-xs)/1 var(--fr-font-body); letter-spacing: var(--fr-track-label); text-transform: uppercase; color: var(--fr-dim); }
+.fs-side-foot { margin-top: auto; padding-top: 10px; }
+.fs-nav-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: none; color: var(--fr-label); font: inherit; text-align: left; cursor: pointer;
+}
+.fs-nav-item:hover { background: rgba(255,255,255,0.05); color: #fff; }
+.fs-nav-item[aria-current="page"] { background: rgba(255,255,255,0.08); color: #fff; }
+.fs-nav-glyph { width: 16px; flex: none; text-align: center; color: var(--fr-faint); font-size: var(--fr-text-md); }
+.fs-nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-nav-fact { color: var(--fr-faint); font-size: var(--fr-text-sm); white-space: nowrap; }
+.fs-nav-item[data-open="true"] .fs-nav-glyph { color: var(--fr-cyan); }
+.fs-nav-new { background: rgba(255,255,255,0.06); color: #fff; margin-bottom: 4px; }
+.fs-nav-new .fs-nav-glyph { color: var(--fr-cyan); }
+.fs-nav-quiet { color: var(--fr-dim); }
+.fs-nav-chat { color: var(--fr-text); }
+
+/* The sidebar's space is reserved: Home and the Classic landing sit beside it,
+ * not under it. A margin shrinks a fixed box whose two insets are set, so this
+ * holds at every breakpoint friday_experience.css defines. There is no dock. */
+body.fs-has-sidebar { --fx-dock-height: 0px; }
+body.fs-has-sidebar .fx-shell { margin-left: var(--fs-side-w); }
+body.fs-has-sidebar .landing-cluster { margin-left: var(--fs-side-w); }
+
+/* Narrow windows: the sidebar becomes a rail of glyphs; Ctrl K still reaches everything. */
+@media (max-width: 1100px) {
+  :root { --fs-side-w: 56px; }
+  .fs-sidebar { padding: 12px 6px; }
+  .fs-sidebar :is(.fs-nav-label, .fs-nav-fact, .fs-side-label) { display: none; }
+  .fs-nav-item { justify-content: center; padding: 0; }
+  .fs-nav-glyph { width: auto; font-size: var(--fr-text-base); color: var(--fr-label); }
+  .fs-nav-chat { display: none; }
+}
+@media (max-width: 1100px) {
+  .top-bar .fs-who .fs-chip-text { max-width: 140px; }
+  .top-bar .fs-search .fs-chip-text { display: none; }
+}
+
+/* ── Home: Whose Move (static/friday_whose_move.js) ──────────────────── */
+body.friday-experience-enabled .fx-main[data-view="day"][data-home-board="true"] { gap: 18px; padding: 18px 8px 10px; }
+.wm { display: flex; flex-direction: column; gap: 18px; min-height: 0; flex: 1 1 auto; overflow: auto; }
+.wm-head { flex: none; }
+.wm-eyebrow { font: 600 var(--fr-text-xs)/1 var(--fr-font-body); letter-spacing: var(--fr-track-label); text-transform: uppercase; color: var(--fr-cyan); }
+.wm-head h1 { margin: 10px 0 0; font: 500 clamp(22px, 2.2vw, 30px)/1.2 var(--fr-font-display); letter-spacing: 0.01em; color: #fff; }
+.wm-sub { margin: 8px 0 0; color: var(--fr-dim); font-size: var(--fr-text-md); }
+.wm-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.wm-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.wm-col-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 2px 2px; }
+.wm-col-head h2 { margin: 0; font: 600 var(--fr-text-xs)/1 var(--fr-font-body); letter-spacing: var(--fr-track-label); text-transform: uppercase; }
+.wm-col[data-col="yours"] .wm-col-head h2, .wm-col[data-col="yours"] .wm-count { color: var(--fr-warn); }
+.wm-col[data-col="friday"] .wm-col-head h2, .wm-col[data-col="friday"] .wm-count { color: var(--fr-cyan); }
+.wm-col[data-col="done"] .wm-col-head h2, .wm-col[data-col="done"] .wm-count { color: var(--fr-ok); }
+.wm-count { font: 600 var(--fr-text-xs)/1 var(--fr-font-mono); }
+.wm-list { display: flex; flex-direction: column; gap: 8px; }
+.wm-item {
+  display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 10px 12px; text-align: left;
+  border: 1px solid rgba(255,255,255,0.09); border-left: 3px solid var(--fr-neutral); border-radius: 8px;
+  background: rgba(10,14,26,0.62); color: var(--fr-text); font: inherit;
+}
+button.wm-item { cursor: pointer; transition: border-color .15s ease, background-color .15s ease; }
+button.wm-item:hover { background: rgba(255,255,255,0.05); border-top-color: rgba(255,255,255,0.18); border-right-color: rgba(255,255,255,0.18); border-bottom-color: rgba(255,255,255,0.18); }
+button.wm-item:focus-visible, .wm-more:focus-visible, .wm-link:focus-visible { outline: 2px solid var(--fr-cyan); outline-offset: 2px; }
+.wm-item[data-tone="yours"] { border-left-color: var(--fr-warn); }
+.wm-item[data-tone="friday"] { border-left-color: var(--fr-cyan); }
+.wm-item[data-tone="done"] { border-left-color: var(--fr-ok); }
+.wm-item[data-tone="held"] { border-left-color: var(--fr-neutral); }
+.wm-item-title { font: 500 var(--fr-text-base)/1.35 var(--fr-font-body); color: #fff; overflow-wrap: anywhere; }
+.wm-item-meta { font: 400 var(--fr-text-md)/1.4 var(--fr-font-body); color: var(--fr-dim); overflow-wrap: anywhere; }
+.wm-state { display: flex; flex-direction: column; gap: 3px; padding: 12px; border: 1px dashed rgba(255,255,255,0.1); border-radius: 8px; color: var(--fr-dim); font-size: var(--fr-text-md); }
+.wm-state b { color: var(--fr-label); font-weight: 500; font-size: var(--fr-text-base); }
+.wm-failed { border-style: solid; border-color: rgba(239,68,68,0.35); }
+.wm-failed b { color: var(--fr-error); }
+.wm-stale { margin: 0; color: var(--fr-faint); font-size: var(--fr-text-md); }
+.wm-more, .wm-link { align-self: flex-start; background: none; border: 0; padding: 2px; color: var(--fr-cyan); font: 500 var(--fr-text-md)/1.3 var(--fr-font-body); cursor: pointer; }
+
+/* The notes that appear only when they apply sit under the columns. */
+.fx-day-notes:empty { display: none; }
+.fx-day-notes { display: flex; flex-direction: column; gap: 10px; flex: none; }
+
+/* The box to type or talk in: one line, at the foot of Home. */
+body.friday-experience-enabled .fx-main[data-view="day"] .fx-day-composer {
+  flex: none; margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px;
+  border: 1px solid rgba(255,255,255,0.11); border-radius: 12px; background: rgba(10,14,26,0.72);
+  backdrop-filter: var(--fr-glass-blur); -webkit-backdrop-filter: var(--fr-glass-blur);
+}
+body.friday-experience-enabled .fx-main[data-view="day"] .fx-day-composer:focus-within { border-color: rgba(0,212,255,0.45); }
+body.friday-experience-enabled .fx-main[data-view="day"] .fx-day-composer textarea {
+  flex: 1; min-width: 0; resize: none; height: 24px; min-height: 24px; max-height: 120px; padding: 2px 0; border: 0; outline: 0; background: none;
+  color: var(--fr-text); font: 400 var(--fr-text-base)/1.5 var(--fr-font-body); box-shadow: none;
+}
+body.friday-experience-enabled .fx-main[data-view="day"] .fx-day-composer-footer { display: flex; align-items: center; gap: 6px; flex: none; }
+body.friday-experience-enabled .fx-main[data-view="day"] .fx-day-composer select { height: 30px; max-width: 130px; border-radius: 8px; font-size: var(--fr-text-md); }
+body.friday-experience-enabled .fx-main[data-view="day"] .fx-day-composer .fx-action-secondary { min-height: 30px; padding: 0 10px; border-color: transparent; }
+body.friday-experience-enabled .fx-main[data-view="day"] .fx-day-composer .fx-action {
+  width: 34px; height: 34px; min-height: 34px; padding: 0; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fr-text-lg);
+}
+
+@media (max-width: 1100px) {
+  .wm-cols { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The stage's floating "Hide cards" button: its choice lives in the status flyout. */
+body.fs-has-sidebar .fr-cards-toggle { display: none !important; }
+body.friday-experience-enabled .fx-main[data-view="day"] .fx-day-composer select {
+  background: rgba(255,255,255,0.04); color: var(--fr-label); border: 1px solid rgba(255,255,255,0.11); padding: 0 8px; color-scheme: dark;
+}
+/* "This machine" shows only when the arbiter strip has something to say. */
+.fs-fly-machine:not(:has(> .fs-fly-copy + *)) { display: none; }
+
+/* "Only you": owner-only switches, amber with a key (spec 1.4, default 6). */
+.fs-only-you{display:inline-flex;align-items:center;gap:4px;margin-left:8px;padding:1px 7px;border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--fr-warn) 55%,transparent);color:var(--fr-warn);
+  font:600 10px/1.5 var(--fr-font-body,Inter),sans-serif;letter-spacing:.04em;vertical-align:middle;white-space:nowrap}
+
+/* Classic's scene menu on a narrow window. Opened from the folded "More"
+ * sheet, it renders on the page itself (sceneMenuHost), since the closed
+ * sheet is inert; either way it is pinned under the bar, inside the window. */
+body > .friday-scene-menu {
+  position: fixed !important; left: 12px !important; right: auto !important;
+  top: calc(var(--fr-topbar-h, 54px) + 8px) !important; margin: 0 !important; z-index: 9100 !important;
+  max-width: calc(100vw - 24px) !important;
+  max-height: calc(100dvh - var(--fr-topbar-h, 54px) - 20px) !important;
+  box-sizing: border-box; overflow: auto; overscroll-behavior: contain;
+}
+@media (max-width: 760px) {
+  body[data-friday-display-style="classic"] .top-bar .friday-scene-menu {
+    position: fixed !important; left: 12px !important; right: auto !important;
+    top: calc(var(--fr-topbar-h, 54px) + 8px) !important; margin: 0 !important;
+    max-width: calc(100vw - 24px) !important;
+    max-height: calc(100dvh - var(--fr-topbar-h, 54px) - 20px) !important;
+    box-sizing: border-box; overflow: auto; overscroll-behavior: contain;
+  }
+}

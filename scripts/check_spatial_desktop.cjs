@@ -46,18 +46,25 @@ let browser;
     fs.mkdirSync(process.env.FRIDAY_DESIGN_SHOTS,{recursive:true});
     await page.screenshot({path:path.join(process.env.FRIDAY_DESIGN_SHOTS,name+'.png')});
   };
+  // The desktop redesign: the sidebar (Today, Activity, pinned workspaces,
+  // "All workspaces", Settings) replaced the bar's Projects/Activity entries,
+  // the workspace switcher and the dock; any workspace is a Ctrl K away.
+  const sidebar = () => page.locator('[data-testid="shell-sidebar"]');
+  const sideItem = name => sidebar().getByRole('button',{name,exact:true});
   const desktopView = name => page.locator('.fx-desktop-views').getByRole('button',{name,exact:true});
   const go = async name => {
-    if(name==='Settings') return switchTo(name);
+    if(name==='Settings') return sideItem('Settings').click();
     if(name==='Day') return page.getByTitle('Return to desktop',{exact:true}).click();
-    if(name==='Projects'||name==='Activity') return page.locator('.top-bar .fx-shell-entry').filter({hasText:new RegExp('^'+name+'$')}).click();
-    if(!await desktopView(name).isVisible()) await go('Projects');
+    if(name==='Activity') return sideItem('Activity').click();
+    if(!await desktopView(name).isVisible()) await sideItem('All workspaces ›').click();
     await desktopView(name).click();
   };
+  const palette = () => page.locator('.cmd-palette');
   const switchTo = async name => {
-    await page.locator('.fx-switcher-trigger').click();
-    await page.locator('.fx-switcher-search').fill(name);
-    await page.locator('.fx-switcher-option').filter({has:page.getByText(name,{exact:true})}).click();
+    await page.getByTestId('shell-search').click();
+    await expect(palette()).toBeVisible();
+    await page.keyboard.type(name);
+    await palette().locator('.cmd-palette-item').filter({has:page.getByText(name,{exact:true})}).first().click();
   };
   await page.goto(base,{waitUntil:'domcontentloaded'});
   await expect(page.locator('.fx-main')).toHaveAttribute('data-view','day');
@@ -138,23 +145,26 @@ let browser;
   assert.equal(requests.filter(u=>/\/api\/chat(?:\/stream)?$/.test(u)).length,0);
   passed('project materials and unsent drafts remain separate; Discuss never sends');
 
-  await page.locator('.fx-switcher-trigger').click();
-  await page.locator('.fx-switcher-search').fill('Media');
-  await page.keyboard.press('ArrowDown');
-  await expect(page.locator('.fx-switcher-option')).toBeFocused();
-  await shot('05-workspace-switcher');
+  // The workspace switcher is gone; Ctrl K (the bar's Search) finds workspaces.
+  await page.getByTestId('shell-search').click();
+  await expect(palette().locator('.cmd-palette-input')).toBeFocused();
+  await page.keyboard.type('Media');
+  await expect(palette().locator('.cmd-palette-item.selected')).toContainText('Media');
+  await shot('05-workspace-palette');
   await page.keyboard.press('Escape');
-  await expect(page.locator('.fx-switcher-popover')).toHaveCount(0);
-  await expect(page.locator('.fx-switcher-trigger')).toBeFocused();
-  passed('workspace menu search, keyboard focus and Escape restoration');
+  await expect(palette()).toHaveCount(0);
+  passed('workspace search in Ctrl K: typed, selected and closed by keyboard');
 
-  // A browser popup refusal must stay visible and truthful.
+  // A browser popup refusal must stay visible and truthful. The switcher's
+  // Ctrl-click went with it; a workspace window's "Open in its own tab" remains.
+  await switchTo('Media');
   await page.evaluate(()=>{window.__testOpen=window.open;window.open=()=>null;});
-  await page.locator('.fx-switcher-trigger').click(); await page.locator('.fx-switcher-search').fill('Media');
-  await page.locator('.fx-switcher-option').click({modifiers:['Control']});
-  await expect(page.locator('.fx-switcher-error')).toContainText('could not open');
+  const media = page.locator('.fwin[data-friday-workspace="media"]');
+  await media.getByRole('button',{name:'More tools for Media',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Open Media in its own tab',exact:true}).click();
+  await expect(media.locator('.fwin-tab-blocked[role="alert"]')).toContainText('blocked the new tab');
   await page.evaluate(()=>{window.open=window.__testOpen;delete window.__testOpen;});
-  await page.keyboard.press('Escape'); passed('blocked new-tab opens show an actionable error');
+  passed('blocked new-tab opens show an actionable error');
 
   await switchTo('Library');
   await page.getByRole('button',{name:'Browse this PC',exact:true}).click();
@@ -189,20 +199,27 @@ let browser;
   await page.goto(base+'/?chrome=chat&conversation=design-field',{waitUntil:'domcontentloaded'});
   await expect(page.locator('.top-bar')).toHaveAttribute('data-shell-kind','chat');
   await input.fill('Keep this draft while I switch tabs.');
-  await switchTo('Library');
-  await page.waitForURL('**/w/library?**');
+  // The workspace switcher is gone and a chat tab hides the desktop layer (and
+  // with it the Ctrl K palette), so a chat tab leaves by its lockup, which
+  // carries the conversation and the unsent draft (navigateWithDrafts).
+  await page.getByTitle('Back to the desktop, with this chat open',{exact:true}).click();
+  await page.waitForURL(u=>new URL(u).searchParams.get('conversation')==='design-field');
+  await expect(page.locator('.top-bar')).toHaveAttribute('data-shell-kind','desktop');
+  await expect(sidebar()).toBeVisible();
+  await expect.poll(()=>new URL(page.url()).searchParams.has('draft_handoff')).toBe(false);
+  await expect(input).toHaveValue('Keep this draft while I switch tabs.');
+  // A workspace tab leaves the same way by the gear (Settings on the desktop).
+  await page.goto(base+'/w/media?conversation=design-field',{waitUntil:'domcontentloaded'});
   await expect(page.locator('.top-bar')).toHaveAttribute('data-shell-kind','tab');
+  await expect(page.getByTestId('ws-tab-name')).toContainText('Media');
+  await input.fill('Keep this draft too.');
+  await page.getByTestId('shell-settings').click();
+  await page.waitForURL('**/?workspace=settings**');
+  await expect(page.locator('.top-bar')).toHaveAttribute('data-shell-kind','desktop');
   assert(new URL(page.url()).searchParams.get('conversation')==='design-field');
-  assert(!new URL(page.url()).searchParams.has('draft_handoff'));
-  await expect(input).toHaveValue('Keep this draft while I switch tabs.');
-  await switchTo('Media'); await page.waitForURL('**/w/media?**');
-  await expect(input).toHaveValue('Keep this draft while I switch tabs.');
-  await page.locator('.fx-switcher-trigger').click();
-  await expect(page.locator('.fx-switcher-option[aria-current="page"]')).toContainText('Media');
-  await page.getByRole('button',{name:'← Back to desktop',exact:true}).click();
-  await expect(page.locator('.fx-main')).toBeVisible();
-  await expect(input).toHaveValue('Keep this draft while I switch tabs.');
-  passed('chat → workspace → workspace → desktop preserves conversation and draft');
+  await expect.poll(()=>new URL(page.url()).searchParams.has('draft_handoff')).toBe(false);
+  await expect(input).toHaveValue('Keep this draft too.');
+  passed('chat → desktop and workspace tab → desktop preserve conversation and draft');
 
   await go('Activity'); await expect(page.locator('#fx-activity-panel')).toContainText('Review the launch direction');
   await page.getByRole('tab',{name:/Recent/}).click();
@@ -214,10 +231,12 @@ let browser;
   await expect(page.locator('.fx-main')).toBeVisible(); await shot('08-compact-desktop');
   const overflow = await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
   assert.equal(overflow,false);
-  await expect.poll(()=>page.evaluate(()=>document.querySelector('.dock').getBoundingClientRect().top-document.querySelector('.fx-shell').getBoundingClientRect().bottom),{message:'Desktop settles above the wrapped dock'}).toBeGreaterThanOrEqual(8);
+  // No dock while the shell is up; the desktop sits beside the sidebar, not under it.
+  await expect(page.locator('.dock')).toHaveCount(0);
+  await expect.poll(()=>page.evaluate(()=>document.querySelector('.fx-shell').getBoundingClientRect().left-document.querySelector('.fs-sidebar').getBoundingClientRect().right),{message:'Desktop settles beside the sidebar'}).toBeGreaterThanOrEqual(0);
   await expect(page.locator('.fx-rail')).toHaveCount(0);
   await expect(page.locator('.fr-lockup-maker').first()).toBeVisible();
-  passed('settings and compact desktop render without overflow or dock overlap');
+  passed('settings and compact desktop render without overflow or sidebar overlap');
   await page.setViewportSize({width:1600,height:1000});
   const registry = fs.readFileSync(path.join(root,'static/workspace_registry.js'),'utf8');
   const workspaces = JSON.parse(registry.split('/*BEGIN JSON*/')[1].split('/*END JSON*/')[0]).workspaces.filter(w=>!w.held);

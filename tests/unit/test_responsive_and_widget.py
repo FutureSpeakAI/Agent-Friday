@@ -11,6 +11,12 @@ These tests therefore check the thing that matters rather than the rule that
 happens to implement it: at every width, is every dock button inside the
 window, and does anything stick out of it.
 
+The desktop redesign replaced the dock with a sidebar (static/friday_shell.js,
+drawn whenever window.FridayShell is loaded): a column of items that becomes a
+rail of glyphs under 1100px and scrolls on its own when short. The same
+question is asked of it: is every item inside the window, left to right, and
+does the sidebar itself fit the window's height.
+
 The condensed widget is checked the same way. It is a MODE, not a width: the
 avatar plus a voice control, one line of caption, and whatever is waiting on a
 decision. Everything else is gone, not shrunk.
@@ -97,8 +103,12 @@ class _Handler(KeepAliveHandler):
 PROBE = """() => {
   const vw = innerWidth, vh = innerHeight;
   const out = {vw, vh, horizontalScroll: document.documentElement.scrollWidth > vw + 1};
-  const btns = Array.from(document.querySelectorAll('.dock-btn'));
+  const btns = Array.from(document.querySelectorAll('[data-testid="shell-sidebar"] .fs-nav-item'));
   out.dockButtons = btns.length;
+  const side = document.querySelector('[data-testid="shell-sidebar"]');
+  if (side) { const r = side.getBoundingClientRect();
+    out.sidebarFits = r.left >= -1 && r.right <= vw + 1 && r.top >= -1 && r.bottom <= vh + 1;
+    out.sidebarScrolls = getComputedStyle(side).overflowY === 'auto'; }
   let worst = 0, off = 0;
   btns.forEach(b => {
     const r = b.getBoundingClientRect();
@@ -161,7 +171,7 @@ def desktop():
                 pytest.skip("no chromium for playwright: %s" % exc)
             page = browser.new_page(viewport={"width": 1600, "height": 900})
             page.goto(url, wait_until="domcontentloaded")
-            page.wait_for_selector(".dock-btn", timeout=60000)
+            page.wait_for_selector('[data-testid="shell-sidebar"]', timeout=60000)
             page.wait_for_timeout(6000)
             yield page
             browser.close()
@@ -175,12 +185,16 @@ def test_every_dock_button_is_reachable_at_every_width(desktop, w, h):
     desktop.set_viewport_size({"width": w, "height": h})
     desktop.wait_for_timeout(1200)
     r = desktop.evaluate(PROBE)
-    assert r["dockButtons"] > 12, "the dock lost its buttons: %r" % r
+    # New chat, Today, Activity, six pinned workspaces, All workspaces, Settings.
+    assert r["dockButtons"] >= 11, "the sidebar lost its items: %r" % r
     assert r["dockButtonsOffScreen"] == 0, (
-        "%d dock buttons hang off a %dpx window (worst %dpx). At 1024px this "
-        "used to hide Settings among others, with no way to reach them."
+        "%d sidebar items hang off a %dpx window (worst %dpx). At 1024px the "
+        "old dock used to hide Settings among others, with no way to reach them."
         % (r["dockButtonsOffScreen"], w, r["dockWorstOverflowPx"])
     )
+    # Vertically, the sidebar fits the window and scrolls itself, so an item
+    # below its fold is still reachable.
+    assert r.get("sidebarFits") and r.get("sidebarScrolls"), r
 
 
 @pytest.mark.parametrize("w,h", WIDTHS, ids=lambda v: str(v))
@@ -205,8 +219,9 @@ def test_the_avatar_stays_centred_and_visible(desktop, w, h):
 
 
 MENU_PROBE = """({label, selector}) => {
-  const btn = document.querySelector('button[aria-label="' + label + '"]');
-  if (!btn) return {found: false};
+  // The trigger is the status chip now: its flyout closes once an entry is chosen.
+  // On a narrow window the chip sits in the folded sheet, which closes with the flyout.
+  const btn = document.querySelector('[data-testid="shell-who"]');
   const menu = document.querySelector(selector);
   if (!menu) return {found: true, opened: false};
   const bar = document.querySelector('.top-bar').getBoundingClientRect();
@@ -222,71 +237,71 @@ MENU_PROBE = """({label, selector}) => {
           whole: [[r.left + 8, r.top + 12], [r.right - 8, r.top + 12],
                   [r.left + 8, r.bottom - 12], [r.right - 8, r.bottom - 12]].every(p => seen(...p)),
           inViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
-          overlapsStage: !!overlapsStage, gap: Math.round(r.top - b.bottom),
-          fromLeft: Math.round(r.left - b.left), fromRight: Math.round(r.right - b.right)};
+          overlapsStage: !!overlapsStage, modal: menu.matches(':modal'),
+          covered: [[r.left + r.width / 2, r.top + 12], [r.left + 8, r.bottom - 12]].map(([x, y]) => {
+            const hit = document.elementFromPoint(x, y);
+            return hit && !menu.contains(hit) ? String(hit.className || hit.tagName).slice(0, 60) : null; }),
+          gap: b ? Math.round(r.top - b.bottom) : null};
 }"""
 
 
+def _status_chip(page):
+    """The "who is answering" chip: in the bar, or, on a narrow window where
+    the bar folds its controls away, inside the "More Friday controls" sheet."""
+    bar_chip = page.locator('[data-testid="friday-top-bar"] [data-testid="shell-who"]')
+    if not bar_chip.count():
+        page.get_by_role("button", name="More Friday controls", exact=True).click()
+    chip = page.locator('[data-testid="shell-who"]')
+    chip.wait_for(state="visible", timeout=10000)
+    return chip
+
+
 @pytest.mark.parametrize("style", ["simple", "classic"])
-@pytest.mark.parametrize("label", ["Scene selection", "Model quick switch"])
+@pytest.mark.parametrize("label", ["Scene and avatar", "Depth"])
 @pytest.mark.parametrize("w,h", [(1600, 900), (1024, 768), (800, 700), (420, 760), (320, 568), (568, 320)], ids=lambda v: str(v))
 def test_the_top_bar_menus_open_where_they_can_be_seen(desktop, w, h, label, style):
-    """Both display styles keep their scene and model controls reachable.
+    """Both display styles keep their scene and depth controls reachable.
 
-    Classic inline menus retain their anchor. Simple's depth dialog replaces
-    the legacy scene menu, and menus move out of the avatar's reserved stage.
-    Narrow bars put native controls into More; hidden legacy buttons are not
-    a user entry point. Opening a panel must still make it wholly visible and
-    usable, including when its trigger came from the pullout.
+    The desktop redesign moved them out of the bar (and retired the bar's
+    model pill and its "More" pullout): the status flyout behind the "who is
+    answering" chip offers "Scene and avatar" (the scene menu) and "Depth"
+    (the Scene & depth dialog); the model is changed in Settings > Models.
+    Opening either from the flyout must still make it wholly visible and
+    usable, and in Simple the depth dialog stays off the avatar's stage.
     """
     desktop.evaluate("() => { const c = window.fridayCondensed; if (c && c.exit) c.exit(); }")
     desktop.evaluate("style => window.FridayDisplayStyle.set(style)", style)
     desktop.set_viewport_size({"width": w, "height": h})
     desktop.wait_for_timeout(900)
-    depth = style == "simple" and label == "Scene selection"
-    entry = "Scene and workspace depth" if depth else label
-    selector = ".fr-holo-dialog[open]" if depth else (
-        ".friday-scene-menu" if label == "Scene selection" else ".friday-model-menu")
-    button = desktop.get_by_role("button", name=entry, exact=True)
-    more = desktop.get_by_role("button", name="More Friday controls", exact=True, include_hidden=True)
+    depth = label == "Depth"
+    selector = ".fr-holo-dialog[open]" if depth else ".friday-scene-menu"
     try:
-        overflowed = not button.is_visible()
-        if overflowed:
-            more.click()
-            desktop.get_by_role("dialog", name="Friday controls", exact=True).wait_for(state="visible")
-        button.click()
+        _status_chip(desktop).click()
+        fly = desktop.locator('[data-testid="shell-flyout"]')
+        fly.wait_for(state="visible")
+        fly.get_by_role("button", name=label, exact=True).click()
         menu = desktop.locator(selector)
         menu.wait_for(state="visible")
         desktop.wait_for_timeout(700)
-        r = desktop.evaluate(MENU_PROBE, {"label": entry, "selector": selector})
-        context = (style, entry, w, r)
+        r = desktop.evaluate(MENU_PROBE, {"label": label, "selector": selector})
+        context = (style, label, w, r)
         assert r.get("found") and r.get("opened"), context
-        assert r["dropsDown"], context
+        # A menu drops below the bar; Classic's depth dialog is a centred modal
+        # (unchanged from before the redesign), which may cover the bar while open.
+        assert r["dropsDown"] or (depth and style == "classic" and r["modal"]), context
         assert r["inViewport"] and r["visible"] and r["whole"], context
-        if style == "simple":
+        if style == "simple" and depth:
             assert not r["overlapsStage"], context
-        elif not overflowed:
-            assert abs(r["gap"] - 6) <= 1, context
-            edge = "fromLeft" if label == "Scene selection" else "fromRight"
-            assert abs(r[edge]) <= 1, context
-        if label == "Model quick switch":
-            search = menu.locator('input[placeholder^="Search all "]')
-            search.fill("fixture search")
-            assert search.input_value() == "fixture search"
-            search.fill("")
-        else:
-            choices = menu.locator('[data-holo-form]') if depth else menu.locator("button")
-            assert choices.count() > 1, "the avatar collection disappeared"
-            choices.first.click(trial=True)
-            choices.last.click(trial=True)
+        choices = menu.locator('[data-holo-form]') if depth else menu.locator("button")
+        assert choices.count() > 1, "the avatar collection disappeared"
+        choices.first.click(trial=True)
+        choices.last.click(trial=True)
     finally:
         # Use real dismissal controls; a fitted panel may cover its opener.
         close_depth = desktop.get_by_role("button", name="Close Scene and depth", exact=True)
         if close_depth.is_visible():
             close_depth.click()
         desktop.mouse.click(2, 2)
-        if more.get_attribute("aria-expanded") == "true":
-            desktop.get_by_role("button", name="Close Friday controls", exact=True).click()
         desktop.evaluate("() => window.FridayDisplayStyle.set('simple')")
         desktop.wait_for_timeout(400)
 
@@ -300,7 +315,7 @@ def test_condensed_mode_is_the_avatar_and_nothing_else(desktop):
         return cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 4 && r.height > 4; });
       const vis = id => { const e = document.getElementById(id);
         return !!e && getComputedStyle(e).display !== 'none'; };
-      return {dock: shown('.dock'), windows: shown('.fwin'), topbar: shown('.top-bar'),
+      return {dock: shown('.dock, [data-testid="shell-sidebar"]'), windows: shown('.fwin'), topbar: shown('.top-bar'),
               widget: vis('condensed-ui'), bar: vis('condensed-bar'),
               lowCost: !!window.__fridayLowCost};
     }""")

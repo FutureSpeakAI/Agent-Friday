@@ -97,8 +97,10 @@ async function start(page: Page) {
 
 test('the privacy settings, found and opened by keyboard', async ({ page }) => {
   await start(page);
-  // A screen-reader user jumps to the dock's Settings button (it is a real button, named Settings) and presses Enter.
-  const dock = page.locator('.dock-btn[data-ws="settings"]').first();
+  // A screen-reader user jumps to the sidebar's Settings item (the desktop redesign's
+  // replacement for the dock: a real button, named Settings, in the "Desktop" navigation) and presses Enter.
+  const dock = page.getByRole('navigation', { name: 'Desktop' }).getByRole('button', { name: 'Settings', exact: true });
+  await expect(dock).toHaveCount(1);
   await dock.focus();
   await page.keyboard.press('Enter');
   const rail = page.getByRole('navigation', { name: 'Settings sections' });
@@ -131,15 +133,10 @@ test('approve one waiting action and deny another, by keyboard, each heard insid
 });
 
 async function openActivity(page: Page) {
-  const chip = page.getByTestId('local-ai-queue-chip');
-  const more = page.getByRole('button', { name: 'More Friday controls' });
-  await expect(chip.or(more).first()).toBeVisible({ timeout: 30_000 });
-  if (!(await chip.isVisible())) {
-    // The top bar tucked the chip behind its overflow: open that by keyboard first.
-    await more.focus();
-    await page.keyboard.press('Enter');
-    await expect(chip).toBeVisible();
-  }
+  // The redesigned bar has no overflow pullout ("More Friday controls" is gone):
+  // the chip sits in the bar itself.
+  const chip = page.getByTestId('friday-top-bar').getByTestId('local-ai-queue-chip');
+  await expect(chip).toBeVisible({ timeout: 30_000 });
   await chip.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Activity' });

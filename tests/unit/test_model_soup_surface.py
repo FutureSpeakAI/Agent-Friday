@@ -181,7 +181,12 @@ def test_vault_toggle_says_what_it_covers(html):
     assert 'label: "Local-Only Mode"' not in html
 
 
-def test_the_pill_has_a_stalled_state(html):
-    qs = html[html.index("function QuickSwitch("):]
-    qs = qs[:qs.index("\nfunction ", 10)]
-    assert "'stalled'" in qs
+def test_the_pill_has_a_stalled_state():
+    # The model pill retired with the UI redesign; who-is-answering in the top bar
+    # (static/friday_shell.js WhoChip) carries the state now: a status read that worked
+    # and then fails keeps the last seat on screen, marked stalled.
+    src = (ROOT / "static" / "friday_shell.js").read_text(encoding="utf-8")
+    chip = src[src.index("function WhoChip("):]
+    chip = chip[:chip.index("\n  function ", 10)]
+    assert "const stalled = !!(intel.data && intel.error);" in chip
+    assert "stalled ? 'stalled'" in chip and "' · stalled'" in chip

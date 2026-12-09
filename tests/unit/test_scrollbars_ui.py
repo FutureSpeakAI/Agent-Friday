@@ -46,7 +46,7 @@ def page():
             p = browser.new_page(viewport={"width": 1400, "height": 900})
             p.goto("http://127.0.0.1:%d/index.html" % httpd.server_address[1],
                    wait_until="domcontentloaded")
-            p.wait_for_selector(".dock-btn", timeout=60000)
+            p.wait_for_selector('[data-testid="shell-sidebar"]', timeout=60000)
             yield p
             browser.close()
     finally:

@@ -36,8 +36,8 @@ test('with 3D off the desktop makes no WebGL context and stays usable', async ({
   await openApp(page);
   await expect(page.locator('html')).toHaveAttribute('data-render3d', 'off');
   await expect(page.locator('#friday-scene-canvas')).toBeHidden();
-  // The dock and a workspace still work.
-  const dock = page.locator('.dock-btn').first();
+  // The sidebar (the dock's replacement) and a workspace still work.
+  const dock = page.locator('[data-testid="shell-sidebar"] [data-workspace]').first();
   await expect(dock).toBeVisible();
   await settle(page, { quietMs: 1000, timeout: 10000 });
   expect(await page.evaluate(() => (window as any).__webglMade), 'a WebGL context was created').toBe(0);
