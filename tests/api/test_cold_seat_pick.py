@@ -61,7 +61,7 @@ def _pick(client, seat, model):
 
 @pytest.mark.parametrize("seat", ["reasoning", "heavy_hitter"])
 def test_a_cold_seat_on_disk_that_fits_is_accepted(client, monkeypatch, cold_qwen4, seat):
-    _free(monkeypatch, free_mib=14000)                 # + 3.1 GB back >= 13.9 + 1.5 GB
+    _free(monkeypatch, free_mib=14000)                 # + 3.1 GB back >= 12.7 + 1.5 GB
     r = _pick(client, seat, QID)
     assert r.status_code == 200, r.get_json()
     assert cold_qwen4.calls == 1
@@ -77,7 +77,7 @@ def test_a_cold_seat_that_does_not_fit_says_memory_with_numbers(client, monkeypa
     assert b["error"] == "seat_does_not_fit" and b["resource"] == "ram"
     assert "not installed" not in b["detail"]
     assert "Qwen 4 35B A3B is installed, but it doesn't fit in memory right now" in b["detail"]
-    assert "15.1 GB" in b["detail"] and "11.5 GB" in b["detail"]   # needs / free (8.5 + 3.0 back)
+    assert "14.2 GB" in b["detail"] and "11.5 GB" in b["detail"]   # needs / free (8.5 + 3.0 back)
     assert "Nothing was changed" in b["detail"]
     assert b["need_mib"] > b["have_mib"]
     assert cold_qwen4.calls == 0
@@ -123,7 +123,7 @@ def test_an_untouched_record_reads_the_measured_flags_and_a_tuned_one_is_left_al
     tuned = dict(stale, serve_args=list(old["serve_args"]) + ["-t", "6"])
     got = model_store._refresh_superseded_serve({QID: stale})[QID]
     assert got["serve_args"] == row["serve"]["serve_args"]
-    assert got["serve_num_ctx"] == row["serve"]["serve_num_ctx"] == 32768
+    assert got["serve_num_ctx"] == row["serve"]["serve_num_ctx"] == 131072
     assert got["serve_refreshed_from"] == "shortlist"
     assert model_store._refresh_superseded_serve({QID: tuned})[QID] is tuned
     assert stale["serve_num_ctx"] == 65536             # the stored record is never mutated

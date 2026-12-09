@@ -81,7 +81,7 @@ def test_the_serve_flags_are_ones_b13004_has_and_keep_the_table_off_the_card():
     assert ("-ot", "per_layer_token_embd=CPU") in pairs
     assert ("--lazy-mode", "on") in pairs
     assert ("-fa", "on") in pairs
-    assert ("--cache-type-k", "q8_0") in pairs and ("--cache-type-v", "q8_0") in pairs
+    assert ("--cache-type-k", "q4_0") in pairs and ("--cache-type-v", "q4_0") in pairs
     assert "--n-cpu-moe" in args and "--cache-ram" in args
     for made_up in ("--load-mode", "--mmproj", "--ple"):
         assert made_up not in args, made_up     # mmap is the default; text needs no vision tower; own table
@@ -89,20 +89,26 @@ def test_the_serve_flags_are_ones_b13004_has_and_keep_the_table_off_the_card():
 
 def test_its_memory_is_the_12_09_measurement():
     mem = _row()["memory"]
-    assert mem["gpu_mib_measured"] == 10570 and mem["host_mib_measured"] == 13940
+    assert mem["gpu_mib_measured"] == 10011 and mem["host_mib_measured"] == 12964
     assert mem["measured_at"] == "2026-12-09"
 
 
-def test_the_measured_serve_flags_use_the_files_own_mtp_head_at_32k():
+def test_the_measured_serve_flags_are_the_128k_long_context_set():
     serve = _row()["serve"]
     args = serve["serve_args"]
     pairs = {(a, b) for a, b in zip(args, args[1:])}
-    assert serve["serve_num_ctx"] == 32768
-    assert ("--n-cpu-moe", "24") in pairs
-    assert ("--spec-type", "draft-mtp") in pairs and ("--spec-draft-n-max", "2") in pairs
-    assert "--spec-draft-model" not in args and "-md" not in args   # the head is in file 1, nothing extra
-    old = _row()["serve_superseded"][0]
-    assert ("--n-cpu-moe", "26") in set(zip(old["serve_args"], old["serve_args"][1:]))
+    assert serve["serve_num_ctx"] == 131072          # the class ceiling; a declaration can only lower it
+    assert ("--n-cpu-moe", "30") in pairs
+    assert ("-ub", "4096") in pairs and ("-b", "4096") in pairs   # 3x prefill: the long-prompt speed
+    assert "--spec-type" not in args                 # MTP cost 30% prefill at 128K for 1-2 tok/s
+    olds = _row()["serve_superseded"]
+    assert ("--n-cpu-moe", "26") in set(zip(olds[0]["serve_args"], olds[0]["serve_args"][1:]))
+    assert olds[1]["serve_num_ctx"] == 32768 and "draft-mtp" in olds[1]["serve_args"]
+
+
+def test_the_seat_fits_the_card_the_picker_allows():
+    # 12,282 MiB card minus the 1,257 MiB display reserve on this machine = 11,025 MiB usable.
+    assert _row()["memory"]["gpu_mib_measured"] <= 12282 - 1257 - 512
 
 
 # ── the catalogue says so ──────────────────────────────────────────────────────────────────────────────────
@@ -111,7 +117,7 @@ def test_the_models_screen_row_shows_the_measurement_and_counts_both_files_on_di
     from agent_friday.services import model_catalog_rows as rows
     from tests import residency_fixtures as fx
     r = rows.model_row(_row(), fx.P1, installed=False)
-    assert r["memory_label"] == "measured: 10.3 GB graphics · 13.6 GB memory"
+    assert r["memory_label"] == "measured: 9.8 GB graphics · 12.7 GB memory"
     f = next(x for x in r["files"] if x["default"])
     assert f["disk_gib"] > f["gib"] + 10          # the 11.5 GB table is on disk too
 
