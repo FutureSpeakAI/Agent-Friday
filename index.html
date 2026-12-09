@@ -71996,10 +71996,14 @@ function App() {
   const [sceneMenuOpen, setSceneMenuOpen] = useState(false);
   useEffect(() => { const details = () => setSceneMenuOpen(true); window.addEventListener('friday:scene-details',details); return () => window.removeEventListener('friday:scene-details',details); }, []);
   const sceneMenuRef = useRef(null);
+  // The scene anchor may sit in the folded "More" sheet, which is inert and
+  // hidden once the status flyout takes the tap. The menu then renders on the
+  // page itself, so it stays visible, tappable and announced.
+  const sceneMenuHost = menu => { const anchor = sceneMenuRef.current; return anchor && anchor.closest('.friday-topbar-pullout') ? ReactDOM.createPortal(menu, document.body) : menu; };
   useEffect(() => {
     if (!sceneMenuOpen) return;
     const h = e => {
-      if (sceneMenuRef.current && !sceneMenuRef.current.contains(e.target)) setSceneMenuOpen(false);
+      if (sceneMenuRef.current && !sceneMenuRef.current.contains(e.target) && !e.target.closest?.('.friday-scene-menu')) setSceneMenuOpen(false);
     };
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
@@ -76173,7 +76177,7 @@ function App() {
       opacity: 0.85
     },
     "aria-hidden": "true"
-  }, "\u25BE")), sceneMenuOpen && /*#__PURE__*/React.createElement("div", {className:"friday-shell-menu friday-scene-menu",
+  }, "\u25BE")), sceneMenuOpen && sceneMenuHost(/*#__PURE__*/React.createElement("div", {className:"friday-shell-menu friday-scene-menu",
     style: {
       position: 'absolute',
       marginTop: 6,
@@ -76360,7 +76364,7 @@ function App() {
       fontFamily: 'Inter',
       lineHeight: 1.5
     }
-  }, "Uses your webcam. First use loads MediaPipe from a CDN, so it needs internet."))), !shellChat && !shellTab && orbiting.length > 0 && /*#__PURE__*/React.createElement("button", {
+  }, "Uses your webcam. First use loads MediaPipe from a CDN, so it needs internet.")))), !shellChat && !shellTab && orbiting.length > 0 && /*#__PURE__*/React.createElement("button", {
     onClick: clearOrbs,
     disabled: clearingOrbs,
     title: orbiting.length + ' orb(s) in orbit. Clears everything that has '

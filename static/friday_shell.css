@@ -214,11 +214,16 @@ body.friday-experience-enabled .fx-main[data-view="day"] .fx-day-composer select
   border:1px solid color-mix(in srgb,var(--fr-warn) 55%,transparent);color:var(--fr-warn);
   font:600 10px/1.5 var(--fr-font-body,Inter),sans-serif;letter-spacing:.04em;vertical-align:middle;white-space:nowrap}
 
-/* Classic's scene menu, opened from the status flyout on a narrow window.
- * Its anchor may sit in the folded "More" sheet, which hides itself once the
- * flyout takes the tap; the open menu stays visible (visibility can be
- * overridden by a child) and is pinned under the bar, inside the window. */
-body[data-friday-display-style="classic"] .friday-topbar-pullout .friday-scene-menu { visibility: visible !important; }
+/* Classic's scene menu on a narrow window. Opened from the folded "More"
+ * sheet, it renders on the page itself (sceneMenuHost), since the closed
+ * sheet is inert; either way it is pinned under the bar, inside the window. */
+body > .friday-scene-menu {
+  position: fixed !important; left: 12px !important; right: auto !important;
+  top: calc(var(--fr-topbar-h, 54px) + 8px) !important; margin: 0 !important; z-index: 9100 !important;
+  max-width: calc(100vw - 24px) !important;
+  max-height: calc(100dvh - var(--fr-topbar-h, 54px) - 20px) !important;
+  box-sizing: border-box; overflow: auto; overscroll-behavior: contain;
+}
 @media (max-width: 760px) {
   body[data-friday-display-style="classic"] .top-bar .friday-scene-menu {
     position: fixed !important; left: 12px !important; right: auto !important;
