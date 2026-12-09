@@ -337,6 +337,34 @@ def _proxy_status(heal: bool = False):
     return p.status()
 
 
+NOT_RECHECKED_OFFLINE = ("not checked: Friday is in offline mode (local only), so the name "
+                         "is not looked up; this is the last answer from before")
+NOT_CHECKED_OFFLINE = ("not checked: Friday is in offline mode (local only), so the name "
+                       "is not looked up")
+
+
+def _offline_quiet() -> bool:
+    try:
+        from agent_friday.services import offline_quiet as _oq
+        return _oq.active()
+    except Exception:
+        return False
+
+
+def _not_rechecked(origin_: str, kind: str) -> dict:
+    """The last real probe of `origin_` (from the stored status), marked as not
+    re-checked; or, with none, an answer that says it was not checked."""
+    with _STATUS_LOCK:
+        prev = ((_STATUS["value"] or {}).get(kind) or {})
+    if prev.get("origin") == origin_ and prev.get("checked") is not False:
+        keep = {k: prev.get(k) for k in ("origin", "answers", "friday", "instance", "trusted", "redirect", "error")}
+        return dict(keep, checked=False, note=NOT_RECHECKED_OFFLINE)
+    if prev.get("origin") == origin_:
+        return dict(prev, checked=False)
+    return {"origin": origin_, "answers": False, "friday": False, "instance": None, "trusted": None,
+            "redirect": None, "error": NOT_CHECKED_OFFLINE, "checked": False}
+
+
 def compute_status() -> dict:
     """Everything the Settings card shows. Blocking (probes); call off-request."""
     s = _settings()
@@ -348,7 +376,12 @@ def compute_status() -> dict:
     # the probes below test listeners that are really being served.
     proxy = _proxy_status(heal=True)
     resolves = resolves_to_loopback(host)
-    if resolves:
+    if resolves and _offline_quiet():
+        # Offline mode is quiet (services/offline_quiet): probing the name
+        # resolves it, so it is not probed. The card keeps the last real
+        # answer and says it was not re-checked; the offline badge lists it.
+        hs, hh = _not_rechecked(https_o, "https"), _not_rechecked(http_o, "http")
+    elif resolves:
         hs, hh = probe(https_o), probe(http_o)
     else:
         hs = {"origin": https_o, "answers": False, "error": "this PC does not know the name yet"}
