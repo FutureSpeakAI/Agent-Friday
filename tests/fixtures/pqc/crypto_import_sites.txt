@@ -1,0 +1,20 @@
+# Files that import cryptography/nacl directly (PQC-0 ratchet, 2026-12-05). May shrink, must not grow.
+src/agent_friday/cli.py
+src/agent_friday/governance/proof_of_integrity.py
+src/agent_friday/privacy/vault_crypto.py
+src/agent_friday/services/accepted_issuers.py
+src/agent_friday/services/action_ledger.py
+src/agent_friday/services/device_pairing.py
+src/agent_friday/services/exchange/fake_provider.py
+src/agent_friday/services/federation_transport.py
+src/agent_friday/services/friday_bundle.py
+src/agent_friday/services/issuer_authority.py
+src/agent_friday/services/issuer_authority_chain.py
+src/agent_friday/services/laya_personal_store.py
+src/agent_friday/services/local_ca.py
+src/agent_friday/services/minisign.py
+src/agent_friday/services/pdf_signing.py
+src/agent_friday/services/peer_wire_v2.py
+src/agent_friday/services/self_verify.py
+src/agent_friday/tv_gateway/approval_verify.py
+src/agent_friday/tv_gateway/tls.py
