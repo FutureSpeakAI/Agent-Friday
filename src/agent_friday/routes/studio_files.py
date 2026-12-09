@@ -1,4 +1,6 @@
-"""Routes for the Studio 3D file browser (services/studio_files.py).
+"""Routes for the file browsers (services/studio_files.py): Studio's 3D browser, and with ?scope=pc (or "scope": "pc"
+in a POST body) the owner's Browse this PC in the Library and Media, which reaches every drive, only from this PC.
+request-change never takes the PC scope: that browser is read-only.
 
 Reads are GETs. The three POSTs that act outside the page (open, reveal,
 request-change) require a JSON body and refuse a cross-origin Origin header,
@@ -23,6 +25,18 @@ def _denied(e: sf.Denied):
     return jsonify({'status': 'denied', 'error': e.user_message}), 403
 
 
+def _scope(src=None):
+    """('pc' or '', None) or ('', refusal). The PC scope (every drive, Home) is the owner's on-screen browser: it
+    answers only a request made on this machine (VIEWERS FB1)."""
+    a = request.args if src is None else src
+    if str(a.get('scope') or '') != sf.PC_SCOPE:
+        return '', None
+    from agent_friday.core import _is_local_request
+    if not _is_local_request():
+        return '', (jsonify({'status': 'denied', 'error': 'browsing this PC is only available on this PC'}), 403)
+    return sf.PC_SCOPE, None
+
+
 def _same_origin_json():
     if not request.is_json:
         return jsonify({'status': 'error', 'error': 'JSON body required'}), 415
@@ -35,17 +49,26 @@ def _same_origin_json():
 @studio_files_bp.route('/api/studio-files/roots')
 @login_required
 def sf_roots():
-    return jsonify({'status': 'ok', 'roots': sf.list_roots()})
+    scope, bad = _scope()
+    if bad:
+        return bad
+    try:
+        return jsonify({'status': 'ok', 'roots': sf.list_browse_roots() if scope else sf.list_roots()})
+    except sf.Denied as e:
+        return _denied(e)
 
 
 @studio_files_bp.route('/api/studio-files/scan')
 @login_required
 def sf_scan():
     a = request.args
+    scope, bad = _scope()
+    if bad:
+        return bad
     try:
         out = sf.scan(a.get('root', ''), a.get('path', ''),
                       limit=a.get('limit', type=int) or sf.DEFAULT_LIMIT,
-                      max_depth=a.get('depth', type=int) or 6)
+                      max_depth=a.get('depth', type=int) or 6, scope=scope)
     except sf.Denied as e:
         return _denied(e)
     return jsonify({'status': 'ok', **out})
@@ -55,8 +78,11 @@ def sf_scan():
 @login_required
 def sf_thumb():
     a = request.args
+    scope, bad = _scope()
+    if bad:
+        return bad
     try:
-        got = sf.thumbnail(a.get('root', ''), a.get('path', ''), a.get('s', type=int) or 128)
+        got = sf.thumbnail(a.get('root', ''), a.get('path', ''), a.get('s', type=int) or 128, scope=scope)
     except sf.Denied as e:
         return _denied(e)
     if not got:
@@ -74,10 +100,13 @@ def sf_thumb():
 @login_required
 def sf_raw():
     a = request.args
+    scope, bad = _scope()
+    if bad:
+        return bad
     try:
         if a.get('text'):
-            return jsonify({'status': 'ok', **sf.text_preview(a.get('root', ''), a.get('path', ''))})
-        p = sf.resolve(a.get('root', ''), a.get('path', ''))
+            return jsonify({'status': 'ok', **sf.text_preview(a.get('root', ''), a.get('path', ''), scope)})
+        p = sf.resolve(a.get('root', ''), a.get('path', ''), scope)
     except sf.Denied as e:
         return _denied(e)
     if not p.is_file():
@@ -97,7 +126,10 @@ def sf_raw():
 
 
 def _pdf_path(a):
-    p = sf.resolve(a.get('root', ''), a.get('path', ''))
+    scope, bad = _scope(a)
+    if bad:
+        raise sf.Denied('browsing this PC is only available on this PC')
+    p = sf.resolve(a.get('root', ''), a.get('path', ''), scope)
     if not p.is_file() or p.suffix.lower() != '.pdf':
         raise sf.Denied('not a PDF')
     return p
@@ -141,7 +173,10 @@ def sf_open():
         return bad
     b = request.get_json(silent=True) or {}
     try:
-        return jsonify({'status': 'ok', **sf.open_default(b.get('root', ''), b.get('path', ''))})
+        scope, refused = _scope(b)
+        if refused:
+            return refused
+        return jsonify({'status': 'ok', **sf.open_default(b.get('root', ''), b.get('path', ''), scope)})
     except sf.Denied as e:
         return _denied(e)
     except OSError as e:
@@ -156,7 +191,10 @@ def sf_reveal():
         return bad
     b = request.get_json(silent=True) or {}
     try:
-        return jsonify({'status': 'ok', **sf.reveal(b.get('root', ''), b.get('path', ''))})
+        scope, refused = _scope(b)
+        if refused:
+            return refused
+        return jsonify({'status': 'ok', **sf.reveal(b.get('root', ''), b.get('path', ''), scope)})
     except sf.Denied as e:
         return _denied(e)
     except OSError as e:
