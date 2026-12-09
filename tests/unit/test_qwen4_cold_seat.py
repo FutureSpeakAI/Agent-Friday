@@ -11,7 +11,7 @@ What the seat promises:
   * the download fetches BOTH files, each against the publisher's sha256, and the disk check counts both;
   * the serve flags are the ones b13004 really has; the table stays off the card (-ot ...=CPU) and is read
     from disk on demand (--lazy-mode on); text turns load no vision tower;
-  * its memory shows as "not yet measured" until a dry run measures it;
+  * its memory shows the 12-09 measurement (card + host peak with the served flags);
   * "switch to Qwen 4" finds it, and deep thinking names it when FW2 stands down.
 
 Synthetic files and hashes for anything that runs; the shipped row's pins are checked for shape only.
@@ -81,24 +81,43 @@ def test_the_serve_flags_are_ones_b13004_has_and_keep_the_table_off_the_card():
     assert ("-ot", "per_layer_token_embd=CPU") in pairs
     assert ("--lazy-mode", "on") in pairs
     assert ("-fa", "on") in pairs
-    assert ("--cache-type-k", "q8_0") in pairs and ("--cache-type-v", "q8_0") in pairs
+    assert ("--cache-type-k", "q4_0") in pairs and ("--cache-type-v", "q4_0") in pairs
     assert "--n-cpu-moe" in args and "--cache-ram" in args
     for made_up in ("--load-mode", "--mmproj", "--ple"):
         assert made_up not in args, made_up     # mmap is the default; text needs no vision tower; own table
 
 
-def test_its_memory_is_not_yet_measured():
+def test_its_memory_is_the_12_09_measurement():
     mem = _row()["memory"]
-    assert mem.get("gpu_mib_measured") is None and mem.get("host_mib_measured") is None
+    assert mem["gpu_mib_measured"] == 10011 and mem["host_mib_measured"] == 12964
+    assert mem["measured_at"] == "2026-12-09"
+
+
+def test_the_measured_serve_flags_are_the_128k_long_context_set():
+    serve = _row()["serve"]
+    args = serve["serve_args"]
+    pairs = {(a, b) for a, b in zip(args, args[1:])}
+    assert serve["serve_num_ctx"] == 131072          # the class ceiling; a declaration can only lower it
+    assert ("--n-cpu-moe", "30") in pairs
+    assert ("-ub", "4096") in pairs and ("-b", "4096") in pairs   # 3x prefill: the long-prompt speed
+    assert "--spec-type" not in args                 # MTP cost 30% prefill at 128K for 1-2 tok/s
+    olds = _row()["serve_superseded"]
+    assert ("--n-cpu-moe", "26") in set(zip(olds[0]["serve_args"], olds[0]["serve_args"][1:]))
+    assert olds[1]["serve_num_ctx"] == 32768 and "draft-mtp" in olds[1]["serve_args"]
+
+
+def test_the_seat_fits_the_card_the_picker_allows():
+    # 12,282 MiB card minus the 1,257 MiB display reserve on this machine = 11,025 MiB usable.
+    assert _row()["memory"]["gpu_mib_measured"] <= 12282 - 1257 - 512
 
 
 # ── the catalogue says so ──────────────────────────────────────────────────────────────────────────────────
 
-def test_the_models_screen_row_says_not_yet_measured_and_counts_both_files_on_disk():
+def test_the_models_screen_row_shows_the_measurement_and_counts_both_files_on_disk():
     from agent_friday.services import model_catalog_rows as rows
     from tests import residency_fixtures as fx
     r = rows.model_row(_row(), fx.P1, installed=False)
-    assert r["memory_label"] == "not yet measured"
+    assert r["memory_label"] == "measured: 9.8 GB graphics · 12.7 GB memory"
     f = next(x for x in r["files"] if x["default"])
     assert f["disk_gib"] > f["gib"] + 10          # the 11.5 GB table is on disk too
 

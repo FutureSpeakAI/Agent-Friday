@@ -1858,13 +1858,34 @@ def _check_seat_installed(new_settings):
         installed = sorted({n for n, _ in local_seats.installed(force=True)})
     except Exception:
         installed = []
-    if not installed:
+    # A COLD seat (Qwen 4, Bonsai 2.5) is on disk with its engine but has no
+    # server until the Arbiter leases it, so `local_seats.installed()` never
+    # lists it and every pick of one was refused as "not installed" (12-09).
+    # It is installed; what can still stop it is memory, said as memory.
+    from agent_friday.services import seat_fit
+    cold = seat_fit.cold_seats()
+    if not installed and not cold:
         return None
+    running = set(installed)            # served now: it already fits
+    installed = sorted(running | set(cold))
     from agent_friday.services.local_only_guard import is_cloud_model_tag
     for key, model, prov in wanted:
         # A cloud-relayed tag is not a local model: the installed check does
         # not apply (seat_policy covers it under local-only).
-        if model in installed or is_cloud_model_tag(model):
+        if is_cloud_model_tag(model):
+            continue
+        if model in installed:
+            short = (seat_fit.shortfall(model)
+                     if model in cold and model not in running else None)
+            if short:
+                return {
+                    "status": "error",
+                    "error": "seat_does_not_fit",
+                    "key": key, "model": model, "provider": prov,
+                    "resource": short["resource"],
+                    "need_mib": short["need_mib"], "have_mib": short["have_mib"],
+                    "detail": short["detail"],
+                }
             continue
         return {
             "status": "error",

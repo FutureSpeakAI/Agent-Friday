@@ -209,12 +209,45 @@ def all_models() -> dict:
     generated registry. Read-time merging is what makes an override survive
     every regeneration of this file.
     """
-    models = (_load().get("models") or {})
+    models = _refresh_superseded_serve(_load().get("models") or {})
     try:
         from agent_friday.services import user_overrides as _uo
         return _uo.apply_to_registry(models)
     except Exception:
         return models
+
+
+def _refresh_superseded_serve(models: dict) -> dict:
+    """Records still carrying serve flags the shortlist has since REPLACED, read with the new ones.
+
+    Seat settings survive a re-download on purpose (SEAT_KEYS), so a shortlist that learns better flags
+    from a measurement never reaches a machine that installed the model earlier. A shortlist row may
+    list the exact flag sets it superseded (`serve_superseded`); a record whose `serve_args` and
+    `serve_num_ctx` equal one of them (nobody tuned it since) is read with the row's current `serve`.
+    Anything else -- a record someone changed, a different model -- is left exactly as stored. Read-time
+    only, like the overrides below: the registry file is not rewritten, and an override still wins.
+    """
+    try:
+        from agent_friday.services import model_shortlist as _sl
+    except Exception:
+        return models
+    out = None
+    for mid, rec in models.items():
+        if not isinstance(rec, dict) or not rec.get("serve_args"):
+            continue
+        row = _sl.get(mid) or {}
+        new = row.get("serve") or {}
+        if not new.get("serve_args"):
+            continue
+        have = ([str(a) for a in rec["serve_args"]], rec.get("serve_num_ctx"))
+        for old in row.get("serve_superseded") or []:
+            if have == ([str(a) for a in old.get("serve_args") or []], old.get("serve_num_ctx")):
+                out = out if out is not None else dict(models)
+                out[mid] = dict(rec, serve_args=list(new["serve_args"]),
+                                serve_num_ctx=new.get("serve_num_ctx") or rec.get("serve_num_ctx"),
+                                serve_refreshed_from="shortlist")
+                break
+    return out if out is not None else models
 
 
 def held_reason(model_id: str, rec: dict | None) -> str | None:

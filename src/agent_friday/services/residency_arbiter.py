@@ -2060,7 +2060,11 @@ class LlamaServerBackend:
             cmd += ["--lora", str(lora_path)]
             if _adapter_per_request(model_id):
                 cmd += ["--lora-init-without-apply"]
-        if n_cpu_moe is not None:
+        # A record that MEASURED its expert split keeps it. The lease passes the
+        # plan's offload or a blanket 20, and llama.cpp takes the last copy of a
+        # flag, so appending it would undo the measurement: Qwen 4 measured at 24
+        # (11.0 GB on a 12 GB card) would load at 20 (~12.3 GB) and spill (12-09).
+        if n_cpu_moe is not None and "--n-cpu-moe" not in cmd and "-ncmoe" not in cmd:
             cmd += ["--n-cpu-moe", str(n_cpu_moe)]
         # A CPU SEAT KEEPS OFF THE CARD. `-ngl 0` moves no layers, but a CUDA
         # build still opens the device and allocates its compute buffer there,
