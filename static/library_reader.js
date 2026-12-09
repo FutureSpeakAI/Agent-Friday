@@ -3,7 +3,10 @@
  * What it shows is pixels and plain text only:
  *   - a PDF page is an image the server rendered (a blob: URL made here), with
  *     the cited paragraph's box drawn over it in a canvas;
- *   - every other document is shown as text, never as HTML, SVG or script;
+ *   - every other document is shown as text, never as HTML, SVG or script: Markdown is formatted by the page's
+ *     sanitizing renderer and then stripped of links (kept as words), images, media and frames, so it stays text;
+ *   - a document opened from its row (no paragraph chosen) is shown by its own kind: a PDF's pages, a text file's
+ *     text, a recording in a player that waits for a press, or a sentence saying it opens in its own app;
  *   - a recording plays from the second the words were said, two seconds early.
  * Nothing in a document can load a remote resource or run: links stay text.
  *
@@ -13,7 +16,7 @@
   'use strict';
   if (window.LibraryReader) return;
   const h = React.createElement;
-  const { useState, useEffect, useRef } = React;
+  const { useState, useEffect, useRef, useMemo } = React;
 
   function api(url, opts) {
     const tok = window.__FRIDAY_API_TOKEN || '';
@@ -60,6 +63,96 @@
       return () => { live = false; if (made) URL.revokeObjectURL(made); };
     }, [doc, enabled]);
     return url;
+  }
+
+  // What the Library knows about one document (kind, ext, title), so the Reader can pick its view. A document
+  // opened from a row has no paragraph yet; before this, every such document was treated as a PDF.
+  function useDocInfo(doc, enabled) {
+    const [info, setInfo] = useState(null);
+    useEffect(() => {
+      setInfo(null);
+      if (!enabled || !doc) return undefined;
+      let live = true;
+      json('/api/library/document/' + doc).then(d => {
+        if (live) setInfo(d.status === 'ok' ? d.document : { error: d.error || 'This document is no longer in your Library.' });
+      }).catch(() => live && setInfo({ error: 'Couldn’t reach Friday.' }));
+      return () => { live = false; };
+    }, [doc, enabled]);
+    return info;
+  }
+
+  const TEXT_CAP = 512 * 1024;   // characters shown; the rest is one line saying so
+  // A document's own text, fetched with the session token. Shown as text: never parsed as this page's HTML.
+  function useDocText(doc, enabled) {
+    const [state, setState] = useState({ text: null, cut: false, error: null });
+    useEffect(() => {
+      setState({ text: null, cut: false, error: null });
+      if (!enabled || !doc) return undefined;
+      let live = true;
+      api('/api/library/raw/' + doc).then(r => {
+        if (!r.ok) throw new Error('Couldn’t read this file.');
+        return r.text();
+      }).then(t => {
+        if (live) setState({ text: t.length > TEXT_CAP ? t.slice(0, TEXT_CAP) : t, cut: t.length > TEXT_CAP, error: null });
+      }).catch(e => live && setState({ text: null, cut: false, error: e.message }));
+      return () => { live = false; };
+    }, [doc, enabled]);
+    return state;
+  }
+
+  // Markdown drawn with the page's one sanitizing renderer, then held to this file's rule: nothing in it can run or
+  // load anything. Links keep their words as plain text (the address in a tooltip); images, media and frames go.
+  // Parsed in an inert DOMParser document, where nothing loads or runs. Null when the renderer is missing.
+  function safeMarkdown(text) {
+    if (typeof window.renderFridayMarkdown !== 'function' || typeof DOMParser === 'undefined') return null;
+    const dom = new DOMParser().parseFromString(window.renderFridayMarkdown(text), 'text/html');
+    dom.querySelectorAll('script,style,iframe,frame,object,embed,img,picture,video,audio,source,track,svg,math,form,input,button,link,meta,base,.friday-remote-img')
+      .forEach(n => n.remove());
+    dom.querySelectorAll('a').forEach(a => {
+      const s = dom.createElement('span');
+      s.className = 'lr-link';
+      const href = a.getAttribute('href');
+      if (href) s.setAttribute('title', href);
+      s.textContent = a.textContent;
+      a.replaceWith(s);
+    });
+    dom.querySelectorAll('*').forEach(n => {
+      for (const at of Array.from(n.attributes)) {
+        const nm = at.name.toLowerCase();
+        if (nm.startsWith('on') || nm === 'src' || nm === 'srcset' || nm === 'href' || nm === 'style' || nm === 'xlink:href') n.removeAttribute(at.name);
+      }
+    });
+    return dom.body.innerHTML;
+  }
+
+  const VIDEO_EXTS = { mp4: 1, webm: 1, mov: 1, m4v: 1, mkv: 1 };
+  const TEXT_KINDS = { markdown: 1, text: 1, code: 1, html: 1, csv: 1, transcript: 1 };
+
+  // A whole document with no paragraph chosen, by kind: Markdown formatted, other text as text, a recording in a
+  // player that waits for a press, and a plain sentence for a kind this Reader has no view of.
+  function DocBody({ doc, info }) {
+    const isText = !!(info && TEXT_KINDS[info.kind]);
+    const isMedia = !!(info && info.kind === 'media');
+    const txt = useDocText(doc, isText);
+    const rec = useRecording(doc, isMedia);
+    const md = useMemo(() => (info && info.kind === 'markdown' && txt.text != null ? safeMarkdown(txt.text) : null), [info, txt.text]);
+    if (!info) return h('div', { className: 'lr-empty' }, 'Opening…');
+    if (info.error) return h('div', { className: 'lr-empty' }, info.error);
+    if (isMedia) {
+      const tag = VIDEO_EXTS[String(info.ext || '').toLowerCase()] ? 'video' : 'audio';
+      return rec ? h(tag, { className: 'lr-media', controls: true, preload: 'metadata', src: rec, 'aria-label': info.title })
+        : h('div', { className: 'lr-empty' }, 'Loading the recording…');
+    }
+    if (isText) {
+      if (txt.error) return h('div', { className: 'lr-empty' }, txt.error);
+      if (txt.text == null) return h('div', { className: 'lr-empty' }, 'Reading…');
+      const cut = txt.cut && h('div', { className: 'lr-empty' }, 'This is the first part of a long file. Open it in its app for the rest.');
+      if (md != null) return h('div', { className: 'lr-text lr-md', tabIndex: 0 }, h('div', { dangerouslySetInnerHTML: { __html: md } }), cut);
+      return h('div', { className: 'lr-text', tabIndex: 0 }, h('pre', { className: 'lr-pre' }, txt.text), cut);
+    }
+    const ext = String(info.ext || info.kind || 'this').toUpperCase();
+    return h('div', { className: 'lr-empty' }, 'A ' + ext + ' file opens in its own app. Ask a question about it here and '
+      + (window.fridayName ? window.fridayName() : 'Friday') + ' answers with footnotes from its text.');
   }
 
   function PageWithBox({ img, box }) {
@@ -195,7 +288,9 @@
     }, [block]);
     useEffect(() => { if (!block && wantPage) setPage(wantPage); }, [wantPage, block]);
     const docId = b ? b.doc_id : doc;
-    const isPdf = b ? b.page_image : !!doc;
+    // Opened from a row (no paragraph): the document's own kind decides, never "every document is a PDF".
+    const info = useDocInfo(doc, !block && !!doc);
+    const isPdf = b ? b.page_image : !!(info && info.kind === 'pdf');
     const pdfjs = usePdfJs();
     const [v2Failed, setV2Failed] = useState(false);
     const [v2Pages, setV2Pages] = useState(null);
@@ -223,7 +318,8 @@
     }, [isPdf, img.pages, v2Pages, useV2, onClose, onStep]);
 
     if (err) return h('div', { ref: keyboardRoot, className: 'lr-root' }, h('div', { className: 'lr-empty' }, err, h('button', { className: 'btn', onClick: onClose }, 'Back')));
-    const where = b ? [b.title, b.page ? 'p. ' + b.page : (timed ? clock(b.t_start) : null)].filter(Boolean).join(' · ') : 'Page ' + page;
+    const where = b ? [b.title, b.page ? 'p. ' + b.page : (timed ? clock(b.t_start) : null)].filter(Boolean).join(' · ')
+      : isPdf ? [info && info.title, 'Page ' + page].filter(Boolean).join(' · ') : (info && info.title) || '';
     return h('div', { ref: keyboardRoot, className: 'lr-root' },
       h('div', { className: 'lr-head' },
         h('button', { className: 'btn', onClick: onClose, 'aria-label': 'Back to the Library' }, '‹ Back'),
@@ -243,7 +339,9 @@
           timed && b.doc_kind === 'media' && h('audio', { ref: audioRef, controls: true, preload: 'metadata', src: recording || undefined, style: { width: '100%' } }),
           b && h('div', { className: 'lr-text', tabIndex: 0 },
             (b.neighbours || []).map(n => h('p', { key: n.id, className: n.current ? 'lr-cur' : 'lr-near' }, n.text))),
-          !b && h('div', { className: 'lr-empty' }, isPdf ? 'No paragraph is selected; use the arrows to turn the page.' : 'Nothing selected.'))));
+          !b && isPdf && h('div', { className: 'lr-empty' }, 'No paragraph is selected; use the arrows to turn the page.'),
+          !b && !isPdf && !block && h(DocBody, { doc, info }),
+          !b && !isPdf && block && h('div', { className: 'lr-empty' }, 'Nothing selected.'))));
   }
 
   const CSS = `
@@ -268,6 +366,16 @@
 .lr-text p{margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .lr-near{color:var(--fr-dim)}
 .lr-cur{color:var(--fr-text);border-left:2px solid var(--fr-cyan);padding-left:10px}
+.lr-pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--fr-font-mono);font-size:var(--fr-text-sm);line-height:1.5}
+.lr-md{max-width:72ch}
+.lr-md h1,.lr-md h2,.lr-md h3{font-family:var(--fr-font-body);color:var(--fr-text);margin:14px 0 8px;line-height:1.3}
+.lr-md h1{font-size:var(--fr-text-xl)}.lr-md h2{font-size:var(--fr-text-lg)}.lr-md h3{font-size:var(--fr-text-md)}
+.lr-md p,.lr-md li{white-space:normal}
+.lr-md code,.lr-md pre{font-family:var(--fr-font-mono);font-size:var(--fr-text-sm)}
+.lr-md pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--fr-cyan-soft);padding:8px;border-radius:6px}
+.lr-link{color:var(--fr-cyan);text-decoration:underline dotted}
+.lr-media{width:100%;max-height:70vh;background:var(--fr-surface);border-radius:8px}
+audio.lr-media{background:transparent}
 .lr-empty{color:var(--fr-dim);font-size:var(--fr-text-md);padding:12px;display:flex;gap:10px;align-items:center}
 @media (max-width:900px){.lr-cols{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.lr-root *{transition:none!important;animation:none!important}}
