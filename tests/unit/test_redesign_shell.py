@@ -10,7 +10,7 @@ slices 1.1, 2.1, 2.3, 2.4, 3.1 and 5.2).
   only when static/friday_shell.js did not load.
 - Approvals have one door: with the shell up, a fresh card opens the "Needs
   you" tray and the popup draws nothing of its own.
-- Home's Today view is Whose Move; the board of cards is not on it.
+- Home's Today view is Whose Move; the notes and the board of cards sit under it.
 - The pure rules behind the chips and the columns (who is answering, a held
   item's name, Laya's mode word, the heading, who and where on a receipt) are
   checked over every small case.
@@ -115,13 +115,14 @@ def test_home_never_decides_a_card():
 
 # ── Home ─────────────────────────────────────────────────────────────────────
 
-def test_today_is_whose_move_and_the_board_is_not_on_it():
+def test_today_is_whose_move_with_the_board_under_it():
     day = _between(EXPERIENCE, "    function dayView() {", "    function formView() {")
     assert "h(window.FridayWhoseMove, {" in day
-    for gone in ("h(HomeCards,", "fx-day-links", "fx-day-resume", "'Avatars & depth'"):
+    for gone in ("fx-day-links", "fx-day-resume", "'Avatars & depth'"):
         assert gone not in day, gone
-    # the notes that only appear when they apply are kept, under the columns
-    for kept in ("h(SeeSoFar,", "h(OnboardingChecks,", "leftovers.length > 0", "knownHere.length > 0"):
+    # the notes that only appear when they apply are kept, under the columns, and the
+    # board the home_cards tool writes stays visible, last, so no saved card is unseen
+    for kept in ("h(SeeSoFar,", "h(OnboardingChecks,", "leftovers.length > 0", "knownHere.length > 0", "h(HomeCards,"):
         assert day.index("h(window.FridayWhoseMove, {") < day.index(kept), kept
 
 

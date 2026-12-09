@@ -862,7 +862,10 @@
         knownHere.length > 0 && h('section', { className: 'fx-leftovers', 'aria-labelledby': 'fx-known-h' },
           h('h2', { id: 'fx-known-h' }, 'Known issues that apply to this PC'),
           h('ul', null, knownHere.slice(0, 5).map(it => h('li', { key: it.rule || it.title }, it.title))),
-          h('a', { className: 'fx-action-secondary', href: '/doctor#known', target: '_blank', rel: 'noopener' }, 'Read them on the Doctor page'))),
+          h('a', { className: 'fx-action-secondary', href: '/doctor#known', target: '_blank', rel: 'noopener' }, 'Read them on the Doctor page')),
+          // The board of cards (/api/desktop/board) stays: the home_cards tool writes it,
+          // so a card saved there must have somewhere to be seen. It sits under the moves.
+          h(HomeCards, { api, active: visible && p.enabled !== false, onNavigate: openWorkspace, onView: go, workspaces, clock: homeClock, draftCache: homeCardEditor, privacyContext: homeCardPrivacy, mutationContext: homeCardMutation })),
         !p.chatOpen && h('form',{className:'fx-day-composer',onSubmit:prepare},
           h('textarea',{value:homePrompt,onChange:e=>setHomePrompt(e.target.value),onKeyDown:e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();e.currentTarget.form.requestSubmit();}},placeholder:'Ask '+agentName+', or say it…','aria-label':'Ask '+agentName,rows:1,disabled:preparing}),
           h('div',{className:'fx-day-composer-footer'},
