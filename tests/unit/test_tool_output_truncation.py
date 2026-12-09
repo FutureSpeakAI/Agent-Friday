@@ -91,9 +91,10 @@ class TestWindow:
         assert info["next_offset"] is None and info["last"] == 50
         assert "the end of the file" in to.page_note(info)
 
-    def test_a_whole_small_file_has_no_note(self):
+    def test_a_whole_small_file_says_how_many_lines_it_has(self):
         page, info = to.window_lines("a\nb", offset=1)
-        assert page == "a\nb" and to.page_note(info) == ""
+        assert page == "a\nb" and to.page_note(info) == "\n[Whole file: 2 lines.]"
+        assert to.page_note(to.window_lines("a", offset=1)[1]) == "\n[Whole file: 1 line.]"
 
 
 class TestKeep:

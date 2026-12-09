@@ -1120,6 +1120,15 @@ def _call_ollama(messages, system=None, model=None, max_tokens=None,
     # voice surface that was never handed its declarations, arriving by a
     # different route, so it must be as loud as any other missing capability.
     oai_tools = None
+    # Answer from the results, and have read_skill when a skill matched
+    # (services/local_grounding). This is the path FridayWeaver's own turns
+    # take; _call_openai's local branch does the same.
+    if tools:
+        try:
+            from agent_friday.services import local_grounding as _lg
+            system, tools = _lg.prepare(system, tools, messages)
+        except Exception:
+            _log.exception("local grounding note was not added")
     if tools:
         try:
             from agent_friday.routing.model_router import anthropic_to_openai_tools
@@ -2006,6 +2015,14 @@ def _call_openai(messages, system=None, model=None, max_tokens=None,
                 system = (system or "") + "\n[SEAT] " + _fit_note
         except Exception:
             pass
+        # Answer from the results, and have read_skill when a skill matched
+        # (services/local_grounding: live 12-07 FridayWeaver counted a capped
+        # list and invented a line count).
+        try:
+            from agent_friday.services import local_grounding as _lg
+            system, tools = _lg.prepare(system, tools, messages)
+        except Exception:
+            _log.exception("local grounding note was not added")
 
     # Convert Anthropic tool schemas → OpenAI function-tool schemas.
     # See the identical block on the local path: a swallowed failure here ships

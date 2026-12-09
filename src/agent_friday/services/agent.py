@@ -1353,6 +1353,9 @@ def _tool_read_file(inp):
     raw = (inp or {}).get('path', '')
     if not raw:
         return "read_file error: 'path' is required."
+    # "Documents/notes.txt" is the owner's Documents, not Friday's working folder.
+    from agent_friday.services.file_search import home_relative as _home_relative
+    raw = _home_relative(raw)
     # Where file tools may reach (services/path_policy, BD-26), judged on the resolved
     # path here as well as in the sandbox hook, which settings can switch off. Key
     # material keeps its own refusal (and its signed receipt) first.
@@ -15445,6 +15448,32 @@ def _execute_tool(name, tool_input, pii_lookup=None, session_ctx=None, handler=N
     _crew_denial = _host_action_denial(name, session_ctx)
     if _crew_denial:
         return _own(_crew_denial)
+    # A read path as the owner says it ("Documents/MVP Fixtures/notes.txt") is in
+    # the owner's home. It is made absolute HERE, before the chain, so every gate
+    # below (path_policy refuses relative text) judges the path that is read.
+    # Reads only: a write keeps the strict rule. (services/file_search.home_relative)
+    # A bare name ("invoice_02.txt") that is not in the home is the one
+    # searchable file of that name, when there is exactly one.
+    # A placeholder ("path/to/notes.md") is left as written, so the call
+    # verifier still sees it and answers [VERIFIER FIX] with the hint, not a
+    # sandbox refusal of the home path it would have become.
+    if (name == "read_file" and isinstance(tool_input, dict) and isinstance(tool_input.get("path"), str)
+            and not _call_verifier.looks_like_placeholder_path(tool_input["path"])):
+        from agent_friday.services import file_search as _fs_read
+        _raw_path = tool_input["path"].strip()
+        _abs_path = _fs_read.home_relative(_raw_path)
+        # Only a bare name is looked up, and only the home is touched to check it:
+        # a model-supplied share or device path is never probed before the gates.
+        if _raw_path and not any(c in _raw_path for c in "/\\:") and not _raw_path.startswith("~"):
+            try:
+                if not Path(_abs_path).exists():
+                    _only = _fs_read.unique_by_name(_raw_path)
+                    if _only is not None:
+                        _abs_path = str(_only)
+            except Exception:
+                pass
+        if _abs_path != tool_input["path"]:
+            tool_input = dict(tool_input, path=_abs_path)
     if (session_ctx or {}).get("crew_agent_id"):
         from agent_friday.services import crew_runtime
         if (session_ctx or {}).get("crew_chat_only"):
@@ -19816,6 +19845,21 @@ def _oai_agentic_loop_run(convo, oai_tools, send_fn, *, provider, model,
                     msg = dict(msg, content=_rest, tool_calls=_found)
             except Exception:
                 pass
+        # A local seat reads before it answers (services/local_grounding): a skill
+        # matched this request -> its procedure first; the owner named a file and
+        # the seat answered without opening it -> that file. Both run through
+        # the normal executor below, so every gate judges them.
+        if _compact_seat == "local":
+            try:
+                from agent_friday.services import local_grounding as _lgr
+                _forced = (_lgr.forced_skill_call(convo, tool_calls, tool_trace)
+                           or _lgr.forced_file_read(convo, tool_calls, tool_trace))
+                if _forced:
+                    print(_lgr.forced_log_line(_forced), flush=True)
+                    tool_calls = [_forced]
+                    msg = dict(msg, content="", tool_calls=tool_calls)
+            except Exception:
+                pass
         for _crew_call in tool_calls:
             _crew_denial = _host_action_denial((_crew_call.get("function") or {}).get("name"), session_ctx)
             if _crew_denial:
@@ -20272,6 +20316,15 @@ def _oai_agentic_loop_run(convo, oai_tools, send_fn, *, provider, model,
             # boilerplate; the data is unchanged and the trace keeps the
             # original. A cloud seat gets the result exactly as returned.
             if _compact_seat == "local" and not isinstance(result, _untrusted.FridaysWords):
+                # A page of a file carries its line numbers, so "the third line"
+                # is copied, not counted (services/local_grounding). Numbered
+                # before compaction, which would otherwise fold blank lines.
+                if tname == "read_file":
+                    try:
+                        from agent_friday.services.local_grounding import number_lines as _number_lines
+                        result = _number_lines(result)
+                    except Exception:
+                        pass
                 try:
                     from agent_friday.services.tool_result_compact import compact as _compact_result
                     result = _compact_result(result)
