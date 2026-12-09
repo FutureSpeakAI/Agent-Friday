@@ -3002,6 +3002,24 @@ def chat():
         except Exception as _laya_err:
             _LOG.warning("chat tool routing skipped: %s", _laya_err)
 
+        # ── Laya in charge of the turn's tools (MODEL_TIERS S4b-1), same owner choice. ──
+        # Her ranking (services/laya_tool_ranker) and the routing mode decide what the model holds: on a
+        # local seat her pick when she is sure, else her top 12 (the catalogue loader rides along, so
+        # nothing becomes unreachable); on a cloud seat every tool in her order. No plan: today's lists.
+        # Nothing here moves a turn between seats: local_only never reaches the cloud from this block.
+        # Only a turn her router already took (chosen, trusted surface) and gave to the model ("defer" /
+        # "no_tool"): a turn whose tool she ran is answered from that result.
+        _laya_plan = None
+        try:
+            from agent_friday.services import chat_tool_routing as _ctr
+            if _laya_tr is not None and _laya_tr.action == 'model':
+                _laya_plan = _ctr.laya_tool_plan(
+                    message, _ag_tools_for_turn(workspace, _conversation_id),
+                    mode=(_routing_cfg or {}).get('mode'))
+        except Exception as _plan_err:
+            _LOG.warning("laya tool plan skipped: %s", _plan_err)
+            _laya_plan = None
+
         # ── Dispatch. ──
         reply, tool_trace = None, []
         _fell_back_from_local = None
@@ -3055,6 +3073,13 @@ def chat():
                     _route_info.get('model'), _turn_catalogue,
                     prompt_cost=_prompt_cost, intent=_intent,
                     system=system_prompt, messages=messages)
+            try:
+                _laya_held = _ctr.local_tools(_laya_plan, _turn_catalogue, loader=(
+                    _TCat.loader_spec(_turn_catalogue) if _catalogue_all is not None else None))
+                if _laya_held:
+                    _local_tools, _tool_note = _laya_held, ''
+            except Exception as _held_err:
+                _LOG.warning("laya tool plan not applied: %s", _held_err)
             if _tool_note:
                 system_prompt = (system_prompt or '') + "\n\n[SEAT] " + _tool_note
                 # Make the loss legible to the person, not only to the model.
@@ -3175,8 +3200,9 @@ def chat():
                     # keeps the legacy single-slot settings behavior.
                     # The cloud gets the same opening set as the local seat and
                     # loads the rest through load_tools (services/tool_catalogue).
+                    _turn_tools = _ag_tools_for_turn(workspace, _conversation_id)
                     _cloud_tools, _cloud_catalogue = _cloud_tool_set(
-                        _pilot, _ag_tools_for_turn(workspace, _conversation_id))
+                        _pilot, _ctr.cloud_tools(_laya_plan, _turn_tools) if _laya_plan else _turn_tools)
                     reply, tool_trace = _call_openai(
                         messages, system=system_prompt, model=_route_info.get('model'),
                         temperature=settings.get('temperature'),
