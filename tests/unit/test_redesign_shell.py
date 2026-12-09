@@ -244,3 +244,29 @@ def test_the_only_you_mark_is_amber_with_a_key():
     rule = _between(css, ".fs-only-you{", "}")
     assert "color:var(--fr-warn)" in rule
     assert "OnlyYou" in _between(src, "window.FridayShell = {", "};")
+
+
+# --- Ctrl K reaches every Settings page; the tray closes on Escape --------------------------
+
+SETTINGS_TABS = ["general", "voice", "intelligence", "costs", "privacy", "laya",
+                 "connections", "appearance", "advanced", "about"]
+
+
+@pytest.mark.parametrize("src_name", ["index.html", "ui_parts/app.html"])
+def test_ctrl_k_lists_every_settings_page(src_name):
+    src = (ROOT / src_name).read_text(encoding="utf-8")
+    block = _between(src, "const settingsCommands = [", "];")
+    assert re.findall(r"shellOpenSettings\('([a-z]+)'\)", block) == SETTINGS_TABS
+    palette = _between(src, "const shellPalette", "onClose")
+    assert "settingsCommands" in palette, "the palette is handed the Settings pages"
+
+
+@pytest.mark.parametrize("src_name", ["index.html", "ui_parts/app.html"])
+def test_the_needs_you_tray_closes_on_escape(src_name):
+    src = (ROOT / src_name).read_text(encoding="utf-8")
+    body = _between(src, "function StandaloneApprovals", "\nfunction ")
+    assert re.search(r"e\.key\s*===\s*'Escape'\)\s*setOpen\(false\)", body)
+
+
+def test_no_palette_hint_still_points_at_the_top_bar():
+    assert "meta: 'Top bar'" not in INDEX

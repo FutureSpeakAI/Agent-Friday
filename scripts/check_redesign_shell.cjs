@@ -96,6 +96,28 @@ async function page(browser, port, w, h) {
       await p.waitForTimeout(300);
       await p.screenshot({ path: path.join(out, '11_home_1440.png') });
     });
+    await check('Escape closes the Needs you tray', async () => {
+      if (!(await p.locator('.ws-tab-drawer').count())) await p.locator('[data-testid="ws-tab-approvals"]').click();
+      await p.locator('.ws-tab-drawer').waitFor();
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(200);
+      assert.equal(await p.locator('.ws-tab-drawer').count(), 0, 'the tray closed');
+      assert.match(await p.locator('[data-testid="ws-tab-approvals"]').innerText(), /1 needs you/);
+    });
+    await check('Ctrl K finds a Settings page by what is on it ("wake word" -> Voice)', async () => {
+      await p.keyboard.press('Control+k');
+      await p.keyboard.type('wake word');
+      await p.waitForTimeout(300);
+      const hit = p.locator('.cmd-palette').getByText('Settings: Voice');
+      assert.ok(await hit.isVisible(), 'the Voice page is offered');
+      await p.keyboard.press('Enter');
+      await p.waitForTimeout(1200);
+      assert.ok(await p.locator('.st-root').first().isVisible(), 'Settings opened');
+      const active = await p.locator('.st-root .active, .st-root [aria-current]').allInnerTexts();
+      assert.ok(active.some(t => t.trim().startsWith('Voice')), 'on the Voice page: ' + active.slice(0, 3));
+      await p.goto('http://127.0.0.1:3195/');
+      await p.waitForTimeout(2500);
+    });
     await check('the status flyout opens from who is answering', async () => {
       await p.locator('[data-testid="shell-who"]').click();
       const fly = p.locator('[data-testid="shell-flyout"]');

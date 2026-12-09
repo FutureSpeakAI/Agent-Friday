@@ -28266,6 +28266,13 @@ function StandaloneApprovals(){
     window.addEventListener('friday:needs-you',show);
     return()=>window.removeEventListener('friday:needs-you',show);
   },[]);
+  // Escape closes the tray, as it closes every other surface the bar opens.
+  useEffect(()=>{
+    if(!open)return undefined;
+    const onKey=e=>{if(e.key==='Escape')setOpen(false)};
+    window.addEventListener('keydown',onKey);
+    return()=>window.removeEventListener('keydown',onKey);
+  },[open]);
   if(!items.length&&!open)return null;
   return(<>
     <button className={'ws-tab-ask fs-needs'+(items.length?'':' none')} data-testid="ws-tab-approvals" onClick={()=>setOpen(v=>!v)} title={items.length?(fridayName() + ' is waiting for your yes or no'):'Nothing needs you'}>{items.length?items.length+(items.length===1?' needs you':' need you'):'Nothing needs you'}</button>
@@ -31764,8 +31771,8 @@ const fridayBundleBody=id=>(window.FridayBundleFrame&&WS_BY_ID[id]&&WS_BY_ID[id]
   }, []);
   // The bar's own actions in the palette, beside the layout.
   const barCommands=[{id:'chat',ico:'💬',label:chatOpen?'Hide chat':'Show chat',meta:'Ctrl+Alt+C',aka:['chat','talk','ask','conversation'],run:toggleChat},
-    {id:'quick-draft',ico:'✍️',label:'Quick Draft',meta:'Top bar',aka:['draft','write','compose'],run:toggleQuickDraft},
-    {id:'notifications',ico:'🔔',label:'Notifications',meta:'Top bar',aka:['bell','alerts','tasks'],run:toggleNotifs}];
+    {id:'quick-draft',ico:'✍️',label:'Quick Draft',meta:'Status menu',aka:['draft','write','compose'],run:toggleQuickDraft},
+    {id:'notifications',ico:'🔔',label:'Notifications',aka:['bell','alerts','tasks'],run:toggleNotifs}];
   const layoutCommands=[{id:'fs-chat',ico:'⤢',label:fsOn?'Leave fullscreen with chat':'Fullscreen with chat',meta:'Ctrl+Shift+F',aka:['full screen','fullscreen','chat tray','layout'],run:()=>layoutRef.current.toggleLayout()}];
   // A workspace that remembers the layout opens that way: in its tab, and on
   // the desktop when its window comes to the front.
@@ -32325,7 +32332,18 @@ const fridayBundleBody=id=>(window.FridayBundleFrame&&WS_BY_ID[id]&&WS_BY_ID[id]
     </div>;
   const keysCommands=[{id:'shortcuts',ico:'⌨',label:'Keyboard shortcuts',meta:'?',aka:['keys','keyboard','shortcuts','hotkeys','help'],run:()=>setShortcutsOpen(true)}];
   const shellShortcuts = shortcutsOpen&&<ShortcutsSheet onClose={()=>setShortcutsOpen(false)} settings={agentSettings}/>;
-  const shellPalette = paletteOpen&&<CommandPalette commands={layoutCommands.concat(landingCommands,barCommands,keysCommands)} onClose={()=>setPaletteOpen(false)} onOpenWs={id=>{toggle(id);setPaletteOpen(false)}} openWins={openWins}/>;
+  // Ctrl K reaches every Settings page (spec 1.3, the part that needs no row index).
+  const settingsCommands = [{id:'settings-general',ico:'⚙',label:'Settings: General',meta:'Settings',aka:['settings','general','name','setup','profile'],run:()=>{setPaletteOpen(false);shellOpenSettings('general')}},
+    {id:'settings-voice',ico:'⚙',label:'Settings: Voice',meta:'Settings',aka:['settings','voice','speech','microphone','wake word','room'],run:()=>{setPaletteOpen(false);shellOpenSettings('voice')}},
+    {id:'settings-intelligence',ico:'⚙',label:'Settings: Intelligence',meta:'Settings',aka:['settings','intelligence','model','brain','local','offline'],run:()=>{setPaletteOpen(false);shellOpenSettings('intelligence')}},
+    {id:'settings-costs',ico:'⚙',label:'Settings: Costs',meta:'Settings',aka:['settings','costs','spend','budget','money'],run:()=>{setPaletteOpen(false);shellOpenSettings('costs')}},
+    {id:'settings-privacy',ico:'⚙',label:'Settings: Privacy',meta:'Settings',aka:['settings','privacy','cloud','retention','data'],run:()=>{setPaletteOpen(false);shellOpenSettings('privacy')}},
+    {id:'settings-laya',ico:'⚙',label:'Settings: Laya',meta:'Settings',aka:['settings','laya','routing','safe writes','tool'],run:()=>{setPaletteOpen(false);shellOpenSettings('laya')}},
+    {id:'settings-connections',ico:'⚙',label:'Settings: Connections',meta:'Settings',aka:['settings','connections','accounts','google','mail','mcp'],run:()=>{setPaletteOpen(false);shellOpenSettings('connections')}},
+    {id:'settings-appearance',ico:'⚙',label:'Settings: Appearance',meta:'Settings',aka:['settings','appearance','theme','avatar','look','style'],run:()=>{setPaletteOpen(false);shellOpenSettings('appearance')}},
+    {id:'settings-advanced',ico:'⚙',label:'Settings: Advanced',meta:'Settings',aka:['settings','advanced','hooks','developer','debug'],run:()=>{setPaletteOpen(false);shellOpenSettings('advanced')}},
+    {id:'settings-about',ico:'⚙',label:'Settings: About',meta:'Settings',aka:['settings','about','version','licence','license'],run:()=>{setPaletteOpen(false);shellOpenSettings('about')}}];
+  const shellPalette = paletteOpen&&<CommandPalette commands={layoutCommands.concat(landingCommands,barCommands,keysCommands,settingsCommands)} onClose={()=>setPaletteOpen(false)} onOpenWs={id=>{toggle(id);setPaletteOpen(false)}} openWins={openWins}/>;
   const shellQuickPost = <QuickPostHost/>;
   const shellPodcast = <PodcastPlayer/>;
   const shellTaskModal = taskResultModal&&<div className="friday-shared-overlay friday-task-result-overlay" onClick={()=>setTaskResultModal(null)} style={{position:'fixed',inset:0,zIndex:200,background:'rgba(0,0,0,0.7)',backdropFilter:'blur(6px)',display:'flex',alignItems:'center',justifyContent:'center'}}>

@@ -69807,6 +69807,13 @@ function StandaloneApprovals() {
     window.addEventListener('friday:needs-you', show);
     return () => window.removeEventListener('friday:needs-you', show);
   }, []);
+  // Escape closes the tray, as it closes every other surface the bar opens.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = e => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
   if (!items.length && !open) return null;
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
     className: 'ws-tab-ask fs-needs' + (items.length ? '' : ' none'),
@@ -75735,14 +75742,13 @@ function App() {
     id: 'quick-draft',
     ico: '\u270D\uFE0F',
     label: 'Quick Draft',
-    meta: 'Top bar',
+    meta: 'Status menu',
     aka: ['draft', 'write', 'compose'],
     run: toggleQuickDraft
   }, {
     id: 'notifications',
     ico: '\uD83D\uDD14',
     label: 'Notifications',
-    meta: 'Top bar',
     aka: ['bell', 'alerts', 'tasks'],
     run: toggleNotifs
   }];
@@ -77136,8 +77142,19 @@ function App() {
     onClose: () => setShortcutsOpen(false),
     settings: agentSettings
   });
+  // Ctrl K reaches every Settings page (spec 1.3, the part that needs no row index).
+  const settingsCommands = [{id:'settings-general',ico:'⚙',label:'Settings: General',meta:'Settings',aka:['settings','general','name','setup','profile'],run:()=>{setPaletteOpen(false);shellOpenSettings('general')}},
+    {id:'settings-voice',ico:'⚙',label:'Settings: Voice',meta:'Settings',aka:['settings','voice','speech','microphone','wake word','room'],run:()=>{setPaletteOpen(false);shellOpenSettings('voice')}},
+    {id:'settings-intelligence',ico:'⚙',label:'Settings: Intelligence',meta:'Settings',aka:['settings','intelligence','model','brain','local','offline'],run:()=>{setPaletteOpen(false);shellOpenSettings('intelligence')}},
+    {id:'settings-costs',ico:'⚙',label:'Settings: Costs',meta:'Settings',aka:['settings','costs','spend','budget','money'],run:()=>{setPaletteOpen(false);shellOpenSettings('costs')}},
+    {id:'settings-privacy',ico:'⚙',label:'Settings: Privacy',meta:'Settings',aka:['settings','privacy','cloud','retention','data'],run:()=>{setPaletteOpen(false);shellOpenSettings('privacy')}},
+    {id:'settings-laya',ico:'⚙',label:'Settings: Laya',meta:'Settings',aka:['settings','laya','routing','safe writes','tool'],run:()=>{setPaletteOpen(false);shellOpenSettings('laya')}},
+    {id:'settings-connections',ico:'⚙',label:'Settings: Connections',meta:'Settings',aka:['settings','connections','accounts','google','mail','mcp'],run:()=>{setPaletteOpen(false);shellOpenSettings('connections')}},
+    {id:'settings-appearance',ico:'⚙',label:'Settings: Appearance',meta:'Settings',aka:['settings','appearance','theme','avatar','look','style'],run:()=>{setPaletteOpen(false);shellOpenSettings('appearance')}},
+    {id:'settings-advanced',ico:'⚙',label:'Settings: Advanced',meta:'Settings',aka:['settings','advanced','hooks','developer','debug'],run:()=>{setPaletteOpen(false);shellOpenSettings('advanced')}},
+    {id:'settings-about',ico:'⚙',label:'Settings: About',meta:'Settings',aka:['settings','about','version','licence','license'],run:()=>{setPaletteOpen(false);shellOpenSettings('about')}}];
   const shellPalette = paletteOpen && /*#__PURE__*/React.createElement(CommandPalette, {
-    commands: layoutCommands.concat(landingCommands, barCommands, keysCommands),
+    commands: layoutCommands.concat(landingCommands, barCommands, keysCommands, settingsCommands),
     onClose: () => setPaletteOpen(false),
     onOpenWs: id => {
       toggle(id);
