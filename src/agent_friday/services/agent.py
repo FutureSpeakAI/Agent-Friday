@@ -19656,6 +19656,7 @@ def _oai_agentic_loop_run(convo, oai_tools, send_fn, *, provider, model,
     _tok_cap = _tb.token_budget_for("local")
     _tokens = _tb.TokenBudget(_tok_cap) if _tok_cap else None
     _empty_retried = False
+    _skill_nudged = False
     #: Set when a round is to be re-issued with a larger output allowance.
     _retry_over = None
     # THE EMPTY-RETRY THAT NEVER RETRIED.
@@ -19992,6 +19993,28 @@ def _oai_agentic_loop_run(convo, oai_tools, send_fn, *, provider, model,
                 try:
                     from agent_friday.services import channel_toolcalls as _chan
                     _c, text = _chan.extract(text, oai_tools)
+                except Exception:
+                    pass
+            # A local seat that read a skill and skipped the steps that fetch its
+            # facts is answering from memory (live 12-09 "start my day": only
+            # read_skill ran, then a calendar, an inbox and a news search that
+            # never happened). One nudge back to the steps; after that the
+            # answer says what was never checked (services/local_grounding).
+            if _compact_seat == "local" and text and oai_tools:
+                try:
+                    from agent_friday.services import local_grounding as _lgr
+                    _gap = _lgr.skill_sources_not_run(tool_trace)
+                    if _gap and not _skill_nudged:
+                        _skill_nudged = True
+                        if _rounds_left is not None:
+                            _rounds_left += 1
+                        print("  [oai-loop] skill steps not run; sending the seat back: %d"
+                              % len(_gap["missing"]), flush=True)
+                        convo.append({"role": "assistant", "content": text})
+                        convo.append({"role": "user", "content": _lgr.skill_nudge(_gap)})
+                        continue
+                    if _gap:
+                        text = _lgr.skill_gap_reply(text, _gap)
                 except Exception:
                     pass
             # Tool-call markup that never ran is replaced by a notice naming
