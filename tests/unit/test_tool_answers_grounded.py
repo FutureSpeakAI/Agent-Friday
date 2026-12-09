@@ -183,7 +183,7 @@ def test_a_placeholder_path_still_gets_the_verifiers_hint(world, placeholder):
 
 
 def test_home_relative_leaves_absolute_and_home_paths_alone():
-    for p in ("C:/Users/x/a.txt", "~/a.txt", "\\server\share\a", "//server/share/a"):
+    for p in ("C:/Users/x/a.txt", "~/a.txt", r"\\server\share\a", "//server/share/a"):
         assert fs.home_relative(p) == p
 
 
