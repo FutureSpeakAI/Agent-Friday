@@ -129,10 +129,38 @@ def forced_file_read(convo: list, tool_calls: list, trace: list) -> dict | None:
     if any((t or {}).get("name") == "read_file" for t in trace or []):
         return None
     hit = _NAMED_FILE.search(owner_words(convo))
-    if not hit:
+    path = hit.group(1).strip() if hit else skill_step_file(trace)
+    if not path:
         return None
     return {"id": FORCED_READ_ID, "type": "function",
-            "function": {"name": "read_file", "arguments": json.dumps({"path": hit.group(1).strip()})}}
+            "function": {"name": "read_file", "arguments": json.dumps({"path": path})}}
+
+
+_TICKED = re.compile(r"`([^`\n]+)`")
+
+
+def skill_step_file(trace: list) -> str | None:
+    """The file a skill read this turn tells the seat to read_file, or None.
+
+    Live 12-08 (offline acceptance check 4, b206): read_skill was forced and
+    returned "1. Call read_file on `Documents/MVP Fixtures/ledger_seed.txt`",
+    and FridayWeaver answered at once with a value that is not in the file.
+    The procedure's own read_file step is taken like a file the owner named.
+    Only the newest read_skill result, and only a line that names read_file:
+    a skill that mentions a file in passing is not a step to run."""
+    skills = [t for t in trace or [] if (t or {}).get("name") == "read_skill"]
+    if not skills or not isinstance(skills[-1].get("result"), str):
+        return None
+    for line in skills[-1]["result"].splitlines():
+        if "read_file" not in line:
+            continue
+        for ticked in _TICKED.findall(line):
+            if _NAMED_FILE.fullmatch(ticked.strip()):
+                return ticked.strip()
+        hit = _NAMED_FILE.search(line)
+        if hit:
+            return hit.group(1).strip()
+    return None
 
 
 def forced_log_line(call: dict) -> str:
