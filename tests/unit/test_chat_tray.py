@@ -247,7 +247,10 @@ GEOMETRY = """() => {
 
 
 def _open_tray(page):
-    page.click('[data-testid="friday-top-bar"] [aria-label="Open chat with Friday"]')
+    # The chat button lives in the status flyout behind the "who is answering"
+    # chip since the desktop redesign.
+    page.click('[data-testid="friday-top-bar"] [data-testid="shell-who"]')
+    page.locator('[data-testid="shell-flyout"]').get_by_role("button", name="Chat", exact=True).click()
     page.wait_for_selector(".chat-panel.open", timeout=10000)
     page.wait_for_timeout(600)
 
@@ -287,7 +290,7 @@ def test_the_key_hides_and_shows_it(open_page):
 def test_a_wide_tray_leaves_nothing_on_screen(open_page):
     page, base = open_page(local={"friday_chat_w": "900"})
     page.goto(base + "/index.html", wait_until="domcontentloaded")
-    page.wait_for_selector(".dock-btn", timeout=60000)
+    page.wait_for_selector('[data-testid="shell-sidebar"]', timeout=60000)
     _open_tray(page)
     assert page.evaluate(GEOMETRY)["onScreen"] >= 880
     page.click('[data-testid="chat-collapse"]')

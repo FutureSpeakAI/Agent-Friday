@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Locator } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import { settle } from './app/helpers/settle';
@@ -25,13 +25,32 @@ if (!fs.existsSync(SHOTS)) fs.mkdirSync(SHOTS, { recursive: true });
 
 // The inline Babel bundle is >500KB and is transpiled in-browser, so first
 // paint of the React tree can take a few seconds. Wait on a real signal:
-// the dock buttons only exist once <App/> has mounted.
+// the sidebar's workspaces (the desktop redesign's replacement for the dock)
+// only exist once <App/> has mounted.
+const SIDEBAR = '[data-testid="shell-sidebar"]';
 async function waitForLiquidUI(page: Page) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(
-    () => document.querySelectorAll('.dock-btn').length >= 4,
+    () => document.querySelectorAll('[data-testid="shell-sidebar"] [data-workspace]').length >= 4,
     { timeout: 45000 },
   );
+}
+
+// A workspace opens from its sidebar item when it is pinned there, else from
+// the Ctrl K palette, which lists every workspace.
+async function openWorkspace(page: Page, ws: string) {
+  const item = page.locator(`${SIDEBAR} [data-workspace]`, { hasText: ws }).first();
+  if (await item.count()) { await item.click(); return; }
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type(ws);
+  await page.locator('.cmd-palette').getByText(ws, { exact: true }).first().click();
+}
+
+// The status flyout behind the "who is answering" chip holds Quick draft,
+// Chat, Fullscreen and the scene (the bar's old buttons).
+async function flyoutButton(page: Page, name: string) {
+  await page.getByTestId('shell-who').click();
+  return page.getByTestId('shell-flyout').getByRole('button', { name, exact: true });
 }
 
 const WORKSPACES = [
@@ -57,11 +76,12 @@ test.describe('Boot & liquid UI', () => {
 
   test('React liquid UI mounts (not just the cube)', async ({ page }) => {
     await waitForLiquidUI(page);
-    // Dock = the React app. 18 workspaces (show_all) or >=4 core.
-    const dock = await page.locator('.dock-btn').count();
+    // Sidebar = the React app: six pinned workspaces by default.
+    const dock = await page.locator(`${SIDEBAR} [data-workspace]`).count();
     expect(dock).toBeGreaterThanOrEqual(4);
-    // Chat header control present → header rendered.
-    await expect(page.locator('[aria-label="Open chat with Friday"]')).toBeVisible();
+    // The status chip and the gear are present → header rendered.
+    await expect(page.getByTestId('friday-top-bar').getByTestId('shell-who')).toBeVisible();
+    await expect(page.locator('[aria-label="Open settings"]')).toBeVisible();
     await page.screenshot({ path: path.join(SHOTS, 'full-01-boot.png') });
   });
 
@@ -201,20 +221,22 @@ test.describe('Model catalog (/api/models)', () => {
 // ═══════════════════════════════════════════════════════════════
 
 test.describe('Workspaces', () => {
-  test('all 18 dock workspaces are present', async ({ page }) => {
+  test('all workspaces are reachable (sidebar or Ctrl K)', async ({ page }) => {
     await waitForLiquidUI(page);
-    const labels = await page.locator('.dock-btn').allInnerTexts();
-    const norm = labels.map((l) => l.replace(/\s+/g, ' ').trim());
+    const pinned = (await page.locator(`${SIDEBAR} [data-workspace]`).allInnerTexts())
+      .map((l) => l.replace(/\s+/g, ' ').trim());
+    await page.keyboard.press('Control+k');
+    const palette = (await page.locator('.cmd-palette').innerText()).replace(/\s+/g, ' ');
+    await page.keyboard.press('Escape');
     for (const ws of WORKSPACES) {
-      expect(norm.some((l) => l.includes(ws)), `missing dock button: ${ws}`).toBe(true);
+      expect(pinned.some((l) => l.includes(ws)) || palette.includes(ws), `missing workspace: ${ws}`).toBe(true);
     }
   });
 
   for (const ws of WORKSPACES) {
     test(`workspace "${ws}" opens without error boundary`, async ({ page }) => {
       await waitForLiquidUI(page);
-      const btn = page.locator('.dock-btn', { hasText: ws }).first();
-      await btn.click();
+      await openWorkspace(page, ws);
       // A window mounts.
       const win = page.locator('.fwin').last();
       await expect(win).toBeVisible({ timeout: 8000 });
@@ -227,10 +249,10 @@ test.describe('Workspaces', () => {
     });
   }
 
-  test('dock icons load (no broken images)', async ({ page }) => {
+  test('sidebar and bar images load (no broken images)', async ({ page }) => {
     await waitForLiquidUI(page);
     const broken = await page.evaluate(() =>
-      [...document.querySelectorAll('.dock-btn img')].filter(
+      [...document.querySelectorAll('[data-testid="shell-sidebar"] img, [data-testid="friday-top-bar"] img')].filter(
         (i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth === 0,
       ).length,
     );
@@ -243,16 +265,18 @@ test.describe('Workspaces', () => {
 // ═══════════════════════════════════════════════════════════════
 
 test.describe('Header controls', () => {
-  const controls = [
-    'Open settings',
-    'Open notifications',
-    'Open Quick Draft',
-    'Open chat with Friday',
+  // The redesigned bar: the gear and Search are in the bar; Quick draft and Chat
+  // are in the status flyout; Notifications is a Ctrl K command (no bell).
+  const controls: [string, (page: Page) => Promise<Locator>][] = [
+    ['Open settings', async (page) => page.locator('[aria-label="Open settings"]')],
+    ['Search', async (page) => page.getByTestId('shell-search')],
+    ['Quick draft', (page) => flyoutButton(page, 'Quick draft')],
+    ['Chat', (page) => flyoutButton(page, 'Chat')],
   ];
-  for (const label of controls) {
+  for (const [label, find] of controls) {
     test(`"${label}" is clickable`, async ({ page }) => {
       await waitForLiquidUI(page);
-      const btn = page.locator(`[aria-label="${label}"]`);
+      const btn = await find(page);
       await expect(btn).toBeVisible();
       await btn.click();
       await settle(page, { quietMs: 400, timeout: 3000 });
@@ -261,13 +285,22 @@ test.describe('Header controls', () => {
     });
   }
 
-  test('Settings panel renders core sections', async ({ page }) => {
+  test('Notifications is a Ctrl K command', async ({ page }) => {
     await waitForLiquidUI(page);
+    await page.keyboard.press('Control+k');
+    await page.keyboard.type('Notifications');
+    await expect(page.locator('.cmd-palette').getByText('Notifications', { exact: true }).first()).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+
+  test('Settings renders core sections', async ({ page }) => {
+    await waitForLiquidUI(page);
+    // The gear opens the Settings workspace directly (Quick Settings is gone).
     await page.locator('[aria-label="Open settings"]').click();
-    await expect.poll(() => page.locator('body').innerText()).toContain('AI MODEL');
-    const body = await page.locator('body').innerText();
-    for (const section of ['AI MODEL', 'ORCHESTRATOR', 'AUDIO & VOICE', 'AGENT PERSONALITY']) {
-      expect(body, `settings missing ${section}`).toContain(section);
+    const root = page.locator('.st-root').first();
+    await expect(root).toBeVisible();
+    for (const section of ['General', 'Voice', 'Models']) {
+      await expect(root.getByText(section, { exact: true }).first(), `settings missing ${section}`).toBeVisible();
     }
     await page.screenshot({ path: path.join(SHOTS, 'full-02-settings.png') });
   });
@@ -280,8 +313,8 @@ test.describe('Header controls', () => {
 test.describe('Chat', () => {
   test('typing + Enter fires POST /api/chat', async ({ page }) => {
     await waitForLiquidUI(page);
-    // Open the chat panel.
-    await page.locator('[aria-label="Open chat with Friday"]').click();
+    // Open the chat panel (its button lives in the status flyout).
+    await (await flyoutButton(page, 'Chat')).click();
     const input = page.locator('textarea, input').filter({ hasText: '' }).first();
     const box = page.getByPlaceholder(/Talk to Friday|Ask Friday/i).first();
     await expect(box).toBeVisible();
@@ -354,7 +387,7 @@ test.describe('Countdown payload', () => {
   test('UI never renders "undefined" for a same-day countdown', async ({ page }) => {
     await waitForLiquidUI(page);
     // Family surfaces the soonest countdown; days===0 used to print "undefined".
-    await page.locator('.dock-btn', { hasText: 'Family' }).first().click();
+    await openWorkspace(page, 'Family');
     const win = page.locator('.fwin').last();
     await expect(win).toBeVisible();
     expect(await win.locator('.fwin-body').innerText()).not.toMatch(/undefined/);
@@ -397,7 +430,7 @@ test.describe('Content pipeline v2 UI', () => {
   const openContent = async (page: Page) => {
     await stubContentApi(page);
     await waitForLiquidUI(page);
-    await page.locator('.dock-btn', { hasText: 'Content' }).first().click();
+    await openWorkspace(page, 'Content');
     const win = page.locator('.fwin').last();
     await expect(win).toBeVisible({ timeout: 8000 });
     return win;

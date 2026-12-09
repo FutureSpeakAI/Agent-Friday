@@ -35,15 +35,21 @@ export function watchForErrors(page: Page): Watcher {
 /**
  * Open the app and wait for it to actually render.
  *
- * We wait on a real signal — the dock exists, which only happens once <App/>
- * has mounted — never on a fixed sleep. A fixed sleep is how a suite becomes
+ * We wait on a real signal — the sidebar (or, without FridayShell, the dock)
+ * exists, which only happens once <App/> has mounted — never on a fixed sleep. A fixed sleep is how a suite becomes
  * flaky, and a flaky suite is one nobody runs.
  *
  * If it never mounts we fail with the browser's own error text, because
- * "timed out waiting for .dock-btn" tells you nothing and
+ * "timed out waiting for the sidebar" tells you nothing and
  * "the app rendered nothing; the browser said: ReferenceError: X is not
  * defined" tells you everything.
  */
+// Mounted: the desktop redesign's sidebar has its workspaces, or (the
+// fallback when static/friday_shell.js does not load) the dock has its buttons.
+const MOUNTED = () =>
+  document.querySelectorAll('[data-testid="shell-sidebar"] [data-workspace]').length >= 4
+  || document.querySelectorAll('.dock-btn').length >= 4;
+
 export async function openApp(page: Page, timeout = 45000): Promise<Watcher> {
   const watcher = watchForErrors(page);
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
@@ -54,14 +60,13 @@ export async function openApp(page: Page, timeout = 45000): Promise<Watcher> {
   const deadline = Date.now() + timeout;
   let fatal: string | undefined;
   for (;;) {
-    const mounted = await page.evaluate(() => document.querySelectorAll('.dock-btn').length >= 4)
-      .catch(() => false);
+    const mounted = await page.evaluate(MOUNTED).catch(() => false);
     if (mounted) return watcher;
     fatal = watcher.errors.find(e => /is not defined|is not a function|Cannot read|Unexpected token|SyntaxError/i.test(e));
     if (fatal) break;
     if (Date.now() > deadline) break;
     // Up to 250 ms for the mount itself; then look at the errors again.
-    await page.waitForFunction(() => document.querySelectorAll('.dock-btn').length >= 4, null, { timeout: 250 })
+    await page.waitForFunction(MOUNTED, null, { timeout: 250 })
       .catch(() => { /* not yet: the loop decides */ });
   }
 
@@ -98,21 +103,36 @@ export async function apiJson(page: Page, path: string): Promise<any> {
   return res.json();
 }
 
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
- * Workspace dock buttons carry a hidden emoji span, so textContent is
- * "🏠Home" while innerText is "Home". Matching on text is therefore a trap.
- * The icon's alt attribute is the stable, user-meaningful handle.
+ * A workspace's item in the sidebar (the desktop redesign's replacement for
+ * the dock). Its label is its own span (.fs-nav-label) beside a glyph and a
+ * live fact, so the label, matched whole, is the user-meaningful handle.
+ * Only the pinned workspaces are in the sidebar; the rest are a Ctrl K away.
  */
 export const dockButton = (page: Page, workspace: string) =>
-  page.locator(`.dock-btn:has(img[alt="${workspace}"])`).first();
+  page.locator('[data-testid="shell-sidebar"] [data-workspace]')
+    .filter({ has: page.locator('.fs-nav-label', { hasText: new RegExp('^' + escapeRe(workspace) + '$') }) })
+    .first();
 
 export async function openWorkspace(page: Page, workspace: string) {
   const btn = dockButton(page, workspace);
-  await expect(
-    btn,
-    `There is no "${workspace}" button in the dock, so a person cannot reach that screen at all.`,
-  ).toHaveCount(1);
-  await btn.click();
+  if (await btn.count() === 1) {
+    await btn.click();
+  } else {
+    // Not pinned: every workspace is in the Ctrl K palette.
+    await page.keyboard.press('Control+k');
+    const palette = page.locator('.cmd-palette');
+    await expect(palette, 'Ctrl K did not open the command palette.').toBeVisible();
+    await page.keyboard.type(workspace);
+    const row = palette.getByText(workspace, { exact: true }).first();
+    await expect(
+      row,
+      `"${workspace}" is neither in the sidebar nor in Ctrl K, so a person cannot reach that screen at all.`,
+    ).toBeVisible();
+    await row.click();
+  }
   await settle(page, { quietMs: 1000, timeout: 4800 }); // let the workspace paint
 }
 

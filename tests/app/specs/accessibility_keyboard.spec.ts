@@ -57,30 +57,39 @@ test('the first Tab stop skips straight to the app', async ({ page }) => {
   await expect(page.locator('#ui-inner')).toBeFocused();
 });
 
-test('the dock is a named navigation, every workspace button has a name and says whether it is open', async ({ page }) => {
+// The desktop redesign replaced the dock (nav "Workspaces", aria-pressed per
+// button) with the sidebar: a <nav> named "Desktop" whose items are real
+// buttons, and the workspace in front is marked aria-current="page".
+test('the sidebar is a named navigation, every item has a name and the front workspace says so', async ({ page }) => {
   await desktop(page);
-  const nav = page.getByRole('navigation', { name: 'Workspaces' });
+  const nav = page.getByRole('navigation', { name: 'Desktop' });
   await expect(nav).toBeVisible();
-  const buttons = nav.locator('.dock-btn');
+  const buttons = nav.locator('.fs-nav-item');
   const n = await buttons.count();
-  expect(n, 'the dock has workspace buttons').toBeGreaterThanOrEqual(4);
+  expect(await nav.locator('[data-workspace]').count(), 'the sidebar has workspaces').toBeGreaterThanOrEqual(4);
   for (let i = 0; i < n; i++) {
-    await expect(buttons.nth(i), 'dock button ' + i + ' has an accessible name').toHaveAccessibleName(/\S/);
-    await expect(buttons.nth(i)).toHaveAttribute('aria-pressed', /^(true|false)$/);
+    await expect(buttons.nth(i), 'sidebar item ' + i + ' has an accessible name').toHaveAccessibleName(/\S/);
+    expect(await buttons.nth(i).evaluate(b => b.tagName), 'sidebar item ' + i + ' is a real button').toBe('BUTTON');
   }
+  const first = nav.locator('[data-workspace]').first();
+  await first.click();
+  await expect(first, 'the workspace in front says so').toHaveAttribute('aria-current', 'page');
+  await expect(nav.locator('[aria-current="page"]'), 'only one item is current').toHaveCount(1);
 });
 
-test('a workspace opens from the keyboard, and the focused button shows a focus ring', async ({ page }) => {
+test('a workspace opens from the keyboard, and the focused item shows a focus ring', async ({ page }) => {
   await desktop(page);
-  const btn = page.getByRole('navigation', { name: 'Workspaces' }).locator('.dock-btn[aria-pressed="false"]').first();
-  const ws = await btn.getAttribute('data-ws');
+  const btn = page.getByRole('navigation', { name: 'Desktop' }).locator('[data-workspace]:not([data-open="true"])').first();
+  const ws = await btn.getAttribute('data-workspace');
   await page.keyboard.press('Tab');                       // the skip link: keyboard focus from here on
   await btn.focus();
   const ring = await focusRing(page);
-  expect(ring, 'a dock button took focus').not.toBeNull();
-  expect(ring!.outline !== 'none' && ring!.width > 0, 'the focused dock button shows an outline: ' + JSON.stringify(ring)).toBeTruthy();
+  expect(ring, 'a sidebar item took focus').not.toBeNull();
+  expect(ring!.outline !== 'none' && ring!.width > 0, 'the focused sidebar item shows an outline: ' + JSON.stringify(ring)).toBeTruthy();
   await page.keyboard.press('Enter');
-  await expect(page.locator(`.dock-btn[data-ws="${ws}"]`)).toHaveAttribute('aria-pressed', 'true');
+  const item = page.locator(`[data-testid="shell-sidebar"] [data-workspace="${ws}"]`);
+  await expect(item).toHaveAttribute('aria-current', 'page');
+  await expect(item).toHaveAttribute('data-open', 'true');
 });
 
 /** Every key keeps the page's main thread busy for `ms` before it lands. On the Windows CI runner the
@@ -141,7 +150,7 @@ test('in Windows high-contrast mode the focus ring is drawn in the system highli
   await page.emulateMedia({ forcedColors: 'active' });
   await desktop(page);
   await page.keyboard.press('Tab');
-  await page.locator('.dock-btn').first().focus();
+  await page.locator('[data-testid="shell-sidebar"] .fs-nav-item').first().focus();
   const ring = await focusRing(page);
   expect(ring && ring.outline !== 'none' && ring.width >= 2, 'a visible focus ring in forced colours: ' + JSON.stringify(ring)).toBeTruthy();
 });

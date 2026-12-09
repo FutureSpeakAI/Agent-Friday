@@ -317,14 +317,15 @@ class _Site:
     def desktop(self):
         self.page.goto(self.base + "/index.html" + ("?experience=classic" if self.classic else ""),
                        wait_until="domcontentloaded")
-        self.page.wait_for_selector('.dock-btn[data-ws="news"]', timeout=60000)
+        # The sidebar replaced the dock in the desktop redesign.
+        self.page.wait_for_selector('[data-testid="shell-sidebar"] [data-workspace="news"]', timeout=60000)
         if not self.classic:
             self.page.wait_for_selector('.fx-shell', timeout=15000)
         self.page.wait_for_timeout(500)
         return self
 
     def open_news(self):
-        self.page.click('.dock-btn[data-ws="news"]')
+        self.page.click('[data-testid="shell-sidebar"] [data-workspace="news"]')
         self.page.wait_for_selector('.fwin', timeout=15000)
         self.page.wait_for_timeout(700)
         return self
@@ -382,6 +383,13 @@ def _exact(box, want):
     assert box is not None
     for k in ("x", "y", "width", "height"):
         assert abs(box[k] - want[k]) < 0.6, (k, box, want)
+
+
+def _open_chat(page):
+    """The chat button lives in the status flyout behind the "who is answering"
+    chip since the desktop redesign."""
+    page.click('[data-testid="friday-top-bar"] [data-testid="shell-who"]')
+    page.locator('[data-testid="shell-flyout"]').get_by_role("button", name="Chat", exact=True).click()
 
 
 def _assert_desktop_edge(g, classic=False):
@@ -469,7 +477,7 @@ def test_beside_the_chat_the_window_fills_the_rest_exactly(site, classic):
 def test_left_docked_chat_keeps_top_navigation_and_window_separate(site):
     s = site().desktop().open_news().menu()
     s.page.click('[data-testid="snap-menu"] [data-snap="full"]')
-    s.page.locator('.top-bar button[aria-label^="Open chat with"]').click()
+    _open_chat(s.page)
     s.page.wait_for_selector(".chat-panel.open", timeout=10000)
     s.page.wait_for_timeout(500)
     s.menu('[data-testid="chat-layout"]')
@@ -545,7 +553,9 @@ def test_while_a_workspace_is_open_the_arrows_stay_out_of_the_scene(site):
     assert s.page.evaluate("window.__steps") == ["next"], "the scene stepped behind an open workspace"
     assert s.page.evaluate("window.__heard") == ["ArrowRight", "ArrowLeft", "Shift", "ArrowRight"], (
         "the workspace must still hear its keys")
-    s.page.click('.dock-btn[data-ws="news"]')
+    # The sidebar opens or fronts a workspace (it does not toggle it, as the
+    # dock button did): close it from its own window.
+    s.page.click('.fwin .ws-tool-close')
     s.page.wait_for_selector(".fwin", state="detached", timeout=5000)
     s.page.keyboard.press("ArrowLeft")
     s.page.wait_for_timeout(150)
@@ -609,7 +619,7 @@ def test_a_layout_survives_a_reload(site):
     s.page.click('[data-testid="snap-menu"] [data-snap="right_third"]')
     s.page.wait_for_timeout(400)
     s.page.reload(wait_until="domcontentloaded")
-    s.page.wait_for_selector('.dock-btn[data-ws="news"]', timeout=60000)
+    s.page.wait_for_selector('[data-testid="shell-sidebar"] [data-workspace="news"]', timeout=60000)
     s.page.wait_for_timeout(500)
     s.open_news()
     g = s.boxes()
@@ -636,7 +646,7 @@ def test_the_trays_menu_puts_it_on_the_left_half(site):
     s = site()
     s.page.goto(s.base + "/w/news", wait_until="domcontentloaded")
     s.page.wait_for_selector('[data-standalone="news"]', timeout=60000)
-    s.page.click('[data-testid="friday-top-bar"] [aria-label="Open chat with Friday"]')
+    _open_chat(s.page)
     s.page.wait_for_selector(".chat-panel.open", timeout=10000)
     s.page.wait_for_timeout(500)
     s.menu('[data-testid="chat-layout"]')

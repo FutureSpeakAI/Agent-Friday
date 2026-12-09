@@ -193,8 +193,14 @@ def test_everything_in_the_bar_is_a_ctrl_k_away(rel):
     for cid in ("chat", "quick-draft", "notifications", "fs-chat"):
         assert re.search(r"id: ?'%s'" % cid, s), (rel, cid)
     assert re.search(r"commands[:=]\s*\{?layoutCommands\.concat\([^)]*\bbarCommands\b[^)]*\)", s), rel
+    # The palette runs the same handlers the bar's controls use. Since the
+    # desktop redesign the chat and Quick Draft buttons live in the status
+    # flyout (FridayShell.WhoChip's onChat / onQuickDraft); the bell left the
+    # bar, so Notifications is reached only through Ctrl K.
     for fn in ("toggleChat", "toggleQuickDraft", "toggleNotifs"):
-        assert re.search(r"onClick[:=]\s*\{?%s\b" % fn, s), (rel, fn + " is the bar button's own handler")
+        assert re.search(r"run[:=]\s*\{?%s\b" % fn, s), (rel, fn + " is not a Ctrl K command")
+    for prop, fn in (("onChat", "toggleChat"), ("onQuickDraft", "toggleQuickDraft")):
+        assert re.search(r"\b%s ?: ?[^\n]*\?\s*%s\b" % (prop, fn), s), (rel, fn + " is the flyout button's own handler")
 
 
 def test_the_model_selector_names_a_vendor_model_as_its_maker_does():
@@ -343,8 +349,10 @@ def test_a_tab_carries_the_workspace_tools_its_customization_and_the_rocket(brow
 def test_a_window_has_the_tab_ink_and_its_controls_the_page_face(browser_page):
     page, base = browser_page
     page.goto(base + "/index.html", wait_until="domcontentloaded")
-    page.wait_for_selector('.dock-btn[data-ws="news"]', timeout=60000)
-    page.click('.dock-btn[data-ws="news"]')
+    # The sidebar replaced the dock in the desktop redesign.
+    news = '[data-testid="shell-sidebar"] [data-workspace="news"]'
+    page.wait_for_selector(news, timeout=60000)
+    page.click(news)
     page.wait_for_selector('.fwin .ws-custom-root[data-ws="news"]', timeout=15000)
     got = page.evaluate("""() => {
       const root = document.querySelector('.fwin .ws-custom-root[data-ws="news"]');

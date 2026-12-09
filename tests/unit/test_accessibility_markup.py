@@ -35,21 +35,31 @@ def test_the_cloud_consent_choices_are_radios_in_a_named_group():
 
 
 def test_the_quick_toggles_are_switches_a_keyboard_can_flip():
-    for anchor, state in (("show_all_workspaces: !showAllWorkspaces", "!!showAllWorkspaces"),
-                          ("onClick: () => fridayToggleOffRecord(!!agentSettings.off_record, saveAgentSettings)",
-                           "!!agentSettings.off_record")):
-        setting = state.lstrip("!")
-        i = INDEX.index(anchor)
-        block = INDEX[i - 600:i]
-        assert 'role: "switch"' in block and ('"aria-checked": %s' % state) in block, setting
-        assert "tabIndex: 0" in block and "e.key === 'Enter' || e.key === ' '" in block, setting
+    """The Quick Settings panel is gone (desktop redesign); its show-all-workspaces
+    and off-the-record switches live in the Settings workspace as StToggle, a
+    native <button role="switch"> (Enter and Space flip it without a handler)."""
+    toggle = _block(INDEX, "function StToggle({", 600)
+    assert re.search(r'React\.createElement\("button", \{\s*type: "button",\s*role: "switch",\s*"aria-checked": !!value,', toggle)
+    assert "onClick: onChange" in toggle
+    for label, value in (("Show all workspaces", "s.show_all_workspaces !== false"),
+                         ("Go off the record", "!!s.off_record")):
+        i = INDEX.index('label: "%s",' % label)
+        assert "React.createElement(StToggle, {" in INDEX[i - 120:i], label + " is not a StToggle switch"
+        assert ("value: %s," % value) in INDEX[i:i + 200], label + " does not show its setting"
+    # Turning off the record still goes through its confirm.
+    i = INDEX.index('label: "Go off the record",')
+    assert "onChange: () => fridayToggleOffRecord(!!s.off_record, save)" in INDEX[i:i + 200]
 
 
 def test_no_settings_toggle_is_a_bare_clickable_div():
-    for m in re.finditer(r'className: "settings-toggle",', INDEX):
-        block = INDEX[m.start():m.start() + 500]
-        if "onClick" in block.split("}, /*#__PURE__*/")[0]:
-            assert "tabIndex: 0" in block and "role:" in block, block[:200]
+    # The "settings-toggle" divs went with the Quick Settings panel; look at
+    # every clickable <div> whose class names a toggle or switch instead.
+    for m in re.finditer(r'createElement\("div", \{([^{}]{0,600})', INDEX):
+        attrs = m.group(1)
+        if "onClick" in attrs and re.search(r'className: "[^"]*(?:toggle|switch)', attrs):
+            assert "tabIndex: 0" in attrs and "role:" in attrs, attrs[:200]
+    # The Settings workspace's switches are native buttons (see StToggle above).
+    assert 'className: "st-switch"' in INDEX
 
 
 def test_the_page_has_a_skip_link_a_main_region_and_a_named_dock():
@@ -58,6 +68,11 @@ def test_the_page_has_a_skip_link_a_main_region_and_a_named_dock():
     assert '<div id="ui-inner" tabindex="-1"' in INDEX
     assert 'role: "navigation",\n    "aria-label": "Workspaces"' in INDEX
     assert '"aria-pressed": openWins.has(w.id),' in INDEX
+    # With FridayShell loaded (the desktop redesign) the sidebar is drawn in the
+    # dock's place: it is a named <nav> too, and says which item is current.
+    shell = (ROOT / "static" / "friday_shell.js").read_text(encoding="utf-8")
+    assert "h('nav', { className: 'fs-sidebar', 'aria-label': 'Desktop', 'data-testid': 'shell-sidebar' }" in shell
+    assert "'aria-current': p.current === key ? 'page' : undefined" in shell
 
 
 def test_focus_is_never_hidden_and_the_system_choices_are_honoured():

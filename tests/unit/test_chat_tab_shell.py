@@ -61,6 +61,19 @@ def test_a_chat_tab_hides_the_controls_whose_panels_it_cannot_show(path):
     s = _read(path)
     bar = s[s.index("const shellTopBar"):]
     bar = bar[:bar.index("const shellKillSwitch")]
-    for label in ("Open settings", "Open Quick Draft", "Open chat with", "Open notifications", "Fullscreen with chat"):
-        i = bar.index(label)
-        assert "!shellChat" in bar[max(0, i - 900):i], label + " is offered in a chat tab, where its panel is hidden"
+    i = bar.index("Open settings")
+    assert "!shellChat" in bar[max(0, i - 900):i], "Open settings is offered in a chat tab, where its panel is hidden"
+    # The desktop redesign moved Quick Draft, the chat button, Fullscreen, the
+    # camera and the scene into the status flyout (FridayShell.WhoChip), which
+    # draws a button only for a handler it is given: each must be withheld in a
+    # chat tab. (The bell is gone from the bar; Notifications is a Ctrl K
+    # command now.)
+    who = bar[bar.index("FridayShell.WhoChip"):]
+    for prop in ("onQuickDraft", "onChat", "onFullscreen", "onCamera", "onOpenScene"):
+        m = re.search(r"\b%s ?: ?([^\n]*)" % prop, who)
+        assert m, prop + " is not handed to the status flyout"
+        assert m.group(1).lstrip().startswith("!shellChat"), (
+            prop + " is offered in a chat tab, where its panel is hidden")
+    shell = _read(ROOT / "static" / "friday_shell.js")
+    for prop in ("onQuickDraft", "onChat", "onFullscreen", "onCamera", "onOpenScene"):
+        assert re.search(r"p\.%s && h\('button'" % prop, shell), prop + ": the flyout draws it even when withheld"

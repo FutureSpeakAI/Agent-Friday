@@ -16,6 +16,12 @@ it holds everything drawn in it; the raised layers are drawing, not targets.
 This checks the real page with the registry as shipped and shortened: at rest,
 every point across every button hits that button, and a click on News opens
 News.
+
+Since the desktop redesign the dock is drawn only when window.FridayShell is
+absent (index.html: `!window.FridayShell && ...dock`), which is the page's
+fallback when static/friday_shell.js does not load; otherwise the sidebar takes
+its place. The dock tests therefore serve an empty friday_shell.js to reach the
+dock, and a last test checks that the sidebar, as shipped, opens News too.
 """
 from __future__ import annotations
 
@@ -87,7 +93,7 @@ def browser():
         httpd.server_close()
 
 
-def _desktop(browser, retired):
+def _desktop(browser, retired, shell=False):
     b, base = browser
     ctx = b.new_context(viewport={"width": 1600, "height": 1000})
     page = ctx.new_page()
@@ -96,13 +102,19 @@ def _desktop(browser, retired):
     registry = _registry_without(retired)
     page.route(re.compile(r".*/static/workspace_registry\.js(\?.*)?$"), lambda r: r.fulfill(
         status=200, content_type="application/javascript", body=registry))
+    if not shell:
+        # No FridayShell: the page falls back to the dock (see the docstring).
+        page.route(re.compile(r".*/static/friday_shell\.js(\?.*)?$"), lambda r: r.fulfill(
+            status=200, content_type="application/javascript", body="/* no shell: the dock fallback */"))
     page.route("**/api/desktop/events**", lambda r: r.fulfill(status=204, body=""))
     page.route("**/api/**", lambda r: r.fulfill(status=200, content_type="application/json",
                                                 body=json.dumps({"status": "ok"})))
     page.route("**/api/settings", lambda r: r.fulfill(status=200, content_type="application/json",
                                                      body=json.dumps({"status": "ok", "settings": {}})))
     page.goto(base + "/index.html", wait_until="domcontentloaded")
-    page.wait_for_selector('.dock-btn[data-ws="news"]', timeout=60000)
+    page.wait_for_selector('[data-testid="shell-sidebar"] [data-workspace="news"]' if shell
+                           else '.dock-btn[data-ws="news"]', timeout=60000)
+    assert page.evaluate("!!window.FridayShell") == shell
     page.evaluate("document.fonts.ready")
     page.wait_for_timeout(1000)
     return ctx, page, errors
@@ -141,6 +153,19 @@ def test_a_click_on_news_opens_news(browser, dock):
     ctx, page, errors = _desktop(browser, DOCKS[dock])
     try:
         page.click('.dock-btn[data-ws="news"]', timeout=10000)
+        page.wait_for_selector('[data-fwin-max="news"]', timeout=10000)
+        assert not errors, errors
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("dock", sorted(DOCKS))
+def test_a_click_on_news_in_the_sidebar_opens_news(browser, dock):
+    """The shipped page (FridayShell loaded) draws the sidebar, not the dock."""
+    ctx, page, errors = _desktop(browser, DOCKS[dock], shell=True)
+    try:
+        assert page.locator(".dock-btn").count() == 0, "the dock is drawn beside the sidebar"
+        page.click('[data-testid="shell-sidebar"] [data-workspace="news"]', timeout=10000)
         page.wait_for_selector('[data-fwin-max="news"]', timeout=10000)
         assert not errors, errors
     finally:

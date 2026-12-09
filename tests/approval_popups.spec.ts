@@ -2,6 +2,10 @@
  * Approval cards pop up in every open Friday tab and leave all of them when
  * decided anywhere.
  *
+ * With the redesigned shell (window.FridayShell, UI redesign 3.1) there is no
+ * separate popup: a fresh card opens the one "Needs you" tray (portalled to
+ * the body) and shows there, the same ApprovalCardBody card.
+ *
  * Three real tabs on two addresses (127.0.0.1 and localhost stand in for the
  * desktop and a tab on Friday's named address). The card is a real one: a goal
  * that requires approval, whose milestone is started through the API, raises a
@@ -29,8 +33,24 @@ async function raiseCard(request: APIRequestContext, title: string): Promise<str
   return run.approval_id;
 }
 
+const tray = (p: Page) => p.locator('.ws-tab-drawer[role="dialog"][aria-label="Needs you"]');
 const popupCard = (p: Page, title: string) =>
-  p.getByTestId('approval-popup').getByTestId('approval-card').filter({ hasText: title });
+  tray(p).getByTestId('approval-card').filter({ hasText: title });
+
+// The card is up in the tray, and only there: the old popup is not drawn too.
+async function shown(p: Page, title: string) {
+  await expect(popupCard(p, title)).toBeVisible({ timeout: 10000 });
+  await expect(p.getByTestId('approval-popup')).toHaveCount(0);
+}
+
+// The card has left: the tray is still open (it stays open until closed), so its
+// absence there means something, and no card with this id is left anywhere on
+// the page (the System list, a tab's drawer).
+async function gone(p: Page, title: string, id: string) {
+  await expect(tray(p)).toBeVisible();
+  await expect(popupCard(p, title)).toHaveCount(0, { timeout: 10000 });
+  await expect(p.locator(`[data-approval-id="${id}"]`)).toHaveCount(0);
+}
 
 test('a card pops up in every tab, one decision wins, and it leaves them all', async ({ browser, request }) => {
   const ctx = await browser.newContext();
@@ -42,7 +62,7 @@ test('a card pops up in every tab, one decision wins, and it leaves them all', a
   }
   const title = 'PW roundup ' + Date.now();
   const id = await raiseCard(request, title);
-  for (const p of tabs) await expect(popupCard(p, title)).toBeVisible({ timeout: 10000 });
+  for (const p of tabs) await shown(p, title);
 
   // Two tabs press Deny at the same instant: exactly one decides.
   const answers = await Promise.all([tabs[1], tabs[2]].map(async p => {
@@ -55,7 +75,7 @@ test('a card pops up in every tab, one decision wins, and it leaves them all', a
   const loser = answers[0].already_decided ? tabs[1] : tabs[2];
   await expect(loser.getByText(/Already decided: this was declined/)).toBeVisible();
 
-  for (const p of tabs) await expect(popupCard(p, title)).toHaveCount(0, { timeout: 10000 });
+  for (const p of tabs) await gone(p, title, id);
   const card = await (await request.get(`${BASE}/api/approvals/${id}`)).json();
   expect(card.approval.status).toBe('denied');
   await ctx.close();
@@ -67,13 +87,13 @@ test('a tab opened later shows the card that was already waiting', async ({ brow
   const ctx = await browser.newContext();
   const p = await ctx.newPage();
   await p.goto(OTHER + '/w/system', { waitUntil: 'domcontentloaded' });
-  await expect(popupCard(p, title)).toBeVisible({ timeout: 10000 });
+  await shown(p, title);
   // The card is exactly the stored one: its title and what it will do.
   const stored = (await (await request.get(`${BASE}/api/approvals/${id}`)).json()).approval;
   await expect(popupCard(p, title)).toContainText(stored.action_description);
   // Decided outside any tab (as voice or a text reply would), it leaves.
   await request.post(`${BASE}/api/approvals/${id}/decide`, { data: { decision: 'deny', decided_by: 'owner:voice' } });
-  await expect(popupCard(p, title)).toHaveCount(0, { timeout: 10000 });
+  await gone(p, title, id);
   await ctx.close();
 });
 

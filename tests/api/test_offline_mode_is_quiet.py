@@ -197,5 +197,16 @@ def test_the_offline_badge_names_what_paused(page):
     """Both the served page and its mirror show the paused list (AGENTS.md: a UI
     change edits both)."""
     text = (ROOT / page).read_text(encoding="utf-8")
-    assert "data-friday-offline-paused" in text
-    assert "paused:" in text.replace(" ", "")          # setNetState carries d.paused
+    flat = text.replace(" ", "")
+    # setNetState carries d.paused, and the bar hands that state to the offline
+    # chip. The desktop redesign moved the paused list out of the old bar
+    # (data-friday-offline-paused) into the chip's flyout in friday_shell.js.
+    assert "paused:Array.isArray(d.paused)?d.paused:[]" in flat
+    assert "React.createElement(window.FridayShell.OfflineChip,{net:netState})" in flat
+    shell = (ROOT / "static" / "friday_shell.js").read_text(encoding="utf-8")
+    chip = shell[shell.index("function OfflineChip("):shell.index("function LayaChip(")]
+    assert "const paused = Array.isArray(net.paused) ? net.paused : [];" in chip
+    # Paused work alone is enough to show the chip, and each item is listed by name.
+    assert "if (!offline && !degraded && !queued && !paused.length) return null;" in chip
+    assert "'data-testid': 'shell-held'" in chip
+    assert "paused.map((x, i) => h('li'" in chip and "x.what || x.service" in chip

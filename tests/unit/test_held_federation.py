@@ -199,6 +199,25 @@ def test_ui_dock_drops_held_workspaces(path):
     # The dock recomputes when the switch changes.
     m = re.search(r"const dockShape\s*=\s*React\.useMemo\((.*?)\);\n", src, flags=re.S)
     assert m and "held_features" in m.group(1), "%s: dockShape ignores the switch" % path.name
+    # The redesign draws the sidebar in place of the dock whenever FridayShell is
+    # loaded, so the dock checks above no longer reach the screen by themselves:
+    # the sidebar must get the held-filtered list too, and its pinned ids come
+    # only from the held-filtered dockShape.
+    m = re.search(r"React\.createElement\(window\.FridayShell\.Sidebar,\s*\{(.*?)\n\s*conversations:", src, flags=re.S)
+    assert m, "%s: the shell sidebar call is gone" % path.name
+    assert re.search(r"workspaces:\s*WS\.filter\(w\s*=>\s*!fridayWsHeld\(w\.id\)\)", m.group(1)), (
+        "%s: the sidebar draws held workspaces" % path.name)
+    assert re.search(r"pinned:\s*dockShape\.configured\s*\?\s*dockShape\.visible\s*:\s*null", m.group(1)), (
+        "%s: the sidebar's pinned list bypasses the held-aware dockShape" % path.name)
+
+
+def test_sidebar_resolves_pinned_ids_only_against_the_list_it_is_given():
+    """A pinned id for a held workspace must not resurrect it: the sidebar looks
+    every pinned id up in p.workspaces (already held-filtered) and drops misses."""
+    shell = (ROOT / "static" / "friday_shell.js").read_text(encoding="utf-8")
+    body = shell[shell.index("function Sidebar(p)"):]
+    assert "const all = Array.isArray(p.workspaces) ? p.workspaces : [];" in body
+    assert re.search(r"ids\.map\(id => all\.find\(w => w\.id === id\)\)\.filter\(Boolean\)", body)
 
 
 @UI_FILES

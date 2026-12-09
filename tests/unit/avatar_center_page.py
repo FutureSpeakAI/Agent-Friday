@@ -107,9 +107,17 @@ def open_page(browser_and_base, style, width=1280, height=800, reduced=False, st
 
 
 def hold_dock(page, height):
-    """The dock's idle timer hides it after 30 s and changes the work area."""
+    """The dock's idle timer hides it after 30 s and changes the work area.
+
+    Since the desktop redesign the dock is not drawn while window.FridayShell
+    exists; the sidebar takes its place, and it has no idle hide, so there is
+    nothing to hold: wait only for it to be laid out."""
     page.mouse.move(1, height - 1)
     page.wait_for_function("""() => {
+      if (window.FridayShell) {
+        const side = document.querySelector('[data-testid="shell-sidebar"]');
+        return !!side && side.getBoundingClientRect().width > 0 && !document.querySelector('.dock');
+      }
       const dock = document.querySelector('.dock');
       if (!dock || dock.classList.contains('hidden')) return false;
       const style = getComputedStyle(dock);

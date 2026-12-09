@@ -121,9 +121,15 @@ def scene(request):
                                    " && FridayTracking.head.seen", timeout=60000)
             # Hold the native dock open before calibration and every lean
             # comparison. Its 30-second idle hide must not resize the stage
-            # between the two neutral measurements.
+            # between the two neutral measurements. With FridayShell (the
+            # desktop redesign) the sidebar replaces the dock and never hides,
+            # so it only has to be laid out.
             page.mouse.move(1, request.param[1] - 1)
             page.wait_for_function("""() => {
+              if (window.FridayShell) {
+                const side = document.querySelector('[data-testid="shell-sidebar"]');
+                return !!side && side.getBoundingClientRect().width > 0 && !document.querySelector('.dock');
+              }
               const dock = document.querySelector('.dock');
               if (!dock || dock.classList.contains('hidden')) return false;
               const style = getComputedStyle(dock);
