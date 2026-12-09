@@ -416,10 +416,10 @@ def _assert_desktop_edge(g, classic=False):
         assert stage and stage["w"] > 0 and stage["h"] > 0, g
         assert stage["y"] == base["y"] + 12, g
         if g["spatial"]["layout"] == "compact":
-            # Compact spans the window below the stage, beside the sidebar when there is one.
-            left = (g.get("sidebarRight") or 0) + gutter
-            assert stage["x"] == area["x"] == left, g
-            assert stage["w"] == area["w"] == g["vw"] - left - gutter, g
+            # Compact stacks the stage over the work region and keeps its sides:
+            # the sidebar and a docked chat stay reserved (Stephen, 2026-12-09, option B).
+            assert stage["x"] == area["x"] == base["x"] + gutter, g
+            assert stage["w"] == area["w"] == base["w"] - 2 * gutter, g
             assert area["y"] == stage["y"] + stage["h"] + 16, g
             assert stage["h"] + area["h"] + 16 == base["h"] - 24, g
         else:
@@ -478,6 +478,12 @@ def test_beside_the_chat_the_window_fills_the_rest_exactly(site, classic):
     assert g2["tray"]["width"] > g["tray"]["width"] + 100, (g, g2)
     _exact(g2["win"], {"x": g2["area"]["x"], "y": g2["area"]["y"], "width": g2["area"]["w"], "height": g2["area"]["h"]})
     assert g2["win"]["x"] + g2["win"]["width"] < g["win"]["x"] + g["win"]["width"], ("window follows the enlarged chat", g, g2)
+    # A window never runs under the docked chat, in every layout.
+    assert g2["win"]["x"] + g2["win"]["width"] <= g2["tray"]["x"] + 0.6, ("chat and workspace never overlap", g2)
+    if not classic:
+        # Beside the sidebar, this much chat leaves under 680px of work area:
+        # the compact layout is what is under test here.
+        assert g2["spatial"]["layout"] == "compact", g2
 
 
 def test_left_docked_chat_keeps_top_navigation_and_window_separate(site):
