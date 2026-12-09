@@ -1,0 +1,207 @@
+"""The desktop shell after the UI redesign (spec UI_REDESIGN_STORM_2026-12-08,
+slices 1.1, 2.1, 2.3, 2.4, 3.1 and 5.2).
+
+- The top bar holds the lockup, who is answering, held work, Laya, "N need
+  you", Search and Settings; the model picker, clock, bell, Quick Draft, chat,
+  fullscreen and the LIVE text are not in it (they live in the status flyout,
+  Settings or Ctrl K). The camera and computer-control lights stay.
+- The gear opens Settings itself; the Quick Settings panel is gone.
+- A sidebar replaces the dock and the workspace switcher; the dock is drawn
+  only when static/friday_shell.js did not load.
+- Approvals have one door: with the shell up, a fresh card opens the "Needs
+  you" tray and the popup draws nothing of its own.
+- Home's Today view is Whose Move; the board of cards is not on it.
+- The pure rules behind the chips and the columns (who is answering, a held
+  item's name, Laya's mode word, the heading, who and where on a receipt) are
+  checked over every small case.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+INDEX = (ROOT / "index.html").read_text(encoding="utf-8")
+SHELL = ROOT / "static" / "friday_shell.js"
+WHOSE = ROOT / "static" / "friday_whose_move.js"
+EXPERIENCE = (ROOT / "static" / "friday_experience.js").read_text(encoding="utf-8")
+node = shutil.which("node")
+
+
+def _between(src: str, start: str, end: str) -> str:
+    i = src.index(start)
+    return src[i:src.index(end, i)]
+
+
+def _top_bar() -> str:
+    return _between(INDEX, "  const shellTopBar = /*#__PURE__*/React.createElement(ShellTopBar, {",
+                    "  const shellKillSwitch = ")
+
+
+# ── the bar ──────────────────────────────────────────────────────────────────
+
+def test_the_bar_holds_the_six_controls():
+    bar = _top_bar()
+    for piece in ("FridayLockup", "window.FridayShell.WhoChip", "window.FridayShell.OfflineChip",
+                  "window.FridayShell.LayaChip", "StandaloneApprovals", "window.FridayShell.SearchButton",
+                  '"data-testid": "shell-settings"'):
+        assert piece in bar, piece
+
+
+def test_what_left_the_bar_is_gone_from_it():
+    bar = _top_bar()
+    for gone in ("React.createElement(QuickSwitch", "top-bar-clock", "ref: bellRef", "onClick: toggleQuickDraft",
+                 "onClick: toggleChat", "'⤢'", "OFFLINE MODE", "'● LIVE'", "shellWorkspaceSwitcher",
+                 "fx-shell-entry", "React.createElement(ArbiterStrip, null), (netState"):
+        assert gone not in bar, gone
+
+
+def test_lights_that_must_never_hide_stay_in_the_bar():
+    bar = _top_bar()
+    assert "cameraOn && !shellChat && !shellTab && " in bar, "the camera light shows whenever the camera is on"
+    assert 'className: "cc-indicator"' in bar, "computer control's light stays"
+    assert "const shellKillSwitch = ccGranted &&" in INDEX, "computer control's Stop stays"
+
+
+def test_the_gear_opens_settings_and_quick_settings_is_gone():
+    bar = _top_bar()
+    gear = bar[bar.index('className: "fs-gear"'):]
+    assert "onClick: () => shellOpenSettings()" in gear[:200]
+    assert "openWs('settings')" in _between(INDEX, "  const shellOpenSettings = tab => {", "  };")
+    for gone in ("const shellSettings =", "setSettingsOpen", "settings-panel ${settingsOpen"):
+        assert gone not in INDEX, gone
+
+
+# ── the sidebar and the dock ─────────────────────────────────────────────────
+
+def test_the_sidebar_replaces_the_dock_and_the_switcher():
+    assert "React.createElement(window.FridayShell.Sidebar, {" in INDEX
+    assert "shellQuickDraft, shellSidebar, !window.FridayShell && /*#__PURE__*/React.createElement(\"div\", {\n    className: `dock ${dockHidden" in INDEX, \
+        "the dock is drawn only when the shell did not load"
+    assert "friday_workspace_switcher.js" not in INDEX
+
+
+def test_shell_scripts_load_and_whose_move_comes_before_home():
+    for tag in ('<script src="/static/friday_shell.js"></script>', '<link rel="stylesheet" href="/static/friday_shell.css"/>'):
+        assert tag in INDEX, tag
+    assert INDEX.index('<script src="/static/friday_whose_move.js"></script>') < INDEX.index('<script src="/static/friday_experience.js"></script>')
+
+
+# ── approvals: one door ──────────────────────────────────────────────────────
+
+def test_approval_popups_hand_over_to_the_one_tray():
+    pop = _between(INDEX, "function ApprovalPopups() {", "\n}\n")
+    assert "if (fresh && window.FridayShell) window.dispatchEvent(new CustomEvent('friday:needs-you'));" in pop
+    assert pop.index("if (window.FridayShell) return null;") < pop.index('"data-testid": "approval-popup"')
+    tray = _between(INDEX, "function StandaloneApprovals() {", "\n}\n")
+    assert "window.addEventListener('friday:needs-you', show);" in tray
+    assert "ApprovalCardBody" in tray and "fridayDecideApproval(id, decision)" in tray, "the tray decides as before"
+    assert "' need you'" in tray and "' needs you'" in tray
+
+
+def test_home_never_decides_a_card():
+    src = WHOSE.read_text(encoding="utf-8")
+    for forbidden in ("fridayDecideApproval", "/decide", "approve", "method: 'POST'"):
+        assert forbidden not in src, forbidden
+    assert "new CustomEvent('friday:needs-you')" in src
+
+
+# ── Home ─────────────────────────────────────────────────────────────────────
+
+def test_today_is_whose_move_and_the_board_is_not_on_it():
+    day = _between(EXPERIENCE, "    function dayView() {", "    function formView() {")
+    assert "h(window.FridayWhoseMove, {" in day
+    for gone in ("h(HomeCards,", "fx-day-links", "fx-day-resume", "'Avatars & depth'"):
+        assert gone not in day, gone
+    # the notes that only appear when they apply are kept, under the columns
+    for kept in ("h(SeeSoFar,", "h(OnboardingChecks,", "leftovers.length > 0", "knownHere.length > 0"):
+        assert day.index("h(window.FridayWhoseMove, {") < day.index(kept), kept
+
+
+def test_each_column_says_what_failed_and_what_would_appear():
+    src = WHOSE.read_text(encoding="utf-8")
+    assert src.count("failTitle:") == 3 and src.count("failNext:") == 3
+    assert src.count("emptyTitle:") == 3 and src.count("emptyNext:") == 3
+    col = _between(src, "  function Column(p) {", "\n  }\n")
+    # a failure without items draws the failure, never the empty state or a count
+    assert re.search(r"p\.error && !items\.length\s*\?\s*h\('div', \{ className: 'wm-state wm-failed'", col)
+    assert "p.error && !items.length ? null : h('span', { className: 'wm-count'" in col
+
+
+# ── the pure rules, over every small case ────────────────────────────────────
+
+PROBE = r"""
+globalThis.window = globalThis;
+globalThis.document = { addEventListener(){}, removeEventListener(){}, body: { dataset: {} } };
+globalThis.React = { createElement(){ return null; }, useState(v){ return [v, () => {}]; }, useEffect(){},
+  useRef(){ return { current: null }; }, useCallback(f){ return f; }, Fragment: 'f' };
+globalThis.ReactDOM = { createPortal(x){ return x; } };
+require(process.argv[2]); require(process.argv[3]);
+const S = globalThis.FridayShell, W = globalThis.FridayWhoseMove, out = {};
+const intel = (model, row) => ({ serving: model ? { model } : {}, models: row ? [row] : [] });
+out.answering = [
+  S._answering(null), S._answering(intel('b2', { id: 'b2', label: 'Bonsai2', local: true })),
+  S._answering(intel('b2', { id: 'b2', label: 'Bonsai2 (local)', state: 'resident' })),
+  S._answering(intel('c1', { id: 'c1', label: 'Cloud one', local: false, state: 'cloud' })),
+  S._answering(intel('x9', null))];
+out.held = [S._heldName({ kind: 'news_refresh' }), S._heldName({ kind: 'x', payload: { title: '  Weekly summary ' } }),
+  S._heldName({}), S._heldName({ kind: 'mail.send-later', payload: { title: '' , subject: 'Hello' } })];
+const r = (typed, spoken, head) => ({ routing: { typed, spoken, tool_head: head } });
+out.laya = [S._layaMode(null), S._layaMode(r('model', 'model', 'off')), S._layaMode(r('shadow', 'model', 'off')),
+  S._layaMode(r('model', 'model', 'shadow')), S._layaMode(r('model', 'laya', 'off')), S._layaMode(r('laya', 'model', 'off')),
+  S._layaMode(r('model', 'model', 'on'))];
+out.heading = [0, 1, 2, 3, 10, 11].map(n => W._heading(n, 20)).concat([3, 9, 14, 21].map(hr => W._heading(0, hr)));
+out.who = ['owner', 'owner:press', 'laya', 'friday', 'agent:x', 'device:phone1', '', 'someone'].map(p => W._who(p, 'Friday'));
+out.where = ['local', 'ollama', 'anthropic', 'openai', '', 'mystery'].map(W._where);
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.fixture(scope="module")
+def rules():
+    if not node:
+        pytest.skip("node is not on PATH")
+    with tempfile.TemporaryDirectory() as d:
+        js = os.path.join(d, "probe.js")
+        with open(js, "w", encoding="utf-8") as fh:
+            fh.write(PROBE)
+        out = subprocess.run([node, js, str(SHELL), str(WHOSE)], capture_output=True, text=True,
+                             encoding="utf-8", timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_who_is_answering_says_where_or_says_none(rules):
+    none, local, resident, cloud, unknown = rules["answering"]
+    assert none == {"label": "No model answering", "where": "", "state": "none"}
+    assert local == {"label": "Bonsai2", "where": "on this PC", "state": "local"}
+    assert resident["label"] == "Bonsai2" and resident["where"] == "on this PC"
+    assert cloud == {"label": "Cloud one", "where": "in the cloud", "state": "cloud"}
+    # a seat the catalogue does not list is named by its id; where it runs is not guessed
+    assert unknown == {"label": "x9", "where": "", "state": "unknown"}
+
+
+def test_a_held_item_always_has_a_name(rules):
+    assert rules["held"] == ["News refresh", "Weekly summary", "Held task", "Hello"]
+
+
+def test_laya_mode_words(rules):
+    assert rules["laya"] == ["off", "off", "watching", "watching", "acting", "acting", "acting"]
+
+
+def test_the_heading_says_whose_move_or_greets(rules):
+    assert rules["heading"][:6] == ["Good evening.", "One move is yours.", "Two moves are yours.",
+                                    "Three moves are yours.", "Ten moves are yours.", "11 moves are yours."]
+    assert rules["heading"][6:] == ["A quiet night.", "Good morning.", "Good afternoon.", "Good evening."]
+
+
+def test_receipts_say_who_and_where(rules):
+    assert rules["who"] == ["You", "You", "Laya", "Friday", "Friday", "Your paired device", "", "someone"]
+    assert rules["where"] == ["on this PC", "on this PC", "in the cloud", "in the cloud", "", ""]

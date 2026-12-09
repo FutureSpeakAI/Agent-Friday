@@ -63,10 +63,15 @@
     if (p.startsWith('device:')) return 'Your paired device';
     return principal;
   }
+  // Where a receipt's work ran, only when the provider says so; an unknown
+  // provider is left unsaid rather than guessed.
+  const LOCAL = ['local', 'ollama', 'llama', 'llama.cpp', 'llamacpp', 'lmstudio', 'llama-server'];
+  const CLOUD = ['anthropic', 'claude', 'openai', 'google', 'gemini', 'openrouter', 'xai', 'grok', 'mistral', 'groq', 'deepseek', 'together', 'fireworks', 'perplexity', 'cohere'];
   function where(provider) {
     const p = String(provider || '').toLowerCase();
     if (!p) return '';
-    return p === 'local' || p === 'ollama' || p === 'llama' || p.startsWith('local') ? 'on this PC' : 'in the cloud';
+    if (LOCAL.includes(p) || p.startsWith('local')) return 'on this PC';
+    return CLOUD.includes(p) ? 'in the cloud' : '';
   }
   function heldName(item) {
     const pl = item && item.payload && typeof item.payload === 'object' ? item.payload : {};

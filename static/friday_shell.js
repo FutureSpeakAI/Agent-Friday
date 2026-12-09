@@ -72,7 +72,9 @@
     const serving = d.serving || {};
     const id = serving.model;
     if (!id) return { label: 'No model answering', where: '', state: 'none' };
-    const row = (Array.isArray(d.models) ? d.models : []).find(m => m && m.id === id) || {};
+    const row = (Array.isArray(d.models) ? d.models : []).find(m => m && m.id === id);
+    // A seat the catalogue does not list: named by its id, where it runs left unsaid.
+    if (!row) return { label: String(id), where: '', state: 'unknown' };
     const local = row.local === true || row.state === 'resident' || row.state === 'cold';
     const label = String(row.label || id).replace(/\s*\(.*?\)\s*$/, '');
     return { label, where: local ? 'on this PC' : 'in the cloud', state: local ? 'local' : 'cloud' };
