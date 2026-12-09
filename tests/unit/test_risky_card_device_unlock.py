@@ -104,6 +104,26 @@ def test_a_pc_press_and_windows_hello_approve_a_risky_card(hello, pressed):
     assert len(hello["asked"]) == 1 and "Delete the old backups" in hello["asked"][0]
 
 
+@pytest.mark.parametrize("by", ["owner", "owner:caption"], ids=["press-without-a-label", "caption-button"])
+def test_every_verified_press_is_confirmed_with_hello(hello, pressed, by):
+    """A verified press that does not name the screen (the caption's Approve, a page call that sends no label)
+    is still a press on this PC (decision_source says desktop_press): it gets Hello, and Hello approves it."""
+    card = _card("outward")
+    hello["answer"] = {"result": "Verified", "pin_fallback": True}
+    rec = _approve(card, by)
+    assert rec["status"] == "approved" and rec.get("decided_unlock") == "windows_hello"
+    assert len(hello["asked"]) == 1
+
+
+@pytest.mark.parametrize("by", ["owner", "owner:caption"], ids=["press-without-a-label", "caption-button"])
+def test_a_verified_press_without_hello_still_does_not_approve(hello, pressed, by):
+    card = _card("spend")
+    assert _approve(card, by)["status"] == "pending"
+    assert len(hello["asked"]) == 1
+    assert approvals.refusal_for(card["approval_id"], "approve", by) is None, \
+        "a verified press goes on to Hello; it is not turned away before it"
+
+
 def test_a_fingerprint_only_hello_result_is_refused(hello, pressed):
     card = _card("outward")
     hello["answer"] = {"result": "Verified", "pin_fallback": False}
