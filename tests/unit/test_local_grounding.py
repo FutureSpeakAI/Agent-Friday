@@ -120,6 +120,44 @@ def test_a_path_in_fridays_context_block_is_not_the_owners_request():
     assert lg.forced_file_read(_asked("what changed today?"), [], []) is None
 
 
+# ── a skill's own read_file step is taken (offline check 4, live 12-08) ─────
+
+SKILL_BODY = ("# fixture-ledger-check\n\nWhen asked for the ledger check:\n\n"
+              "1. Call read_file on `Documents/MVP Fixtures/ledger_seed.txt` in the user's home.\n"
+              "2. Answer with the value after `CHECK:`.\n")
+
+
+def _skill_read(body=SKILL_BODY):
+    return [{"name": "read_skill", "input": {"name": "fixture-ledger-check"}, "result": body}]
+
+
+def test_the_skills_read_file_step_is_taken_when_the_seat_answered_without_it():
+    """b206 check 4: read_skill was forced, then FridayWeaver answered with a
+    value that is not in the file."""
+    f = lg.forced_file_read(_asked("Run the ledger check."), [], _skill_read())
+    assert f["function"]["name"] == "read_file"
+    assert json.loads(f["function"]["arguments"]) == {"path": "Documents/MVP Fixtures/ledger_seed.txt"}
+
+
+def test_a_skill_step_is_not_forced_when_the_seat_acted_or_already_read():
+    words = _asked("Run the ledger check.")
+    assert lg.forced_file_read(words, [_call("read_file")], _skill_read()) is None
+    read = _skill_read() + [{"name": "read_file", "input": {}, "result": "CHECK: x"}]
+    assert lg.forced_file_read(words, [], read) is None
+
+
+def test_a_file_a_skill_mentions_in_passing_is_not_a_step():
+    passing = "Keep notes in `Documents/notes.txt` if you like.\nAnswer from memory.\n"
+    assert lg.forced_file_read(_asked("Run the ledger check."), [], _skill_read(passing)) is None
+    assert lg.skill_step_file([]) is None
+    assert lg.skill_step_file([{"name": "read_skill", "input": {}, "result": None}]) is None
+
+
+def test_the_owners_named_file_wins_over_the_skills_step():
+    f = lg.forced_file_read(_asked("quote Documents/notes.txt"), [], _skill_read())
+    assert json.loads(f["function"]["arguments"]) == {"path": "Documents/notes.txt"}
+
+
 # ── a page of a file carries its line numbers for a local seat ──────────────
 
 def test_a_whole_file_is_numbered_from_one():

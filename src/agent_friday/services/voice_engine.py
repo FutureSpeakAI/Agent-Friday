@@ -2077,6 +2077,15 @@ def guard_voice_reply(session, agent_text):
         if not agent_text:
             return agent_text, [], receipts
         text, findings = enforce_write_claims(strip_receipt_lines(agent_text), trace)
+        # A skill read with its fact-fetching steps skipped: the reply came
+        # from memory (live 12-09 "start my day"; local_grounding).
+        try:
+            from agent_friday.services.local_grounding import skill_gap_voice
+            text, gap = skill_gap_voice(text, trace)
+            if gap:
+                findings = list(findings or []) + [gap]
+        except Exception as e:      # the check never breaks a spoken turn
+            _log.warning("voice skill-step check skipped: %s", e)
         return text, findings, receipts
     except Exception as e:  # noqa: BLE001
         _log.warning("voice reply claim check skipped: %s", e)

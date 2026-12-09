@@ -129,10 +129,166 @@ def forced_file_read(convo: list, tool_calls: list, trace: list) -> dict | None:
     if any((t or {}).get("name") == "read_file" for t in trace or []):
         return None
     hit = _NAMED_FILE.search(owner_words(convo))
-    if not hit:
+    path = hit.group(1).strip() if hit else skill_step_file(trace)
+    if not path:
         return None
     return {"id": FORCED_READ_ID, "type": "function",
-            "function": {"name": "read_file", "arguments": json.dumps({"path": hit.group(1).strip()})}}
+            "function": {"name": "read_file", "arguments": json.dumps({"path": path})}}
+
+
+_TICKED = re.compile(r"`([^`\n]+)`")
+
+
+def skill_step_file(trace: list) -> str | None:
+    """The file a skill read this turn tells the seat to read_file, or None.
+
+    Live 12-08 (offline acceptance check 4, b206): read_skill was forced and
+    returned "1. Call read_file on `Documents/MVP Fixtures/ledger_seed.txt`",
+    and FridayWeaver answered at once with a value that is not in the file.
+    The procedure's own read_file step is taken like a file the owner named.
+    Only the newest read_skill result, and only a line that names read_file:
+    a skill that mentions a file in passing is not a step to run."""
+    read = skill_read_this_turn(trace)
+    if not read:
+        return None
+    for line in read["procedure"].splitlines():
+        if "read_file" not in line:
+            continue
+        for ticked in _TICKED.findall(line):
+            if _NAMED_FILE.fullmatch(ticked.strip()):
+                return ticked.strip()
+        hit = _NAMED_FILE.search(line)
+        if hit and not _TEMPLATE.search(hit.group(1)):
+            return hit.group(1).strip()
+    return None
+
+
+# A path with a placeholder in it ("YYYY-MM-DD-morning.json", "<date>.md") is a
+# pattern for the seat to fill in, not a file to open as written.
+_TEMPLATE = re.compile(r"YYYY|MM-DD|[<>{}]")
+
+
+def skill_read_this_turn(trace: list) -> dict | None:
+    """{"name", "procedure", "tool_chain"} of the newest skill read this turn.
+
+    The trace keeps a read_skill result clipped to 2,000 characters, as one
+    line of JSON; a real procedure (start_my_day is ~12k) loses its tool_chain
+    and most of its steps there. So the skill is looked up again by the name
+    the call carried, and the clipped result is the fallback."""
+    skills = [t for t in trace or [] if (t or {}).get("name") == "read_skill"]
+    if not skills:
+        return None
+    entry = skills[-1]
+    name = str((entry.get("input") or {}).get("name") or "") if isinstance(entry.get("input"), dict) else ""
+    try:
+        from agent_friday import skill_registry
+        skill = skill_registry.get_skill(name) if name else None
+    except Exception:
+        skill = None
+    if skill is not None:
+        return {"name": skill.name, "procedure": skill.body or "",
+                "tool_chain": _chain_names(skill.tool_chain)}
+    raw = entry.get("result")
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else None
+    except ValueError:
+        data = None
+    if isinstance(data, dict) and data.get("found"):
+        return {"name": data.get("name") or name, "procedure": data.get("procedure") or "",
+                "tool_chain": _chain_names(data.get("tool_chain"))}
+    if isinstance(raw, str) and not raw.lstrip().startswith("{"):
+        return {"name": name, "procedure": raw, "tool_chain": []}
+    return None
+
+
+def _chain_names(chain) -> list:
+    out = []
+    for c in chain or []:
+        n = c if isinstance(c, str) else (c.get("tool") or c.get("name") if isinstance(c, dict) else None)
+        if isinstance(n, str) and n.strip() and n.strip() not in out:
+            out.append(n.strip())
+    return out
+
+
+# The steps of a skill that bring facts in: what the answer must be built from.
+_SOURCE_TOOL = re.compile(r"^(?:search|find|read|get|list|check|fetch)_")
+SKILL_NUDGE_MARK = "You read the skill "
+
+
+def skill_sources_not_run(trace: list) -> dict | None:
+    """{"skill", "missing", "ran_any"} when a skill was read this turn and some
+    of the tools it gets its facts from have not run, else None.
+
+    Live 12-09 11:29 ("Go ahead and start my day, please."): read_skill
+    (start_my_day) was the only tool that ran. FridayWeaver then wrote a
+    calendar, four "unread" emails (names from synthetic tool examples, not
+    the owner's inbox) and a "live" news search that never happened. A
+    source step that ran and failed counts as run: its result says why, and
+    the seat can report it. Friday's own prefetch (read_wiki before round
+    one) is not the seat following the skill, so it does not count."""
+    read = skill_read_this_turn(trace)
+    if not read:
+        return None
+    sources = [n for n in read["tool_chain"] if _SOURCE_TOOL.match(n) and n != "read_skill"]
+    if not sources:
+        return None
+    ran = {(t or {}).get("name") for t in trace or [] if not (t or {}).get("prefetched")}
+    ran |= {text_name for text_name, voice in _VOICE_SAME_SOURCE.items() if ran & voice}
+    missing = [n for n in sources if n not in ran]
+    if not missing:
+        return None
+    steps = [n for n in read["tool_chain"] if n != "read_skill"]
+    return {"skill": read["name"], "missing": missing, "ran_any": any(n in ran for n in steps)}
+
+
+# A skill's tool_chain names text tools; a voice call reaches the same source
+# through the voice contract's own tool (services/voice_engine), so that call
+# counts as the step having run.
+_VOICE_SAME_SOURCE = {
+    "find_calendar_events": {"query_calendar", "show_my_day"},
+    "search_email": {"check_email"},
+    "read_wiki": {"search_wiki"},
+    "search_news": {"get_briefing"},
+}
+
+
+def skill_gap_voice(text: str, trace: list):
+    """(text, finding or None) for a finished voice turn. A voice reply is
+    already spoken when it is checked, so there is no second round: the saved
+    text says what was not run, and the finding asks for a spoken correction
+    the way the write-claim law does (routes/voice._voice_claim_correction)."""
+    gap = skill_sources_not_run(trace)
+    if not gap:
+        return text, None
+    missing = ", ".join(gap["missing"])
+    return skill_gap_reply(text, gap), {
+        "kind": "skill_steps_not_run", "quote": gap["skill"],
+        "rewrite": ("I didn't actually run the %s routine's steps that fetch facts (%s), "
+                    "so anything I said from them wasn't checked." % (gap["skill"], missing))}
+
+
+def skill_nudge(gap: dict) -> str:
+    """The one automated note that sends the seat back to the skill's steps."""
+    return ("(Automated check — this is not from the user. %s%s but have not run "
+            "its steps that fetch facts: %s. Call them now and answer only from what "
+            "they return. If one fails or is not available, say so plainly; never fill "
+            "a section from memory or from examples.)"
+            % (SKILL_NUDGE_MARK, gap["skill"], ", ".join(gap["missing"])))
+
+
+def skill_gap_reply(text: str, gap: dict) -> str:
+    """The answer once the seat has had its nudge and still skipped steps.
+
+    Ran none of them: everything it wrote came from no tool, so it is not
+    shown. Ran some: the answer stands, with the sources it never checked
+    named under it."""
+    missing = ", ".join(gap["missing"])
+    if not gap["ran_any"]:
+        return ("I opened your %s routine but didn't run any of its steps (%s), so I "
+                "have nothing real from them to give you, and I won't guess. Ask me "
+                "again and I'll run them." % (gap["skill"], missing))
+    return ("%s\n\n(Not checked this turn: %s. Nothing above comes from %s.)"
+            % ((text or "").rstrip(), missing, "it" if len(gap["missing"]) == 1 else "them"))
 
 
 def forced_log_line(call: dict) -> str:
