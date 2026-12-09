@@ -168,6 +168,18 @@ replies: a sentence whose cited source does not seem to say it gets one added
 line, and the reply's own words and footnotes are left as they are.
 All three were written clean-room from the project's READMEs; no code from it is used.
 
+### quantum-safe (github.com/DrCintas/quantum-safe)
+License: MIT | DrCintas
+
+Friday's post-quantum migration plan (PQC migration plan, 2026-12-05)
+was cross-checked against this agent skill on 2026-12-05. Its read-only
+inventory scanner (`pqc_scan.py`, commit 05c80192) was run, unmodified, against
+Friday's desktop, phone, tablet, watch, TV and car repositories. It found two
+places the first inventory had missed. The proposed rules in
+`docs/security/quantum-safe-rules.md` adapt its CLAUDE.md rules block, and
+adopt its guidance on algorithm and key IDs, readers-before-writers, capability
+checks and TLS group verification. No code from it is included in Friday.
+
 ## Works With
 
 ### espeak-ng (github.com/espeak-ng/espeak-ng) and phonemizer (github.com/bootphon/phonemizer)
