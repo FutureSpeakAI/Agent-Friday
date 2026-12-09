@@ -642,15 +642,6 @@ _RESERVED_SERVE_FLAGS = {"-m", "--model", "--alias", "--host", "--port",
                          "--chat-template-file"}
 
 
-def _host_ram_total_mib():
-    """Total host RAM in MiB from the hardware profile's own reader, or None."""
-    try:
-        total = int((hwp.detect_ram() or {}).get("total_mib") or 0)
-        return total or None
-    except Exception:
-        return None
-
-
 # ── Seat-ready hooks ─────────────────────────────────────────────────────────
 # Callables run, each on its own daemon thread, the moment a seat answers
 # /health (spawned here or adopted from outside). The first consumer warms
@@ -1813,6 +1804,14 @@ class LlamaServerBackend:
     # 0 would disable it and turn every such return into a full re-prefill
     # (25k tokens is about a minute at ~420 tok/s).
     #
+    # 1024 MiB on every host. The cache is private heap that counts against
+    # the host, not the card: Bonsai 2.5 at 6144 MiB grew from 10.1 to 14.7 GB
+    # overnight as the cache filled to its cap, and took the host under 1 GB
+    # available. At 1024 MiB the seat's working set held flat at 2.3-2.6 GB
+    # over 105 minutes of tool turns (2026-11-28, CORE-MODELS LEDGER). A
+    # prompt state larger than the cap is skipped, so a long chat displaced
+    # by a background job is re-read when it returns: that is the price.
+    #
     # `--ctx-checkpoints` caps the per-slot snapshots a hybrid or sliding-
     # window model keeps for rolling back to an earlier prefix. On Bonsai 2
     # 27B each is the whole recurrent state, ~150 MiB, held in host memory;
@@ -1823,30 +1822,31 @@ class LlamaServerBackend:
     #
     # Neither flag changes the weights, the KV precision or sampling, so
     # greedy output is byte-identical with and without them.
-    PROMPT_CACHE_RAM_MIB = 3072
+    PROMPT_CACHE_RAM_MIB = 1024
     CTX_CHECKPOINTS = 4
 
-    # The 3072 above is the 16 GB machine's number. With `-np 1` every
-    # scheduled or background job on the brain's slot evicts the chat's
-    # state, and the chat gets it back without a re-read only if the host
-    # cache still holds it: a 20k-token q4_0 prompt is ~0.35 GiB of KV plus
-    # ~0.15 GiB of recurrent state per checkpoint, and the morning's
-    # scheduled prompts are 25-30k tokens each, so at 3072 MiB the chat's
-    # entry was usually gone by the time the user came back (measured: 51%
-    # of requests re-read >= 2,000 tokens; 148 "making room" evictions).
-    # A machine with 24 GB or more of RAM gives the cache 6144 MiB; a 16 GB
-    # machine keeps 3072 and accepts the re-read after a background job.
-    PROMPT_CACHE_RAM_MIB_LARGE = 6144
-    PROMPT_CACHE_LARGE_HOST_MIB = 24576
+    # A seat with every layer on the card copies its weights there at load;
+    # memory-mapped, the file's pages then stay in the seat's working set
+    # (Bonsai 2.5: 6.3 GB of host RAM for nothing). `--load-mode none` reads
+    # them once instead: 0.85 GB, and a 3 s load rather than 15 s. A seat
+    # that keeps layers or experts on the processor reads them from RAM
+    # either way and keeps the default. Held by
+    # tests/unit/test_arbiter_seat_host_memory.py.
+    FULL_GPU_LOAD_MODE = "none"
 
-    @classmethod
-    def prompt_cache_ram_mib(cls, host_total_mib=None) -> int:
-        """`--cache-ram` for this host: by total RAM, never by guess."""
-        total = (host_total_mib if host_total_mib is not None
-                 else _host_ram_total_mib())
-        if isinstance(total, int) and total >= cls.PROMPT_CACHE_LARGE_HOST_MIB:
-            return cls.PROMPT_CACHE_RAM_MIB_LARGE
-        return cls.PROMPT_CACHE_RAM_MIB
+    @staticmethod
+    def _all_on_card(cmd) -> bool:
+        """Every layer on the GPU (-ngl 99 or more, or "all") and no expert
+        or tensor kept on the processor."""
+        try:
+            at = max(i for i, a in enumerate(cmd) if a in ("-ngl", "--n-gpu-layers", "--gpu-layers"))
+            v = str(cmd[at + 1]).strip().lower()
+        except (ValueError, IndexError):
+            return False
+        if not (v == "all" or (v.isdigit() and int(v) >= 99)):
+            return False
+        return not any(str(a) in ("--n-cpu-moe", "-ncmoe", "--cpu-moe", "-cmoe", "--override-tensor", "-ot")
+                       for a in cmd)
 
     def _kv_cache_type(self) -> str:
         """The KV cache type to spawn seats with. Settings override, then the
@@ -1957,7 +1957,7 @@ class LlamaServerBackend:
                # the compute buffer, not the model, and it is the difference
                # between the pinned pair fitting and not.
                "-b", "512", "-ub", "512",
-               "--cache-ram", str(self.prompt_cache_ram_mib()),
+               "--cache-ram", str(self.PROMPT_CACHE_RAM_MIB),
                "--ctx-checkpoints", str(self.CTX_CHECKPOINTS)]
         # `-b 512 -ub 512` is measured on gemma4:12b and is not universal
         # either. On Bonsai 2 27B, -ub 2048 lifted prompt processing from 370
@@ -2096,6 +2096,10 @@ class LlamaServerBackend:
         if _fs is not None and _fs.is_flint_seat(model_id, binary=binary, record=_rec_fs):
             cmd = _fs.enforce(cmd)
             spawn_env = _fs.spawn_env(spawn_env if spawn_env is not None else os.environ)
+        elif _fs is not None and self._all_on_card(cmd) and not _fs.has_loading_flag(cmd):
+            # A seat wholly on the card loads its weights (FULL_GPU_LOAD_MODE),
+            # unless its record or an override already chose a loading mode.
+            cmd += ["--load-mode", self.FULL_GPU_LOAD_MODE]
         # THE SEAT'S OWN BANNER, KEPT. This was stdout=DEVNULL/stderr=DEVNULL,
         # which threw away the only place llama.cpp ever states what it
         # actually did: the context it settled on, the KV cache type, whether

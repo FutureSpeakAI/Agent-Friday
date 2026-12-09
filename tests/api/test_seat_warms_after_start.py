@@ -40,7 +40,6 @@ def _ok(*a, **k):
 def _spawn_ready(monkeypatch, tmp_path):
     monkeypatch.setattr(subprocess, "Popen", _LiveProc)
     monkeypatch.setattr(ra.urllib.request, "urlopen", _ok)
-    monkeypatch.setattr(ra, "_host_ram_total_mib", lambda: 16384)
     monkeypatch.setattr(ra, "runtime_dir", lambda: tmp_path)
     monkeypatch.setattr(model_store, "get", lambda mid: {})
     monkeypatch.setattr(ra, "_publish_endpoints", lambda *a, **k: None)
