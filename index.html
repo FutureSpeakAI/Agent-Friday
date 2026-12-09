@@ -60017,7 +60017,7 @@ function SettingsTabVoice({
       fontSize: 11
     }
   }, o.l)))), /*#__PURE__*/React.createElement(StRow, {
-    label: "Spoken approvals in a room",
+    label: /*#__PURE__*/React.createElement(React.Fragment, null, "Spoken approvals in a room", window.FridayShell ? /*#__PURE__*/React.createElement(window.FridayShell.OnlyYou, { setting: "voice_room_approvals_require_name" }) : null),
     desc: ("When " + fridayName() + " can hear more than one person, whose spoken yes counts on an approval. The card on screen is the same either way. Setup asks this too.")
   }, /*#__PURE__*/React.createElement("div", {
     style: {
@@ -62404,7 +62404,7 @@ function LayaReflexPanel({s, save}) {
         ? 'You have not chosen yet. Until you do, these requests go to the model, as they do today.'
         : openChoice ? 'On. If Laya is not available on this PC, a request goes to the model as usual.'
         : 'Off. These requests go to the model.'),
-    E('div', {style:{fontSize:12,margin:'16px 0 6px'}}, 'When you ask ' + fridayName() + ' to look something up in chat, like \u201cwhat\u2019s on my calendar\u201d, who picks the tool?'),
+    E('div', {style:{fontSize:12,margin:'16px 0 6px'}}, 'When you ask ' + fridayName() + ' to look something up in chat, like \u201cwhat\u2019s on my calendar\u201d, who picks the tool?', window.FridayShell ? E(window.FridayShell.OnlyYou, {setting:'chat_tool_routing'}) : null),
     pickTool('laya', 'Laya picks it (Recommended)',
       'A small model on this PC reads your line first. For a plain lookup it runs the tool itself, through the same approvals, and your chat model answers from the result. Anything it is unsure of goes to the chat model, as today.'),
     pickTool('shadow', 'Laya watches (shadow)',
@@ -62687,7 +62687,7 @@ function LayaSafeWritesPanel() {
     E('span', {style:{display:'block',fontWeight:600}}, label),
     E('span', {style:{display:'block',fontSize:11,color:'var(--st-dim)',marginTop:2}}, desc));
   return E('div', {'data-st-key':'settings.laya.safe_writes'},
-    E('div', {style:{fontSize:12,margin:'0 0 8px'}}, 'When you point at mail ("archive these", "star the ones from Dana", "mark these as read", "move this to Receipts"), ' + fridayName() + ' can put the approval card up for you, without waking a model. Every change can be undone, and you approve every card.'),
+    E('div', {style:{fontSize:12,margin:'0 0 8px'}}, 'When you point at mail ("archive these", "star the ones from Dana", "mark these as read", "move this to Receipts"), ' + fridayName() + ' can put the approval card up for you, without waking a model. Every change can be undone, and you approve every card.', window.FridayShell ? E(window.FridayShell.OnlyYou, {setting:'laya_safe_writes'}) : null),
     pick('shadow', 'Watch only',
       'Records what she would have proposed, as counts and hashes, and changes nothing.'),
     pick('on', 'Raise the card',

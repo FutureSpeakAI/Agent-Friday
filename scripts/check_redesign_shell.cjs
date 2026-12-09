@@ -114,6 +114,21 @@ async function page(browser, port, w, h) {
       assert.ok(await p.locator('.st-root').first().isVisible(), 'Settings is showing');
       await p.screenshot({ path: path.join(out, '13_settings_1440.png') });
     });
+    await check('owner-only switches carry "Only you" (Voice: room approvals; Laya: tool routing, safe writes)', async () => {
+      const tab = async (name) => {
+        await p.locator('.st-root button').filter({ hasText: new RegExp('^\\s*' + name) }).first().click();
+        await p.waitForTimeout(900);
+        return p.locator('[data-only-you]').evaluateAll(els => els.map(e => e.dataset.onlyYou).sort());
+      };
+      assert.deepEqual(await tab('Voice'), ['voice_room_approvals_require_name']);
+      assert.deepEqual(await tab('Laya'), ['chat_tool_routing', 'laya_safe_writes']);
+      const mark = p.locator('[data-only-you="laya_safe_writes"]');
+      const color = await mark.evaluate(e => getComputedStyle(e).color);
+      assert.notEqual(color, 'rgba(0, 0, 0, 0)', 'the mark has a colour');
+      await mark.scrollIntoViewIfNeeded();
+      await p.keyboard.press('Escape');
+      await p.screenshot({ path: path.join(out, '16_settings_only_you_1440.png') });
+    });
     await check('no page errors at 1440', async () => { assert.deepEqual(errors, []); });
     await p.close();
 

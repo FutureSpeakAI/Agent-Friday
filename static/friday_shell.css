@@ -206,3 +206,8 @@ body.friday-experience-enabled .fx-main[data-view="day"] .fx-day-composer select
 }
 /* "This machine" shows only when the arbiter strip has something to say. */
 .fs-fly-machine:not(:has(> .fs-fly-copy + *)) { display: none; }
+
+/* "Only you": owner-only switches, amber with a key (spec 1.4, default 6). */
+.fs-only-you{display:inline-flex;align-items:center;gap:4px;margin-left:8px;padding:1px 7px;border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--fr-warn) 55%,transparent);color:var(--fr-warn);
+  font:600 10px/1.5 var(--fr-font-body,Inter),sans-serif;letter-spacing:.04em;vertical-align:middle;white-space:nowrap}

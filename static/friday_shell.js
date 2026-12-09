@@ -261,5 +261,16 @@
       h('div', { className: 'fs-side-foot' }, item('settings', 'Settings', p.onOpenSettings, { glyph: '⚙' })));
   }
 
-  window.FridayShell = { WhoChip, OfflineChip, LayaChip, SearchButton, Sidebar, PINNED, _answering: answering, _heldName: heldName, _layaMode: layaMode };
+  // "Only you" (spec 1.4): a switch that only the owner's own click on this screen can turn
+  // up; no model and no other person can. The keys are services/guarded_settings.GUARDED
+  // plus its ROOM_KEY; tests/unit/test_redesign_shell.py fails if one goes unmarked.
+  const KEY_PATH = 'M7 14a5 5 0 1 1 4.9-6H22v4h-2v3h-3v-3h-5.1A5 5 0 0 1 7 14zm0-3a2 2 0 1 0 0-4 2 2 0 0 0 0 4z';
+  function OnlyYou({ setting }) {
+    return h('span', { className: 'fs-only-you', 'data-only-you': setting,
+      title: 'Only your own click here can turn this up. No model and no other person can.' },
+      h('svg', { viewBox: '0 0 24 24', width: 11, height: 11, 'aria-hidden': 'true' }, h('path', { d: KEY_PATH, fill: 'currentColor', transform: 'translate(0 3)' })),
+      'Only you');
+  }
+
+  window.FridayShell = { WhoChip, OfflineChip, LayaChip, SearchButton, Sidebar, PINNED, OnlyYou, _answering: answering, _heldName: heldName, _layaMode: layaMode };
 })();

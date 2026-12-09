@@ -205,3 +205,42 @@ def test_the_heading_says_whose_move_or_greets(rules):
 def test_receipts_say_who_and_where(rules):
     assert rules["who"] == ["You", "You", "Laya", "Friday", "Friday", "Your paired device", "", "someone"]
     assert rules["where"] == ["on this PC", "on this PC", "in the cloud", "in the cloud", "", ""]
+
+
+# --- 1.4: every owner-only switch carries the "Only you" mark ------------------------------
+
+def _guarded_keys() -> list[str]:
+    """services/guarded_settings.GUARDED plus its ROOM_KEY, read from the module itself so a
+    key added there without a mark on screen fails here. The module is standard library only,
+    so it is loaded by path, without importing the agent_friday package."""
+    import importlib.util
+    path = ROOT / "src" / "agent_friday" / "services" / "guarded_settings.py"
+    spec = importlib.util.spec_from_file_location("_guarded_settings_probe", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return sorted([*mod.GUARDED, mod.ROOM_KEY])
+
+
+def test_the_guarded_list_is_what_this_test_expects():
+    # If this fails the list grew or shrank: mark the new row, then update this line.
+    assert _guarded_keys() == ["chat_tool_routing", "laya_safe_writes",
+                               "voice_room_approvals_require_name"]
+
+
+@pytest.mark.parametrize("key", _guarded_keys())
+def test_every_guarded_key_renders_the_only_you_mark(key):
+    app = (ROOT / "ui_parts" / "app.html").read_text(encoding="utf-8")
+    compiled = re.findall(r"FridayShell\.OnlyYou,\s*\{\s*setting:\s*['\"]([a-z_]+)['\"]", INDEX)
+    mirrored = re.findall(r"FridayShell\.OnlyYou(?:,\s*\{\s*setting:\s*|\s+setting=)['\"]([a-z_]+)['\"]", app)
+    assert compiled.count(key) == 1, f"index.html marks {key} {compiled.count(key)} times"
+    assert mirrored.count(key) == 1, f"ui_parts/app.html marks {key} {mirrored.count(key)} times"
+
+
+def test_the_only_you_mark_is_amber_with_a_key():
+    src = SHELL.read_text(encoding="utf-8")
+    body = _between(src, "function OnlyYou", "\n  }\n")
+    assert "'Only you'" in body and "h('svg'" in body and "data-only-you" in body
+    css = (ROOT / "static" / "friday_shell.css").read_text(encoding="utf-8")
+    rule = _between(css, ".fs-only-you{", "}")
+    assert "color:var(--fr-warn)" in rule
+    assert "OnlyYou" in _between(src, "window.FridayShell = {", "};")
