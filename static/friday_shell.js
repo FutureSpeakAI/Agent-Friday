@@ -92,8 +92,12 @@
     const a = answering(intel.data);
     const down = p.connHealth === 'down';
     const unread = !intel.data && intel.error;
-    const text = down ? fname() + ' is not reachable' : unread ? 'Answering: unknown' : a.label + (a.where ? ' · ' + a.where : '');
-    const state = down ? 'down' : unread ? 'unknown' : a.state;
+    // Stalled: the status read worked before and fails now. Keep the last known seat on
+    // screen, but say it is not current (the retired model pill's 'stalled' state).
+    const stalled = !!(intel.data && intel.error);
+    const text = down ? fname() + ' is not reachable' : unread ? 'Answering: unknown'
+      : a.label + (a.where ? ' · ' + a.where : '') + (stalled ? ' · stalled' : '');
+    const state = down ? 'down' : unread ? 'unknown' : stalled ? 'stalled' : a.state;
     const run = fn => () => { setOpen(false); if (fn) fn(); };
     // Home beside the avatar (the stage's own setCards; its floating button is
     // hidden while this shell is up, so the choice has one home: here).
@@ -105,7 +109,7 @@
       h('button', {
         ref: chip, type: 'button', className: 'fs-chip fs-who', 'data-state': state, 'data-testid': 'shell-who',
         'aria-expanded': open, 'aria-haspopup': 'dialog', onClick: () => setOpen(o => !o),
-        title: down ? 'The page cannot reach ' + fname() + "'s server. Check that " + fname() + ' is running.' : unread ? 'Who is answering could not be read (' + intel.error + ').' : 'Answering you now: ' + text + '. Click for status and quick controls.'
+        title: down ? 'The page cannot reach ' + fname() + "'s server. Check that " + fname() + ' is running.' : unread ? 'Who is answering could not be read (' + intel.error + ').' : stalled ? fname() + "'s model status is not answering (" + intel.error + '); the last known seat was ' + a.label + '.' : 'Answering you now: ' + text + '. Click for status and quick controls.'
       }, h('span', { className: 'fs-dot', 'aria-hidden': 'true' }), h('span', { className: 'fs-chip-text' }, text), h('span', { className: 'fs-caret', 'aria-hidden': 'true' }, '▾')),
       open && portal(h('div', { ref: panel, className: 'fs-flyout', role: 'dialog', 'aria-label': 'Status and quick controls', 'data-testid': 'shell-flyout' },
         h('section', { className: 'fs-fly-row' },

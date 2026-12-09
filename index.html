@@ -61660,7 +61660,11 @@ function SettingsTabPrivacy({
     value: !!s.off_record,
     onChange: () => fridayToggleOffRecord(!!s.off_record, save),
     desc: "Nothing about your conversations is written to disk until you turn this back off: no messages, transcripts, summaries, traces or indexes. Approvals and signed receipts keep only what was done and when."
-  }), fridayOffRecordFrom(s) && React.createElement(FridayOffRecordElsewhere, null), /*#__PURE__*/React.createElement(StToggle, {
+  }), fridayOffRecordFrom(s) && /*#__PURE__*/React.createElement("div", {
+    role: "note",
+    "data-off-record-notice": "true",
+    style: { fontSize: 11.5, color: 'var(--st-dim)', margin: '-8px 0 12px', lineHeight: 1.5 }
+  }, FRIDAY_OFF_RECORD_NOTICE), fridayOffRecordFrom(s) && React.createElement(FridayOffRecordElsewhere, null), /*#__PURE__*/React.createElement(StToggle, {
     label: "Artifact panel beside the chat",
     value: s.artifact_panel_enabled !== false,
     onChange: () => save({

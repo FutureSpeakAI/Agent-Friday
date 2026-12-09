@@ -25,6 +25,8 @@
 .fs-who[data-state="cloud"] .fs-dot { background: var(--fr-cyan); }
 .fs-who[data-state="down"] { border-color: rgba(255,0,128,0.5); color: var(--fr-deny); }
 .fs-who[data-state="down"] .fs-dot { background: var(--fr-deny); }
+.fs-who[data-state="stalled"] { color: var(--fr-warn); }
+.fs-who[data-state="stalled"] .fs-dot { background: var(--fr-warn); }
 
 .fs-laya { border-color: rgba(167,139,250,0.45); color: var(--fr-violet-soft); border-radius: 999px; }
 .fs-laya .fs-dot { background: var(--fr-violet-soft); }

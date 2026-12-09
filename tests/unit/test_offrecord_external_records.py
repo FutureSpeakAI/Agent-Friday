@@ -272,8 +272,8 @@ def test_the_ui_reads_the_route_and_shows_the_short_line_with_an_expand(source):
     assert "apiFetch('/api/off-record/external')" in comp
     assert "React.createElement('details'" in comp and "React.createElement('summary'" in comp
     assert "d.short" in comp and "d.lines" in comp
-    # Beside the off-the-record notice, and under the Settings switch, only while it is on.
-    assert re.search(r"fridayOffRecordFrom\(agentSettings\)\s*&&\s*React\.createElement\(FridayOffRecordElsewhere, null\)", text)
+    # Beside the off-the-record notice, under the Settings switch, only while it is on.
+    assert re.search(r"FRIDAY_OFF_RECORD_NOTICE[^;]{0,200}fridayOffRecordFrom\(s\)\s*&&\s*React\.createElement\(FridayOffRecordElsewhere, null\)", text, re.S)
     assert re.search(r"fridayOffRecordFrom\(s\)\s*&&\s*React\.createElement\(FridayOffRecordElsewhere, null\)", text)
     # And on the privacy map, as its own section.
     body = text[text.index("function SettingsPrivacyMap("):]

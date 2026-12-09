@@ -40,5 +40,5 @@ def test_off_the_record_says_connected_services_still_keep_records(source):
     assert "can still keep their own records" in m.group(1)
     assert "minimum receipt" in m.group(1)
     # Shown on screen whenever storage is actually off (the same test the chat box
-    # uses), beside its switch.
-    assert re.search(r"fridayOffRecordFrom\(agentSettings\)\s*&&[^;]{0,400}FRIDAY_OFF_RECORD_NOTICE", text, re.S)
+    # uses), beside its switch in Settings > Privacy (Quick Settings is retired).
+    assert re.search(r"fridayOffRecordFrom\(s\)\s*&&[^;]{0,400}FRIDAY_OFF_RECORD_NOTICE", text, re.S)
