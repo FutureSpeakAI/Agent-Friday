@@ -133,19 +133,24 @@ def test_legacy_deep_links_still_land(path):
         "%s: SettingsWS does not resolve aliases" % path.name)
 
 
-def _quick_settings(src: str) -> str:
-    i = src.index("settings-panel ${settingsOpen")
-    return src[i:i + 12000]
-
-
 @UI_FILES
 def test_quick_settings_cannot_switch_on_computer_control(path):
-    qs = _quick_settings(path.read_text(encoding="utf-8"))
-    assert "computer_control_enabled:" not in qs, (
-        "%s: Quick Settings writes computer_control_enabled with no warning "
-        "and no grant status" % path.name)
-    assert "Computer Control" in qs, (
-        "%s: Quick Settings should still point to where Computer Control lives" % path.name)
+    # Quick Settings retired with the UI redesign; the surfaces that replaced it (the top
+    # bar, its status flyout and sidebar in static/friday_shell.js, and Ctrl K) must not
+    # write computer_control_enabled either: only Settings > Privacy, with its warning and
+    # grant status, may.
+    src = path.read_text(encoding="utf-8")
+    assert "settings-panel ${settingsOpen" not in src and "settingsOpen" not in src, (
+        "%s: the Quick Settings panel is back" % path.name)
+    shell = (ROOT / "static" / "friday_shell.js").read_text(encoding="utf-8")
+    assert "computer_control_enabled" not in shell
+    start = src.index("const shellOpenSettings")
+    bar = src[start:src.index("const shellPalette", start)]
+    assert "computer_control_enabled:" not in bar, (
+        "%s: the top bar or sidebar writes computer_control_enabled" % path.name)
+    palette = src[src.index("const settingsCommands"):]
+    palette = palette[:palette.index("];")]
+    assert "computer_control_enabled" not in palette
 
 
 @UI_FILES
