@@ -300,8 +300,39 @@ function bytes(res,body,type,headers={}) {res.writeHead(200,{'Content-Type':type
 function json(res, data, status=200) { const body=JSON.stringify(data);res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Content-Length':Buffer.byteLength(body)});res.end(body); }
 function ok(res, data={}) { json(res,{status:'ok',...data}); }
 function readBody(req) { return new Promise((resolve,reject)=>{let raw='';req.on('data',b=>{raw+=b;if(raw.length>200000){reject(new Error('Request too large'));req.destroy();}});req.on('end',()=>{try{resolve(raw?JSON.parse(raw):{});}catch(e){reject(e);}});req.on('error',reject);}); }
+// The shell's status sources (static/friday_shell.js) and Home's Whose Move
+// (static/friday_whose_move.js), as fictional records. FRIDAY_PREVIEW_SCENE=offline
+// shows the PC offline with work held; anything else shows it online.
+const previewOffline=process.env.FRIDAY_PREVIEW_SCENE==='offline';
+const midnight=(()=>{const d=new Date();d.setHours(0,0,0,0);return Math.floor(d.getTime()/1000);})();
+let heldQueue=previewOffline?[{id:'held-news',kind:'news_refresh',payload:{title:'News refresh'},queued_at:now-1500},{id:'held-summary',kind:'cloud_summary',payload:{title:'Weekly cloud summary'},queued_at:now-900}]:[];
+const sampleApproval={approval_id:'sample-send',kind:'send_email',title:'Send the reply to the editor?',description:'Friday drafted it from your notes.',action_description:'Send one email to Editor (sample)',status:'pending',created_at:now-1200,expires_at:now+86400,payload:{to:'Editor (sample)'},decided_by:null};
+const shellFixtures={
+ '/api/intelligence':{serving:{model:'bonsai2',provider:'local',at:now},routing_mode:'local_first',models:[{id:'bonsai2',label:'Bonsai2',local:true,state:'resident',seat:'reasoning'},{id:'cloud-sample',label:'Cloud sample',local:false,state:'cloud'}]},
+ '/api/laya/settings/status':{routing:{typed:'shadow',spoken:'model',tool_head:'shadow',summary:'Laya watches typed turns and changes nothing (sample).'},turns:{decisions:41,handled:9,asked:2,handed_on:3,unsure:1,by_surface:{}},typed_seats:{},since:null,last:[]},
+ '/api/lanes/activity':{tasks:[{id:'sample-transcribe',source:'local_queue',kind:'transcribe',label:'Transcribing the studio interview',model:'Bonsai2',status:'running',seat_is_local:true,workspace:'media',stoppable:false},{id:'sample-watch',source:'task',kind:'watch',label:'Watching the launch checklist',model:'Bonsai2',status:'waiting',seat_is_local:true,workspace:'workflows',stoppable:false}],running:1,queued:1,count:2},
+ '/api/lanes/needs-you':{count:1,approvals:[],batches:[],singles:[],others:[{id:'sample-choice',kind:'choice',title:'Pick a time for the studio call',body:'3 pm or 4:30 pm tomorrow (sample).',count:1,created_at:now-3000,actions:[],target:{workspace:'calendar'},safety_critical:false,read:false}],summary:'',quiet:[]}
+};
+function previewLedger(){return {status:'ok',entries:[
+ {seq:3,t:now-1800,ts:'',kind:'action',label:'Change to your things',principal:'laya',plain:'Laya filed 9 newsletters into Reading.',fields:{tool:'mail_file',provider:'local',status:'complete'},verified:true},
+ {seq:2,t:now-5400,ts:'',kind:'activity',label:'Activity',principal:'friday',plain:'Friday answered 6 questions from this PC.',fields:{provider:'local',status:'complete'},verified:true},
+ {seq:1,t:now-9000,ts:'',kind:'action',label:'Change to your things',principal:'owner',plain:'Sent 1 email you approved.',fields:{tool:'send_email',provider:'local',status:'complete'},verified:true}
+].filter(e=>e.t>=midnight),count:3};}
+function previewShell(req,res,u){
+ const p=u.pathname, method=req.method;
+ if(p==='/api/approvals/events'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});res.write('data: '+JSON.stringify({type:'snapshot',pending:[sampleApproval],quiet:[]})+'\n\n');return true;}
+ if(p==='/api/system/network-status'&&method==='GET'){json(res,{network:{status:previewOffline?'offline':'online',offline:previewOffline,since:now-1800},offline_auto_local:true,ollama_available:true,queued:heldQueue.length,paused:previewOffline?[{service:'news',what:'Morning news refresh',since:now-1800,skipped:1}]:[]});return true;}
+ if(p==='/api/system/offline-queue'){
+  if(method==='GET'){ok(res,{items:heldQueue,count:heldQueue.length});return true;}
+  if(method==='DELETE'){const id=u.searchParams.get('id');const had=heldQueue.some(x=>x.id===id);heldQueue=heldQueue.filter(x=>x.id!==id);json(res,{status:had?'ok':'not_found',id});return true;}
+ }
+ if(p==='/api/ledger'&&method==='GET'){json(res,previewLedger());return true;}
+ if(method==='GET'&&Object.hasOwn(shellFixtures,p)){ok(res,shellFixtures[p]);return true;}
+ return false;
+}
 function api(req,res,u,b) {
  const p=u.pathname, method=req.method;
+ if(previewShell(req,res,u))return;
  const blocked=()=>json(res,{status:'blocked',message:'This action is not simulated in the design preview. No live action was taken.'},409);
  if(method!=='GET'){
   if(!b||typeof b!=='object'||Array.isArray(b))return json(res,{status:'error',message:'Provide a JSON object for a sample action.'},400);
