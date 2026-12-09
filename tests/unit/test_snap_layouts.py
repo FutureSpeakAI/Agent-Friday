@@ -416,8 +416,10 @@ def _assert_desktop_edge(g, classic=False):
         assert stage and stage["w"] > 0 and stage["h"] > 0, g
         assert stage["y"] == base["y"] + 12, g
         if g["spatial"]["layout"] == "compact":
-            assert stage["x"] == area["x"] == gutter, g
-            assert stage["w"] == area["w"] == g["vw"] - 2 * gutter, g
+            # Compact spans the window below the stage, beside the sidebar when there is one.
+            left = (g.get("sidebarRight") or 0) + gutter
+            assert stage["x"] == area["x"] == left, g
+            assert stage["w"] == area["w"] == g["vw"] - left - gutter, g
             assert area["y"] == stage["y"] + stage["h"] + 16, g
             assert stage["h"] + area["h"] + 16 == base["h"] - 24, g
         else:

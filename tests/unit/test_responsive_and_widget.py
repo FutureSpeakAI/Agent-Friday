@@ -238,6 +238,9 @@ MENU_PROBE = """({label, selector}) => {
                   [r.left + 8, r.bottom - 12], [r.right - 8, r.bottom - 12]].every(p => seen(...p)),
           inViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
           overlapsStage: !!overlapsStage, modal: menu.matches(':modal'),
+          covered: [[r.left + r.width / 2, r.top + 12], [r.left + 8, r.bottom - 12]].map(([x, y]) => {
+            const hit = document.elementFromPoint(x, y);
+            return hit && !menu.contains(hit) ? String(hit.className || hit.tagName).slice(0, 60) : null; }),
           gap: b ? Math.round(r.top - b.bottom) : null};
 }"""
 

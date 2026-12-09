@@ -14872,7 +14872,8 @@ function FWin({
   const vh = () => window.innerHeight || document.documentElement.clientHeight || 800;
   const experienceInset = () => {
     const classes = document.body && document.body.classList;
-    return classes && typeof classes.contains === 'function' && classes.contains('friday-experience-desktop') && vw() >= 760 ? fridayDesktopArea().x : 0;
+    // The redesign's sidebar holds the left edge in Classic too: a free window opens and stays beside it.
+    return classes && typeof classes.contains === 'function' && (classes.contains('friday-experience-desktop') && vw() >= 760 || classes.contains('fs-has-sidebar')) ? fridayDesktopArea().x : 0;
   };
   const clampW = w => Math.max(400, Math.min(w, vw() - experienceInset() - 20));
   const clampH = h => Math.max(280, Math.min(h, vh() - 50));
