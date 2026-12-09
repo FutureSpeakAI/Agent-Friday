@@ -365,11 +365,13 @@ def test_the_switch_asks_before_writing_on_and_writes_off_at_once(source):
     assert not re.search(r"off_record\s*:\s*!", text)
     if source == "index.html":
         assert "onChange: () => fridayToggleOffRecord(!!s.off_record, save)," in text
-        assert "onClick: () => fridayToggleOffRecord(!!agentSettings.off_record, saveAgentSettings)" in text
+        # The quick-settings switch retired with that panel (UI redesign, direction A):
+        # off the record is the first row of Settings > Privacy, so one switch remains.
+        assert text.count("fridayToggleOffRecord(") == 2, "the function and the Privacy switch"
         assert text.count("React.createElement(FridayOffRecordConfirmHost, null)") == 2
     else:
         assert "onChange={()=>fridayToggleOffRecord(!!s.off_record,save)}" in text
-        assert "onClick={()=>fridayToggleOffRecord(!!agentSettings.off_record,saveAgentSettings)}" in text
+        assert text.count("fridayToggleOffRecord(") == 2, "the function and the Privacy switch"
         assert text.count("<FridayOffRecordConfirmHost/>") == 2
 
 

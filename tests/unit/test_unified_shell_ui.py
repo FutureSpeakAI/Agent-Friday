@@ -101,10 +101,21 @@ def test_a_tab_opens_other_workspaces_as_their_own_pages(rel):
 
 # ── in a real browser ─────────────────────────────────────────────────────────
 
+def _status_chip(page):
+    """The "who is answering" chip: in the bar, or, on a narrow window where
+    the bar folds its controls away, inside the "More Friday controls" sheet."""
+    bar_chip = page.locator('[data-testid="friday-top-bar"] [data-testid="shell-who"]')
+    if not bar_chip.count():
+        page.get_by_role("button", name="More Friday controls", exact=True).click()
+    chip = page.locator('[data-testid="shell-who"]')
+    chip.wait_for(state="visible", timeout=10000)
+    return chip
+
+
 def _open_chat(page):
     """The chat button lives in the status flyout (UI redesign 2.1): open the
     "who is answering" chip, then press Chat."""
-    page.click('[data-testid="friday-top-bar"] [data-testid="shell-who"]')
+    _status_chip(page).click()
     fly = page.locator('[data-testid="shell-flyout"]')
     fly.wait_for(timeout=10000)
     fly.get_by_role("button", name="Chat", exact=True).click()

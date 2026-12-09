@@ -343,7 +343,11 @@ class _Site:
             parseFloat(cs.getPropertyValue('--fr-topbar-h')) || 36,
             dock && dock.height ? Math.round(dock.top) : innerHeight,
             left ? {side:'left',w:left} : right ? {side:'right',w:right} : null);
-          return {win: r('.fwin'), snap: w && w.dataset.snap || null, tray: r('.chat-panel.open'),
+          // The redesign's sidebar holds the left edge: windows snap beside it, measured here from its own box.
+          const side = document.body.classList.contains('fs-has-sidebar') && document.querySelector('.fs-sidebar');
+          const sr = side && side.getBoundingClientRect();
+          if (sr && sr.width && sr.right > rawArea.x) { const d = Math.round(sr.right) - rawArea.x; rawArea.x += d; rawArea.w -= d; }
+          return {sidebarRight: sr ? Math.round(sr.right) : null, win: r('.fwin'), snap: w && w.dataset.snap || null, tray: r('.chat-panel.open'),
                   trayLeft: !!document.querySelector('.chat-panel.open.left'), rail: r('.fx-rail'), area, rawArea,
                   topbar: r('[data-testid="friday-top-bar"]'),
                   arrangement: document.body.dataset.fridayHoloArrangement, vw: innerWidth,

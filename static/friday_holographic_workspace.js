@@ -771,7 +771,10 @@
             const gutter = win.innerWidth < 760 ? 8 : 16;
             // A compact chat shares the work region beneath the stage. Its
             // former horizontal reservation must not squeeze that stage out.
-            const base = compact ? { ...area, x:gutter, w:Math.max(1,win.innerWidth-gutter*2) } : { ...area };
+            // The redesign's sidebar (static/friday_shell.js) keeps the left edge in either layout.
+            const side = doc.body.classList.contains('fs-has-sidebar') && doc.querySelector('.fs-sidebar');
+            const sideRight = side ? Math.max(0, Math.round(side.getBoundingClientRect().right)) : 0;
+            const base = compact ? { ...area, x:sideRight+gutter, w:Math.max(1,win.innerWidth-sideRight-gutter*2) } : { ...area };
             if (enabled) {
                 const bar = doc.querySelector('.top-bar'), dock = doc.querySelector('.dock');
                 const barBox = bar?.getBoundingClientRect(), dockBox = dock?.getBoundingClientRect();

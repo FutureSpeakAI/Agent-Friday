@@ -220,8 +220,8 @@ def test_the_avatar_stays_centred_and_visible(desktop, w, h):
 
 MENU_PROBE = """({label, selector}) => {
   // The trigger is the status chip now: its flyout closes once an entry is chosen.
-  const btn = document.querySelector('[data-testid="friday-top-bar"] [data-testid="shell-who"]');
-  if (!btn) return {found: false};
+  // On a narrow window the chip sits in the folded sheet, which closes with the flyout.
+  const btn = document.querySelector('[data-testid="shell-who"]');
   const menu = document.querySelector(selector);
   if (!menu) return {found: true, opened: false};
   const bar = document.querySelector('.top-bar').getBoundingClientRect();
@@ -237,9 +237,20 @@ MENU_PROBE = """({label, selector}) => {
           whole: [[r.left + 8, r.top + 12], [r.right - 8, r.top + 12],
                   [r.left + 8, r.bottom - 12], [r.right - 8, r.bottom - 12]].every(p => seen(...p)),
           inViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
-          overlapsStage: !!overlapsStage, gap: Math.round(r.top - b.bottom),
-          fromLeft: Math.round(r.left - b.left), fromRight: Math.round(r.right - b.right)};
+          overlapsStage: !!overlapsStage, modal: menu.matches(':modal'),
+          gap: b ? Math.round(r.top - b.bottom) : null};
 }"""
+
+
+def _status_chip(page):
+    """The "who is answering" chip: in the bar, or, on a narrow window where
+    the bar folds its controls away, inside the "More Friday controls" sheet."""
+    bar_chip = page.locator('[data-testid="friday-top-bar"] [data-testid="shell-who"]')
+    if not bar_chip.count():
+        page.get_by_role("button", name="More Friday controls", exact=True).click()
+    chip = page.locator('[data-testid="shell-who"]')
+    chip.wait_for(state="visible", timeout=10000)
+    return chip
 
 
 @pytest.mark.parametrize("style", ["simple", "classic"])
@@ -262,7 +273,7 @@ def test_the_top_bar_menus_open_where_they_can_be_seen(desktop, w, h, label, sty
     depth = label == "Depth"
     selector = ".fr-holo-dialog[open]" if depth else ".friday-scene-menu"
     try:
-        desktop.locator('[data-testid="friday-top-bar"] [data-testid="shell-who"]').click()
+        _status_chip(desktop).click()
         fly = desktop.locator('[data-testid="shell-flyout"]')
         fly.wait_for(state="visible")
         fly.get_by_role("button", name=label, exact=True).click()
@@ -272,7 +283,9 @@ def test_the_top_bar_menus_open_where_they_can_be_seen(desktop, w, h, label, sty
         r = desktop.evaluate(MENU_PROBE, {"label": label, "selector": selector})
         context = (style, label, w, r)
         assert r.get("found") and r.get("opened"), context
-        assert r["dropsDown"], context
+        # A menu drops below the bar; Classic's depth dialog is a centred modal
+        # (unchanged from before the redesign), which may cover the bar while open.
+        assert r["dropsDown"] or (depth and style == "classic" and r["modal"]), context
         assert r["inViewport"] and r["visible"] and r["whole"], context
         if style == "simple" and depth:
             assert not r["overlapsStage"], context
