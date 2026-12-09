@@ -259,10 +259,15 @@
         item('today', 'Today', p.onToday, { glyph: '⌂' }),
         item('activity', 'Activity', p.onActivity, { glyph: '◷' })),
       h('div', { className: 'fs-side-label' }, 'Workspaces'),
-      pinned.map(w => item('ws:' + w.id, w.label, () => p.onOpenWorkspace(w.id), {
-        fact: facts[w.id], glyph: (w.label || '?').charAt(0),
-        attrs: { 'data-workspace': w.id, 'data-open': p.openIds && p.openIds.has && p.openIds.has(w.id) ? 'true' : undefined }
-      })),
+      pinned.map(w => {
+        const isOpen = !!(p.openIds && p.openIds.has && p.openIds.has(w.id));
+        return item('ws:' + w.id, w.label, () => p.onOpenWorkspace(w.id), {
+          fact: facts[w.id], glyph: (w.label || '?').charAt(0),
+          // Open is said, not only drawn: a screen reader hears "News, open".
+          attrs: { 'data-workspace': w.id, 'data-open': isOpen ? 'true' : undefined,
+            'aria-label': isOpen ? w.label + (facts[w.id] ? ' ' + facts[w.id] : '') + ', open' : undefined }
+        });
+      }),
       item('all-workspaces', 'All workspaces ›', p.onAllWorkspaces, { glyph: '⋯', attrs: { className: 'fs-nav-item fs-nav-quiet' } }),
       recent.length > 0 && h('div', { className: 'fs-side-label' }, 'Recent'),
       recent.map(c => item('chat:' + c.id, c.title || 'Untitled chat', () => p.onOpenConversation(c.id), { glyph: '·', attrs: { className: 'fs-nav-item fs-nav-chat', title: c.title || 'Untitled chat' } })),

@@ -12989,6 +12989,13 @@ function fridayDesktopArea() {
   const dr = dock && dock.getBoundingClientRect();
   const floor = dr && dr.height ? Math.round(dr.top) : vh;
   const area = fridaySnapArea(vw, vh, top, floor, left ? { side: 'left', w: left } : right ? { side: 'right', w: right } : null);
+  // The redesign's sidebar holds the left edge the dock never did: snap beside it, not under it.
+  const side = document.body && document.body.classList.contains('fs-has-sidebar') && document.querySelector('.fs-sidebar');
+  const sr = side && side.getBoundingClientRect();
+  if (sr && sr.width && sr.right > area.x) {
+    const shift = Math.round(sr.right) - area.x;
+    area.x += shift; area.w = Math.max(1, area.w - shift);
+  }
   const classes = document.body && document.body.classList;
   if (classes && classes.contains('friday-experience-desktop')) {
     const gutter = vw < 760 ? 8 : 16;
@@ -76390,7 +76397,7 @@ function App() {
   window.FridayShell && React.createElement(window.FridayShell.OfflineChip, { net: netState }),
   window.FridayShell && React.createElement(window.FridayShell.LayaChip, { onOpenSettings: shellOpenSettings }),
   /*#__PURE__*/React.createElement(StandaloneApprovals, null), /*#__PURE__*/React.createElement(LocalAiQueueChip, null),
-  window.FridayShell && React.createElement(window.FridayShell.SearchButton, { onOpen: () => setPaletteOpen(true) }),
+  window.FridayShell && !shellChat && React.createElement(window.FridayShell.SearchButton, { onOpen: () => setPaletteOpen(true) }),
   cameraOn && !shellChat && !shellTab && /*#__PURE__*/React.createElement("button", {
     onClick: () => {
       if (cameraOn) {

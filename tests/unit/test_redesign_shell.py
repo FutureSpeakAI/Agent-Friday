@@ -300,3 +300,25 @@ def test_the_sidebar_pins_the_given_list_or_the_six_defaults():
     side = _between(src, "function Sidebar(", "\n  }\n")
     assert "const ids = Array.isArray(p.pinned) ? p.pinned : PINNED;" in side
     assert ".slice(0, PIN_MAX)" in side and "const PIN_MAX = 10;" in src
+
+
+# --- The sidebar holds the left edge; a chat tab has no dead Search; open is said ----------
+
+@pytest.mark.parametrize("src_name", ["index.html", "ui_parts/app.html"])
+def test_snapped_windows_sit_beside_the_sidebar(src_name):
+    src = (ROOT / src_name).read_text(encoding="utf-8")
+    area = _between(src, "function fridayDesktopArea()", "\n}\n")
+    assert "document.querySelector('.fs-sidebar')" in area
+    assert "area.x += shift" in area and "area.w = Math.max(1, area.w - shift)" in area
+
+
+@pytest.mark.parametrize("src_name", ["index.html", "ui_parts/app.html"])
+def test_a_chat_tab_draws_no_search_it_cannot_show(src_name):
+    # The palette renders inside #ui-inner, which a chat tab hides.
+    src = (ROOT / src_name).read_text(encoding="utf-8")
+    assert re.search(r"window\.FridayShell\s*&&\s*!shellChat\s*&&\s*React\.createElement\(window\.FridayShell\.SearchButton", src)
+
+
+def test_an_open_workspace_is_announced_open():
+    side = _between(SHELL.read_text(encoding="utf-8"), "function Sidebar(", "\n  }\n")
+    assert "', open'" in side and "'aria-label': isOpen ?" in side

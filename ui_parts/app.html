@@ -1267,6 +1267,13 @@ function fridayDesktopArea() {
   const dr = dock && dock.getBoundingClientRect();
   const floor = dr && dr.height ? Math.round(dr.top) : vh;
   const area = fridaySnapArea(vw, vh, top, floor, left ? { side: 'left', w: left } : right ? { side: 'right', w: right } : null);
+  // The redesign's sidebar holds the left edge the dock never did: snap beside it, not under it.
+  const side = document.body && document.body.classList.contains('fs-has-sidebar') && document.querySelector('.fs-sidebar');
+  const sr = side && side.getBoundingClientRect();
+  if (sr && sr.width && sr.right > area.x) {
+    const shift = Math.round(sr.right) - area.x;
+    area.x += shift; area.w = Math.max(1, area.w - shift);
+  }
   const classes = document.body && document.body.classList;
   if (classes && classes.contains('friday-experience-desktop')) {
     const gutter = vw < 760 ? 8 : 16;
@@ -32140,7 +32147,7 @@ const fridayBundleBody=id=>(window.FridayBundleFrame&&WS_BY_ID[id]&&WS_BY_ID[id]
         {window.FridayShell&&React.createElement(window.FridayShell.LayaChip,{onOpenSettings:shellOpenSettings})}
         <StandaloneApprovals/>
         <LocalAiQueueChip/>
-        {window.FridayShell&&React.createElement(window.FridayShell.SearchButton,{onOpen:()=>setPaletteOpen(true)})}
+        {window.FridayShell&&!shellChat&&React.createElement(window.FridayShell.SearchButton,{onOpen:()=>setPaletteOpen(true)})}
         {cameraOn&&!shellChat&&!shellTab&&(<button onClick={()=>{if(cameraOn){setCameraControlsOpen(o=>!o)}else{toggleCamera()}}}
           onContextMenu={e=>{e.preventDefault();if(cameraOn){toggleCamera()}else{toggleCamera();}}}
           style={{background:'none',border:'none',color:cameraOn?'#00d4ff':'#bbb',cursor:'pointer',fontSize:14,filter:cameraOn?'drop-shadow(0 0 6px rgba(0,212,255,0.6))':'none'}}
