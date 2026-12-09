@@ -223,6 +223,7 @@
 
   // ── Sidebar ─────────────────────────────────────────────────────────────
   const PINNED = ['messages', 'calendar', 'news', 'code', 'media', 'library'];
+  const PIN_MAX = 10;
 
   // One live fact per pinned workspace, read from what the workspace itself
   // reads. A fact that cannot be read is left out, never guessed.
@@ -240,7 +241,10 @@
 
   function Sidebar(p) {
     const all = Array.isArray(p.workspaces) ? p.workspaces : [];
-    const pinned = PINNED.map(id => all.find(w => w.id === id)).filter(Boolean);
+    // Pinned: the owner's arranged dock when there is one (p.pinned, hidden ones already
+    // left out), else the six defaults. Ten at most; "All workspaces" holds the rest.
+    const ids = Array.isArray(p.pinned) ? p.pinned : PINNED;
+    const pinned = ids.map(id => all.find(w => w.id === id)).filter(Boolean).slice(0, PIN_MAX);
     const facts = useFacts(pinned.map(w => w.id));
     const recent = (Array.isArray(p.conversations) ? p.conversations : [])
       .filter(c => c && c.status !== 'archived').slice()

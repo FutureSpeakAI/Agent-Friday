@@ -270,3 +270,19 @@ def test_the_needs_you_tray_closes_on_escape(src_name):
 
 def test_no_palette_hint_still_points_at_the_top_bar():
     assert "meta: 'Top bar'" not in INDEX
+
+
+# --- The owner's dock choices still count: the sidebar follows them -----------------------
+
+@pytest.mark.parametrize("src_name", ["index.html", "ui_parts/app.html"])
+def test_the_sidebar_is_given_the_owners_dock_arrangement(src_name):
+    src = (ROOT / src_name).read_text(encoding="utf-8")
+    call = _between(src, "React.createElement(window.FridayShell.Sidebar, {", "onNewChat")
+    assert "pinned: dockShape.configured ? dockShape.visible : null" in call
+
+
+def test_the_sidebar_pins_the_given_list_or_the_six_defaults():
+    src = SHELL.read_text(encoding="utf-8")
+    side = _between(src, "function Sidebar(", "\n  }\n")
+    assert "const ids = Array.isArray(p.pinned) ? p.pinned : PINNED;" in side
+    assert ".slice(0, PIN_MAX)" in side and "const PIN_MAX = 10;" in src

@@ -154,6 +154,25 @@ async function page(browser, port, w, h) {
     await check('no page errors at 1440', async () => { assert.deepEqual(errors, []); });
     await p.close();
 
+    await check('the sidebar follows the owner\'s dock: their order, never a hidden one', async () => {
+      const q = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+      await q.addInitScript(() => { localStorage.setItem('friday.display-style.v1', 'simple'); });
+      await q.route(/\/api\/settings(\?|$)/, async route => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const r = await route.fetch(); const d = await r.json();
+        const s = d.settings || d;
+        s.dock_custom = { order: ['library', 'messages', 'news', 'calendar'], hidden: ['news'] };
+        await route.fulfill({ response: r, json: d });
+      });
+      await q.goto('http://127.0.0.1:3195/');
+      await q.waitForSelector('[data-testid="shell-sidebar"] [data-workspace]', { timeout: 30000 });
+      await q.waitForTimeout(1500);
+      const ids = await q.locator('[data-testid="shell-sidebar"] [data-workspace]').evaluateAll(els => els.map(e => e.dataset.workspace));
+      assert.deepEqual(ids.slice(0, 3), ['library', 'messages', 'calendar'], 'their order first: ' + ids);
+      assert.ok(!ids.includes('news'), 'news is hidden: ' + ids);
+      assert.ok(ids.length <= 10, 'ten at most');
+      await q.close();
+    });
     const narrow = await page(browser, 3195, 1280, 800);
     await check('the bar never overflows at 1280', async () => {
       const m = await narrow.p.evaluate(() => { const b = document.querySelector('[data-testid="friday-top-bar"]'); return { sw: b.scrollWidth, cw: b.clientWidth, over: b.dataset.overflowCount || '0' }; });

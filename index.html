@@ -76075,6 +76075,9 @@ function App() {
   };
   const shellSidebar = shellSidebarShown && React.createElement(window.FridayShell.Sidebar, {
     workspaces: WS.filter(w => !fridayWsHeld(w.id)),
+    // The owner's dock choices (Settings > Appearance, or "show/hide X" by asking) shape
+    // the sidebar too: their order once they have arranged it, never a hidden one.
+    pinned: dockShape.configured ? dockShape.visible : null,
     conversations: convList,
     openIds: openWins,
     current: !experienceDesktop && focusWin ? 'ws:' + focusWin : experienceEnabled && experienceDesktop ? 'today' : null,
