@@ -964,17 +964,29 @@ def _call_ollama(messages, system=None, model=None, max_tokens=None,
         if pinned and not model:
             raise RuntimeError("The assigned local provider has no model")
 
+    # A step the owner asks to think deeply about goes to the plan's leased
+    # deep-thinking model for this one call, and FridayWeaver is put back when
+    # it ends (the lease below; services/heavy_turn.deep_step_model says when).
+    # Decided BEFORE the local-only guards, so they judge the model that will
+    # answer, and also the one a refused lease falls back to.
+    from agent_friday.services import heavy_turn as _heavy
+    _asked_model = model
+    _deep = _heavy.deep_step_model(messages, model, pinned=pinned is not None)
+    if _deep:
+        model = _deep
+
     # An Ollama "-cloud" tag is relayed to ollama.com by the local daemon: a
     # cloud call, refused inside a local-only run before anything is sent.
     from agent_friday.services.local_only_guard import refuse_if_active as _refuse_cloud
-    _refuse_cloud(pinned or "ollama-local", str(model or ""))
-    # The owner's global Local only mode holds for a cloud-relayed tag too.
     from agent_friday.services.local_only_guard import (
         CloudRefused as _CloudRefused, routing_mode as _routing_mode)
-    if _is_cloud_model_tag(str(model or "")) and _routing_mode() == "local_only":
-        raise _CloudRefused(
-            "routing mode is local_only, so it will not call the "
-            "cloud-relayed model %s" % model)
+    for _m in dict.fromkeys((model, _asked_model)):
+        _refuse_cloud(pinned or "ollama-local", str(_m or ""))
+        # The owner's global Local only mode holds for a cloud-relayed tag too.
+        if _is_cloud_model_tag(str(_m or "")) and _routing_mode() == "local_only":
+            raise _CloudRefused(
+                "routing mode is local_only, so it will not call the "
+                "cloud-relayed model %s" % _m)
 
     # There is deliberately NO seat gate here. A gate that re-checks every
     # tool-using dispatch and, on a red/ungated model, silently substitutes a
@@ -1010,8 +1022,23 @@ def _call_ollama(messages, system=None, model=None, max_tokens=None,
     # Deep thinking on a model the plan LEASES has no server until the turn
     # takes the arbiter's heavy_turn lease (parks FridayWeaver, loads it,
     # restores FridayWeaver after). services/heavy_turn.py says why.
-    from agent_friday.services import heavy_turn as _heavy
-    _heavy_lease = _heavy.take_if_needed(model) if (model and pinned is None) else None
+    try:
+        _heavy_lease = _heavy.take_if_needed(model) if (model and pinned is None) else None
+    except _heavy.HeavyTurnUnavailable as _no_deep:
+        if not _deep:
+            raise
+        # The owner asked for a deep step and the deep model cannot start: the
+        # step stays on FridayWeaver, which is told why so the answer can say so.
+        model, _deep, _heavy_lease = _asked_model, None, None
+        _seat_notice = (_tbud.DELIBERATION_NUDGE
+                        if _tbud.looks_like_reasoning_model(model or "") else None)
+        system = ((system or "") + "\n\n[DEEP THINKING UNAVAILABLE] The owner asked for "
+                  "deep thinking, but it could not start: %s Answer yourself, and say in "
+                  "one sentence that the deep-thinking model could not start." % _no_deep)
+    if _deep:
+        orb_label = _heavy.handoff_label(_deep)
+        print("  [deep-step] the owner asked for deep thinking: %s answers this step, "
+              "%s is back after" % (_deep, _asked_model), flush=True)
     try:
         if model:
             _oai_local = pinned if pinned_adapter == "openai-compatible" else None
@@ -1093,6 +1120,15 @@ def _call_ollama(messages, system=None, model=None, max_tokens=None,
     # voice surface that was never handed its declarations, arriving by a
     # different route, so it must be as loud as any other missing capability.
     oai_tools = None
+    # Answer from the results, and have read_skill when a skill matched
+    # (services/local_grounding). This is the path FridayWeaver's own turns
+    # take; _call_openai's local branch does the same.
+    if tools:
+        try:
+            from agent_friday.services import local_grounding as _lg
+            system, tools = _lg.prepare(system, tools, messages)
+        except Exception:
+            _log.exception("local grounding note was not added")
     if tools:
         try:
             from agent_friday.routing.model_router import anthropic_to_openai_tools
@@ -1979,6 +2015,14 @@ def _call_openai(messages, system=None, model=None, max_tokens=None,
                 system = (system or "") + "\n[SEAT] " + _fit_note
         except Exception:
             pass
+        # Answer from the results, and have read_skill when a skill matched
+        # (services/local_grounding: live 12-07 FridayWeaver counted a capped
+        # list and invented a line count).
+        try:
+            from agent_friday.services import local_grounding as _lg
+            system, tools = _lg.prepare(system, tools, messages)
+        except Exception:
+            _log.exception("local grounding note was not added")
 
     # Convert Anthropic tool schemas → OpenAI function-tool schemas.
     # See the identical block on the local path: a swallowed failure here ships

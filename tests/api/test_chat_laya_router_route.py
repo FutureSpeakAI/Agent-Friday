@@ -46,6 +46,11 @@ def wired(monkeypatch, patch_app, tmp_path):
     patch_app("_build_context_prompt", _fake_context)
     patch_app("_index_chat_turn", lambda *a, **k: None)
     monkeypatch.setattr(lr, "log_path", lambda: tmp_path / "router.jsonl")
+    # The typed-routing setting is the owner's (D1/L2): it counts as far as the owner's press recorded it.
+    # These tests are about routing, so the press is recorded as "laya" (test_laya_typed_shadow.py holds the rule).
+    from agent_friday.services import guarded_settings as _gs
+    monkeypatch.setattr(_gs, "owner_choice", lambda key, block=False: "laya")
+    monkeypatch.setattr(_gs, "follow_file", lambda *a, **k: None)
     monkeypatch.setattr(lr, "warm", lambda: None)
     return settings
 

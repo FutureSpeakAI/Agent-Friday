@@ -51,12 +51,28 @@ def test_the_approval_check_and_safe_writes_never_show_act(home, monkeypatch):
 
 def test_modes_follow_the_settings_that_exist(home, monkeypatch):
     monkeypatch.setattr("agent_friday.services.laya_safe_writes.mode", lambda: "off")
+    # Typed routing counts as far as the owner's press recorded it (D1/L2): the press is recorded as "laya" here.
+    monkeypatch.setattr("agent_friday.services.guarded_settings.owner_choice", lambda key, block=False: "laya")
+    monkeypatch.setattr("agent_friday.services.guarded_settings.follow_file", lambda *a, **k: None)
     rows = {r["id"]: r["mode"] for r in ls.modes({"voice_tool_routing": "model", "chat_tool_routing": "laya",
                                                    "laya_tool_head": "on", "voice_live_reflex": "off",
                                                    "laya_personal_learning": False})}
     assert rows["voice_routing"] == "off" and rows["chat_routing"] == "act"
     assert rows["tool_head"] == "act" and rows["live_reflex"] == "off" and rows["personal_learning"] == "off"
     assert rows["calibration"] == "shadow" and rows["bars"] == "off"
+
+
+def _typed_row(value):
+    return {r["id"]: r["mode"] for r in ls.modes({"chat_tool_routing": value})}["chat_routing"]
+
+
+def test_typed_routing_shows_shadow_and_only_what_the_owners_press_recorded(home, monkeypatch):
+    monkeypatch.setattr("agent_friday.services.guarded_settings.follow_file", lambda *a, **k: None)
+    recorded = ["laya"]
+    monkeypatch.setattr("agent_friday.services.guarded_settings.owner_choice", lambda key, block=False: recorded[0])
+    assert [_typed_row(v) for v in ("laya", "shadow", "model", "")] == ["act", "shadow", "off", "off"]
+    recorded[0] = "model"                       # a file that says laya with no press behind it
+    assert [_typed_row(v) for v in ("laya", "shadow")] == ["off", "off"]
 
 
 # ── report card from the decision log ────────────────────────────────────────

@@ -90,6 +90,56 @@ def _is_within(path: Path, root: Path) -> bool:
         return False
 
 
+def home_relative(raw: str) -> str:
+    """A relative path, as the owner says it ("Documents/MVP Fixtures/notes.txt"),
+    is a path in the owner's home, not in Friday's working folder.
+
+    Live 12-07 (offline acceptance checks 3b and 5): FridayWeaver passed
+    exactly that and read_file resolved it against the server's folder, so a
+    real file came back as off limits. A searchable root's own name leads the
+    way when it starts the path ("documents/x" is that root's x), else the
+    home. Absolute, ~, drive, share and device paths are returned unchanged;
+    every result is still judged by path_policy where it is used."""
+    s = str(raw or "").strip()
+    if (not s or s.startswith(("~", "\\\\", "//", "\\")) or os.path.isabs(s)
+            or (len(s) > 1 and s[1] == ":")):
+        return s
+    parts = s.replace("\\", "/").split("/", 1)
+    try:
+        roots = _configured_roots()
+        key = parts[0].strip().lower()
+        if key in roots:
+            base = roots[key]
+            return str(base / parts[1]) if len(parts) > 1 and parts[1] else str(base)
+        from agent_friday.core import HOME
+        return str(Path(HOME) / s)
+    except Exception:
+        return s
+
+
+def unique_by_name(name: str, budget_s: float = 1.5) -> Path | None:
+    """The one file in the searchable roots called exactly `name`, or None
+    (none, more than one, or the walk ran out of time).
+
+    A model that found invoice_02.txt with search_files often asks read_file
+    for the bare name (live 12-07, offline acceptance check 5). A bare name
+    with exactly one owner is that file; with two it is a question, and the
+    read fails as before. The same walk as search_files: vault, key material
+    and off-limits folders are never entered."""
+    want = str(name or "").strip()
+    if not want or any(c in want for c in "/\\:") or want in (".", ".."):
+        return None
+    deadline = time.monotonic() + budget_s
+    budget = {"scanned": 0, "truncated": False}
+    hits = []
+    for fp in _walk(list(_configured_roots().values()), deadline, budget):
+        if fp.name.lower() == want.lower():
+            hits.append(fp)
+            if len(hits) > 1:
+                return None
+    return hits[0] if hits and not budget["truncated"] else None
+
+
 def _resolve_root(root_arg: str | None) -> tuple[list[Path], str | None]:
     """Returns (roots_to_search, error_message). error_message is set (and
     roots empty) when `root_arg` names something outside the searchable set —
@@ -102,9 +152,10 @@ def _resolve_root(root_arg: str | None) -> tuple[list[Path], str | None]:
     if key in configured:
         return [configured[key]], None
     # Accept an explicit path too, as long as it resolves inside one of the
-    # configured roots — no arbitrary filesystem traversal via this verb.
+    # configured roots — no arbitrary filesystem traversal via this verb. A
+    # relative one ("Documents/MVP Fixtures/Invoices") is in the owner's home.
     try:
-        p = Path(root_arg).expanduser().resolve()
+        p = Path(home_relative(root_arg)).expanduser().resolve()
         if any(_is_within(p, r) for r in configured.values()):
             return [p], None
     except Exception:
@@ -189,6 +240,84 @@ def _row(p: Path, snippet: str | None = None) -> dict:
     return row
 
 
+def count_note(matched: int, shown: int, truncated: bool, what: str = "files") -> str:
+    """One plain sentence a model can quote instead of counting rows.
+
+    The rows are capped at `limit`, so counting them answers "how many" with
+    the cap (live 12-07: FridayWeaver said 20 Desktop items, the cap, when
+    there were 18). This says what the rows are a part of."""
+    one = what[:-1] if what.endswith("s") else what
+    noun = lambda n: one if n == 1 else what
+    if truncated:
+        return (f"At least {matched} {noun(matched)} matched before the search ran out of time "
+                f"(not a total); {shown} shown.")
+    if shown < matched:
+        return (f"{matched} {noun(matched)} matched; showing the first {shown} "
+                f"(the list is capped at {shown}, so {shown} is not the total).")
+    return f"{matched} {noun(matched)} matched; all {shown} shown." if matched else f"No {what} matched."
+
+
+def _hidden(entry) -> bool:
+    if entry.name.startswith("."):
+        return True
+    try:  # Windows hidden/system (desktop.ini, thumbs.db): Explorer does not show them
+        return bool(entry.stat(follow_symlinks=False).st_file_attributes & 0x6)
+    except AttributeError:
+        return False
+    except OSError:
+        return True
+
+
+def _off_limits(p: Path) -> bool:
+    """The walk's own rule (see _walk): judged on where the path really is."""
+    try:
+        from agent_friday.services import path_policy as _pp
+        real = p.resolve(strict=False)
+        return (not any(_pp._within(real, d) for d in _pp.output_dirs())
+                and bool(_pp.off_limits_reason(real, "read")))
+    except Exception:
+        return True
+
+
+def folder_counts(folder: Path, deadline: float | None = None) -> dict | None:
+    """What sits DIRECTLY in `folder`, counted, as a file browser shows it.
+
+    search_files walks into subfolders, so its matches are not "what is on my
+    Desktop". When a search names one folder, this answers that question
+    exactly. Hidden and system entries are left out, as Explorer does; the
+    vault, key material and anything the walk may not enter are never counted,
+    and a folder the walk may not enter is not counted at all."""
+    files = folders = 0
+    if _off_limits(folder):
+        return None
+    try:
+        vroot = _vault_root()
+        with os.scandir(folder) as it:
+            for e in it:
+                if deadline is not None and time.monotonic() > deadline:
+                    return None
+                if _hidden(e):
+                    continue
+                p = Path(e.path)
+                if _is_within(p, vroot) or _cred.check(p, sniff=False) or _off_limits(p):
+                    continue
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        folders += 1
+                    elif e.is_file(follow_symlinks=False):
+                        files += 1
+                except OSError:
+                    continue
+    except OSError:
+        return None
+    n = files + folders
+    plural = lambda k, w: f"{k} {w}{'' if k == 1 else 's'}"
+    return {"folder": str(folder), "items": n, "files": files, "folders": folders,
+            "count": (f"{folder.name or folder} holds {plural(n, 'item')} directly: "
+                      f"{plural(files, 'file')} and {plural(folders, 'folder')} "
+                      f"(hidden and system files not counted).")}
+
+
 def search_files(query: str = "", root: str | None = None,
                   content_query: str = "", newest_first: bool = True,
                   limit: int = _DEFAULT_LIMIT) -> dict:
@@ -219,8 +348,17 @@ def search_files(query: str = "", root: str | None = None,
             candidates.append((score, path))
     candidates.sort(key=lambda t: (-t[0], -t[1].stat().st_mtime if newest_first else 0))
     rows = [_row(p) for _, p in candidates[:limit]]
+    # A search of one named folder also says what is directly in it: the
+    # matches include files inside its subfolders, which is not the answer to
+    # "how many things are on my Desktop".
+    here = folder_counts(roots[0], deadline) if root and len(roots) == 1 else None
     return {
-        "query": query, "results": rows, "scanned": budget["scanned"],
+        **({"in_this_folder": here} if here else {}),
+        "query": query,
+        # The count first, so a reader that stops early still has it.
+        "count": count_note(len(candidates), len(rows), budget["truncated"]),
+        "matched": len(candidates), "shown": len(rows),
+        "results": rows, "scanned": budget["scanned"],
         "truncated": budget["truncated"],
         "roots_searched": [str(r) for r in roots],
         "vault": _vault_note(),
@@ -292,7 +430,9 @@ def _search_content(roots, query, content_query, newest_first, limit, deadline, 
     candidates.sort(key=lambda t: -t[0].stat().st_mtime if newest_first else 0)
     rows = [_row(p, snippet=s) for p, s in candidates[:limit]]
     out = {
-        "query": query, "content_query": content_query, "results": rows,
+        "query": query, "content_query": content_query,
+        "count": count_note(len(candidates), len(rows), budget["truncated"]),
+        "matched": len(candidates), "shown": len(rows), "results": rows,
         "scanned": budget["scanned"], "examined": examined,
         "truncated": budget["truncated"],
         "roots_searched": [str(r) for r in roots],

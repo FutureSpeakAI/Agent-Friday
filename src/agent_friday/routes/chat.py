@@ -2971,10 +2971,13 @@ def chat():
         # its whole catalogue. Unchosen, or a turn that is not the owner's own
         # short line, never reaches the router. The owner mark of the voice
         # router is not given here: a typed "quiet until morning" is a card.
+        # In shadow (D1) the router runs and logs her pick, nothing she picks
+        # runs, and after the model's own turn record_shadow puts her pick
+        # beside the tools the model called.
         _laya_tr = _laya_entry = None
         try:
             from agent_friday.services import chat_tool_routing as _ctr
-            if _ctr.enabled(settings) and messages and messages[-1].get('role') == 'user':
+            if _ctr.active(settings) and messages and messages[-1].get('role') == 'user':
                 from agent_friday.services import off_record as _off_laya
                 _laya_tr = _ctr.decide(
                     message, data, settings=settings, local=_routed_local,
@@ -2991,7 +2994,7 @@ def chat():
                 _laya_entry = _ctr.run(_laya_tr, session_ctx=_sess_ctx, pii_lookup=pii_lookup)
                 if _laya_entry is not None:
                     _ctr.attach_block(messages, _ctr.result_block(_laya_tr, _laya_entry))
-            if _laya_tr is not None:
+            if _laya_tr is not None and _laya_tr.action != 'shadow':
                 _ctr.record(_turn_id, _laya_tr,
                             ran=(_laya_entry or {}).get('name'),
                             outcome=('ran' if _laya_entry is not None
@@ -3229,6 +3232,8 @@ def chat():
 
         if _laya_entry is not None:
             tool_trace = [_laya_entry] + list(tool_trace or [])
+        if _laya_tr is not None and _laya_tr.action == 'shadow':
+            _ctr.record_shadow(_laya_tr, tool_trace)
 
         # ── FR-2: tool-call integrity — scan for fabricated bracket-syntax
         # pseudo-tool-calls (e.g. [query_calendar], [search_email(...)])
