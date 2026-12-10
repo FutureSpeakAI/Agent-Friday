@@ -116,9 +116,16 @@ def test_voice_off_this_desk_can_still_decline(store):
 def test_voice_on_this_desk_approves_as_before(store):
     from agent_friday.services import agent
     card = _card("v-on")
+    # Stephen 12-08: a risky card needs a device unlock, so the voice approves only a card that changes
+    # nothing outside Friday; the risky one ("send the test message") stays pending.
+    inside = ap.create_approval(kind="desk_test_card", subject_type="desk_test", subject_id="v-on-inside",
+                                title="A test card", action_description="tidy the test notes",
+                                action_class="internal", force_gate=True)
     tok = _in_voice_call(True)
     try:
         rec, won = ap.decide_with_outcome(card["approval_id"], "approve", decided_by="owner:/voice/")
+        assert won is False and rec["status"] == "pending" and rec.get("unlock_refused")
+        rec, won = ap.decide_with_outcome(inside["approval_id"], "approve", decided_by="owner:/voice/")
     finally:
         agent._CURRENT_TOOL_CONTEXT.reset(tok)
     assert won is True and rec["status"] == "approved" and rec["decided_source"] == "voice"

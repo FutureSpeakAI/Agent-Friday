@@ -18,6 +18,10 @@ from agent_friday.tv_gateway import app as gateway
 from agent_friday.tv_gateway import pairing, tls
 from tests.desk_press_support import pressed, voice_call_on_this_desk
 
+# Stephen 12-08: a risky card needs a device unlock. A device-right card is classed risky, so the owner's
+# press is confirmed with Windows Hello (a synthetic Verified, tests/conftest).
+pytestmark = pytest.mark.usefixtures("hello_verified")
+
 
 def tv_key():
     k = ec.generate_private_key(ec.SECP256R1())

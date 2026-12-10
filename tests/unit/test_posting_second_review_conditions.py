@@ -97,6 +97,17 @@ def adapter():
     return a
 
 
+# Stephen 12-08: a risky card needs a device unlock, so the owner approves a post on the unlocked phone.
+_UNLOCK = {}
+
+
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_device):
+    _UNLOCK["by"] = unlocked_device
+    yield
+    _UNLOCK.clear()
+
+
 def _cards(post_id):
     return [r for r in ap.list_approvals(kind="governed_action")
             if (r.get("payload") or {}).get("post_id") == post_id]
@@ -115,7 +126,7 @@ def _approved(post_id, decided_hours_ago):
     cards = _cards(post_id)
     assert len(cards) == 1, cards
     aid = cards[0]["approval_id"]
-    ap.decide(aid, "approve", decided_by="owner")
+    ap.decide(aid, "approve", decided_by=_UNLOCK["by"])
     recs = ap._read_store()
     for r in recs:
         if r.get("approval_id") == aid:
@@ -210,7 +221,7 @@ def test_posting_a_late_post_now_does_not_make_its_old_approval_count(adapter):
     assert len(fresh) == 1 and fresh[0]["status"] == "pending", _cards(late["id"])
 
     # Approving the card that asks now sends it, once.
-    ap.decide(fresh[0]["approval_id"], "approve", decided_by="owner")
+    ap.decide(fresh[0]["approval_id"], "approve", decided_by=_UNLOCK["by"])
     pub.tick()
     assert adapter.publish_calls == 1
     assert adapter.published[0]["body"] == LATE

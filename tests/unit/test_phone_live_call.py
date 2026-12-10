@@ -98,7 +98,7 @@ def test_speaking_over_friday_clears_the_queued_audio(phone_home):
     assert ws.sent[-1]["event"] == "clear"
 
 
-def test_the_caller_hears_when_the_owner_decides(phone_home, quiet, monkeypatch):
+def test_the_caller_hears_when_the_owner_decides(phone_home, quiet, monkeypatch, unlocked_device):
     ws, eng = FakeWS(), FakeEngine()
     t = [0.0]
     bridge = L.CallBridge(ws, engine=eng, vad=OneShotVAD(), threaded=False,
@@ -107,7 +107,8 @@ def test_the_caller_hears_when_the_owner_decides(phone_home, quiet, monkeypatch)
     for _ in range(3):
         bridge.handle(_media())
     monkeypatch.setattr(approvals, "_HOOKS", {})
-    approvals.decide(bridge.asks[0], "approve")
+    # Stephen 12-08: a risky card needs a device unlock; the booking is approved on the unlocked phone.
+    approvals.decide(bridge.asks[0], "approve", decided_by=unlocked_device)
     t[0] = 10.0
     bridge.speaking_until = 0
     bridge.handle(_media())

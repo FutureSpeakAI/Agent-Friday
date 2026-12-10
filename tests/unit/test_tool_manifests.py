@@ -18,6 +18,10 @@ import pytest
 from agent_friday import core
 from agent_friday.services import agent, approvals
 
+# Stephen 12-08: a risky card needs a device unlock. The tool-manifest card is classed risky, so each press
+# on this PC here is confirmed with Windows Hello (a synthetic Verified, tests/conftest).
+pytestmark = pytest.mark.usefixtures("hello_verified")
+
 TOOLS = [
     {"name": "get_balance", "description": "Read the balance",
      "inputSchema": {"type": "object", "properties": {}}},

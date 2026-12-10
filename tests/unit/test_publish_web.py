@@ -279,11 +279,12 @@ def posted(monkeypatch):
     return msgs
 
 
-def test_approving_the_card_publishes_to_this_pc_with_a_receipt(receipts, posted, tmp_path):
+def test_approving_the_card_publishes_to_this_pc_with_a_receipt(receipts, posted, tmp_path, unlocked_device):
     pw.register()
     rec = _md("Letter")
     card = pw.request_publish(CID, rec["id"], adapter="this_pc")["approval"]
-    approvals.decide(card["approval_id"], "approve")
+    # Stephen 12-08: a risky card needs a device unlock; publishing is approved on the unlocked phone.
+    approvals.decide(card["approval_id"], "approve", decided_by=unlocked_device)
     site = tmp_path / "published" / "letter"
     assert (site / "index.html").exists() and (site / "source.md").exists()
     idx = pw.list_published()
@@ -307,15 +308,15 @@ def test_denying_publishes_nothing(receipts, posted, tmp_path):
     assert posted and "not published" in posted[-1][1]["text"].lower()
 
 
-def test_republish_is_a_new_version_and_unpublish_removes_the_files(receipts, posted, tmp_path):
+def test_republish_is_a_new_version_and_unpublish_removes_the_files(receipts, posted, tmp_path, unlocked_device):
     pw.register()
     rec = _md("Letter", "one\n")
     c1 = pw.request_publish(CID, rec["id"])["approval"]
-    approvals.decide(c1["approval_id"], "approve")
+    approvals.decide(c1["approval_id"], "approve", decided_by=unlocked_device)
     art.edit(CID, rec["id"], "two\n")
     c2 = pw.request_publish(CID, rec["id"])["approval"]
     assert c2["approval_id"] != c1["approval_id"]
-    approvals.decide(c2["approval_id"], "approve")
+    approvals.decide(c2["approval_id"], "approve", decided_by=unlocked_device)
     idx = pw.list_published()
     assert len(idx) == 1 and idx[0]["version"] == 2
     assert "two" in (tmp_path / "published" / "letter" / "index.html").read_text(encoding="utf-8")
@@ -325,12 +326,12 @@ def test_republish_is_a_new_version_and_unpublish_removes_the_files(receipts, po
     assert pw.unpublish("letter") is False
 
 
-def test_a_forged_card_without_a_staged_bundle_publishes_nothing(receipts, posted, tmp_path):
+def test_a_forged_card_without_a_staged_bundle_publishes_nothing(receipts, posted, tmp_path, unlocked_device):
     pw.register()
     card = approvals.create_approval(kind="publish_web", subject_type="artifact", subject_id="x/y@v1/this_pc/evil",
                                      title="Publish", payload={"adapter": "this_pc", "slug": "evil", "staging": "nope",
                                                                "conversation_id": CID}, force_gate=True)
-    approvals.decide(card["approval_id"], "approve")
+    approvals.decide(card["approval_id"], "approve", decided_by=unlocked_device)
     assert not (tmp_path / "published" / "evil").exists()
     assert receipts == []
 

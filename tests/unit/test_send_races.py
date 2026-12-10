@@ -74,9 +74,20 @@ def mail(tmp_path, monkeypatch):
     _Msgs.boom = None
 
 
+# Stephen 12-08: a risky card needs a device unlock, so each send here is approved on the unlocked phone.
+_UNLOCK = {}
+
+
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_device):
+    _UNLOCK["by"] = unlocked_device
+    yield
+    _UNLOCK.clear()
+
+
 def _approved(to="someone@example.test", subject="Hello", body="Synthetic body."):
     aid = gs.request_send(to=to, subject=subject, body=body)["approval_id"]
-    approvals.decide(aid, "approve")
+    approvals.decide(aid, "approve", decided_by=_UNLOCK["by"])
     return aid
 
 
@@ -205,7 +216,7 @@ def test_two_approved_texts_of_one_card_at_once_send_one(phone_home, fake_twilio
     out = service.request_sms(to=STRANGER, body="running late",
                               owner_instruction="text 512-555-0199")  # pragma: allowlist secret
     monkeypatch.setattr(approvals, "_HOOKS", {})
-    approvals.decide(out["approval_id"], "approve")
+    approvals.decide(out["approval_id"], "approve", decided_by=_UNLOCK["by"])
     real = service.checkpoint
     inner = []
 
@@ -276,7 +287,7 @@ def test_one_approved_card_lets_one_call_through_even_when_two_read_it_at_once(m
     v = ag8.authorize_external("synthetic_action", detail, requested_by="synthetic")
     assert v.action == "card"
     card = [a for a in approvals.list_approvals(status="pending") if a.get("kind") == "governed_action"][0]
-    approvals.decide(card["approval_id"], "approve")
+    approvals.decide(card["approval_id"], "approve", decided_by=_UNLOCK["by"])
     stale = approvals.get_approval(card["approval_id"])          # both callers read this copy
     monkeypatch.setattr(approvals, "find_for_subject", lambda *a, **k: dict(stale))
     first = ag8.authorize_external("synthetic_action", detail, requested_by="synthetic")

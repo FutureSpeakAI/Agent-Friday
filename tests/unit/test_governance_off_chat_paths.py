@@ -225,7 +225,7 @@ def test_office_edits_to_a_document_friday_did_not_make_are_outward(tmp_path, mo
 
 # ── Mail ────────────────────────────────────────────────────────────────────
 
-def test_an_approved_email_is_held_when_the_claws_check_fails(tmp_path, monkeypatch):
+def test_an_approved_email_is_held_when_the_claws_check_fails(tmp_path, monkeypatch, unlocked_device):
     from agent_friday.services import gmail_send as gs
     from agent_friday.services import google_accounts as ga
     sent = []
@@ -253,7 +253,7 @@ def test_an_approved_email_is_held_when_the_claws_check_fails(tmp_path, monkeypa
     monkeypatch.setattr(dg, "EVENTS_PATH", tmp_path / "dissent_events.jsonl")
 
     aid = gs.request_send(to="someone@example.com", subject="Hi", body="Body.")["approval_id"]
-    approvals.decide(aid, "approve", decided_by="owner")
+    approvals.decide(aid, "approve", decided_by=unlocked_device)   # Stephen 12-08: after a device unlock
     monkeypatch.setattr(action_gate, "verify_claws", lambda: (False, "tampered"))
     with pytest.raises(gs.SendRefused):
         gs.send(aid)
@@ -324,7 +324,7 @@ def test_a_live_call_turn_uses_the_gated_system_prompt(monkeypatch):
 
 # ── Social posts ────────────────────────────────────────────────────────────
 
-def test_a_rewritten_recurring_post_waits_for_a_card(tmp_path, monkeypatch):
+def test_a_rewritten_recurring_post_waits_for_a_card(tmp_path, monkeypatch, unlocked_device):
     from agent_friday.services import content_pipeline as cpl
     from agent_friday.services import platforms as preg
     from agent_friday.services import publisher as pub
@@ -354,7 +354,7 @@ def test_a_rewritten_recurring_post_waits_for_a_card(tmp_path, monkeypatch):
     first = [a for a in approvals.list_approvals() if a.get("kind") == "governed_action"
              and (a.get("payload") or {}).get("post_id") == parent["id"]]
     assert first and "The approved words." in first[0]["description"]
-    approvals.decide(first[0]["approval_id"], "approve", decided_by="owner")
+    approvals.decide(first[0]["approval_id"], "approve", decided_by=unlocked_device)   # after a device unlock
     out = pub.tick(now="2026-07-01T09:06:00Z")
     assert out["outcomes"] == {"confirmed": 1}, out
     assert adapter.publish_calls == 1
@@ -371,7 +371,7 @@ def test_a_rewritten_recurring_post_waits_for_a_card(tmp_path, monkeypatch):
     pending = [a for a in approvals.list_approvals() if a.get("kind") == "governed_action"]
     assert pending and "Words nobody approved" in pending[0]["description"]
 
-    approvals.decide(pending[0]["approval_id"], "approve", decided_by="owner")
+    approvals.decide(pending[0]["approval_id"], "approve", decided_by=unlocked_device)   # after a device unlock
     import time as _t
     from datetime import datetime, timezone
     after_recheck = datetime.fromtimestamp(_t.time() + pub.DECISION_RECHECK_S + 60,

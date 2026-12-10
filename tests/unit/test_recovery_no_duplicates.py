@@ -350,7 +350,7 @@ def _resend_cards(gs, aid):
 
 @pytest.mark.parametrize("kill", sorted(_MAIL_KILLS))
 def test_a_held_mail_row_cut_off_mid_send_is_never_lost_silently_nor_sent_twice(
-        tmp_path, boot, monkeypatch, kill):
+        tmp_path, boot, monkeypatch, kill, unlocked_device):
     aid = _run_killed(tmp_path, _MAIL_CARD + _MAIL_KILLS[kill] + "gs._tick()\n", kill)
     rows = json.loads((tmp_path / "held.json").read_text(encoding="utf-8"))
     assert [(r["approval_id"], r.get("state")) for r in rows] == [(aid, "sending")]   # kept, marked
@@ -390,8 +390,9 @@ def test_a_held_mail_row_cut_off_mid_send_is_never_lost_silently_nor_sent_twice(
     _tick_due(gs)
     assert sum(_reached(tmp_path).values()) == (1 if went else 0)
     if not went:
-        # Never sent: the owner's yes on the new card sends it, once.
-        approvals.decide(again[0]["approval_id"], "approve")
+        # Never sent: the owner's yes on the new card sends it, once. Stephen 12-08: a risky card needs a
+        # device unlock, so that yes is given on the unlocked phone.
+        approvals.decide(again[0]["approval_id"], "approve", decided_by=unlocked_device)
         gs._on_decision(approvals.get_approval(again[0]["approval_id"]))
         _tick_due(gs)
         assert sum(_reached(tmp_path).values()) == 1

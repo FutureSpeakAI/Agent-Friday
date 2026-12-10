@@ -22,6 +22,10 @@ from agent_friday.tv_gateway import household, pairing
 from tests.desk_press_support import pressed
 from tests.unit.test_tv_gateway import FakeTv, auth, open_session
 
+# Stephen 12-08: a risky card needs a device unlock. A pairing card can be classed risky, so the owner's
+# press is confirmed with Windows Hello (a synthetic Verified, tests/conftest).
+pytestmark = pytest.mark.usefixtures("hello_verified")
+
 
 @pytest.fixture(autouse=True)
 def _clean(tmp_path, monkeypatch):

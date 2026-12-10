@@ -191,7 +191,8 @@ def test_in_chat_anything_else_raises_a_card_and_runs_nothing(files, launched, n
     assert card["payload"]["tool"] == "open_path" and card["payload"]["input"] == {"path": str(files / name)}
 
 
-def test_a_typed_yes_opens_nothing_and_the_card_opens_exactly_the_file_asked_about(files, launched):
+# Stephen 12-08: opening a program is risky, so these cards are approved after a device unlock (the phone).
+def test_a_typed_yes_opens_nothing_and_the_card_opens_exactly_the_file_asked_about(files, launched, unlocked_device):
     from agent_friday.services import approval_executor as ex
     ex.register()
     inp = {"path": str(files / "setup.exe")}
@@ -199,20 +200,20 @@ def test_a_typed_yes_opens_nothing_and_the_card_opens_exactly_the_file_asked_abo
     agent._execute_tool("open_path", inp, session_ctx=_turn("yes"))
     assert launched == [], "a typed yes opened a file that could run a program"
     (card,) = _pending()
-    approvals.decide(card["approval_id"], "approve", decided_by="owner")
+    approvals.decide(card["approval_id"], "approve", decided_by=unlocked_device)
     assert len(launched) == 1, launched
 
 
-def test_an_approved_card_opens_it_once(files, launched):
+def test_an_approved_card_opens_it_once(files, launched, unlocked_device):
     from agent_friday.services import approval_executor as ex
     ex.register()
     inp = {"path": str(files / "run.bat")}
     agent._execute_tool("open_path", inp, session_ctx=_background())
     assert launched == []
     (card,) = _pending()
-    approvals.decide(card["approval_id"], "approve", decided_by="owner")
+    approvals.decide(card["approval_id"], "approve", decided_by=unlocked_device)
     assert len(launched) == 1, "the approved open did not happen"
-    approvals.decide(card["approval_id"], "approve", decided_by="owner")
+    approvals.decide(card["approval_id"], "approve", decided_by=unlocked_device)
     assert len(launched) == 1, "one approval opened it twice"
 
 

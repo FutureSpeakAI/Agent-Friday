@@ -53,6 +53,19 @@ def pressed():
 
 
 @contextmanager
+def hello_confirmed():
+    """Stand in for the owner passing Windows Hello after a press (services/hello_unlock), for a helper whose
+    subject comes after the approval. A risky card (it sends, spends, deletes or changes something outside
+    Friday) is approved by a press only once Hello verifies (Stephen 12-08). Same answer as the hello_verified
+    fixture in tests/conftest.py, for code that is not a test function."""
+    from unittest import mock
+    from agent_friday.services import hello_unlock
+    with mock.patch.object(hello_unlock, "_ask_windows",
+                           lambda reason: {"result": hello_unlock.VERIFIED, "pin_fallback": True}):
+        yield
+
+
+@contextmanager
 def voice_call_on_this_desk(owner_local: bool = True):
     """Stand in for a voice call's tool call: a spoken decision is made inside one, and it
     approves only when that call is the owner's own page on this PC (the desk key on the

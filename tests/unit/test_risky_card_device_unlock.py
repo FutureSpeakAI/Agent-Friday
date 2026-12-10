@@ -120,7 +120,7 @@ def test_a_verified_press_without_hello_still_does_not_approve(hello, pressed, b
     card = _card("spend")
     assert _approve(card, by)["status"] == "pending"
     assert len(hello["asked"]) == 1
-    assert approvals.refusal_for(card["approval_id"], "approve", by) is None, \
+    assert not approvals.refusal_for(card["approval_id"], "approve", by), \
         "a verified press goes on to Hello; it is not turned away before it"
 
 

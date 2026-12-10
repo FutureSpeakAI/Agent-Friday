@@ -64,6 +64,10 @@ class Enrolled(approve_decide.Enrolled):
 client = approve_decide.client
 _clean = approve_decide._clean
 
+# Stephen 12-08: a risky card needs a device unlock. The approval-key card a phone enrols on is classed risky,
+# so the owner's press at the PC is confirmed with Windows Hello (a synthetic Verified, tests/conftest).
+pytestmark = pytest.mark.usefixtures("hello_verified")
+
 WS = "code"
 READS = ("view", "list", "search?q=garden", "changes")
 

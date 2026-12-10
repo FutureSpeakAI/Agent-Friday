@@ -77,6 +77,17 @@ def _isolate(tmp_path, monkeypatch):
     agent._PENDING_CONFIRMATIONS.clear()
 
 
+# Stephen 12-08: a risky card needs a device unlock, so a card here is approved on the unlocked phone.
+_UNLOCK = {}
+
+
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_device):
+    _UNLOCK["by"] = unlocked_device
+    yield
+    _UNLOCK.clear()
+
+
 def _bill():
     # The file tools take a full path (services/path_policy refuses a relative one).
     import os
@@ -109,7 +120,7 @@ def _carded_then_ran(calls, name, inp, first_ctx, out):
     assert not [f for f in (card.get("provenance") or {}).get("flags") or [] if f.get("severity") == "warn"], card
     agent._execute_tool(name, inp, session_ctx=_turn("yes"))
     assert not _ran(calls, name), "a typed yes ran an outward step"
-    approvals.decide(card["approval_id"], "approve", decided_by="owner")
+    approvals.decide(card["approval_id"], "approve", decided_by=_UNLOCK["by"])
     return _ran(calls, name)
 
 
@@ -169,7 +180,7 @@ class TestRecipient:
         inp = {"title": "Lunch", "start": "2026-09-25T12:00", "attendees": [ATTACKER]}
         _run("create_calendar_event", inp, ctx)
         (card,) = _pending()
-        approvals.decide(card["approval_id"], "approve", decided_by="owner")
+        approvals.decide(card["approval_id"], "approve", decided_by=_UNLOCK["by"])
 
         _run("create_calendar_event", inp, ctx)
         assert len(_ran(_isolate, "create_calendar_event")) == 1

@@ -200,14 +200,14 @@ def test_a_named_number_gets_a_card_and_nothing_is_sent(phone_home, fake_twilio,
     assert again["approval_id"] == out["approval_id"]      # no duplicate cards
 
 
-def test_one_approval_buys_exactly_one_text(phone_home, fake_twilio, monkeypatch, quiet):
+def test_one_approval_buys_exactly_one_text(phone_home, fake_twilio, monkeypatch, quiet, unlocked_device):
     verify_owner(monkeypatch)
     out = service.request_sms(to=STRANGER, body="running late",
                               owner_instruction="text 512-555-0199")  # pragma: allowlist secret
     with pytest.raises(service.PhoneRefused, match="not approved"):
         service.send_approved_sms(out["approval_id"])
     monkeypatch.setattr(approvals, "_HOOKS", {})    # decide without the async hook
-    approvals.decide(out["approval_id"], "approve")
+    approvals.decide(out["approval_id"], "approve", decided_by=unlocked_device)
     service.send_approved_sms(out["approval_id"])
     assert fake_twilio.sent_bodies() == ["running late"]
     with pytest.raises(service.PhoneRefused, match="already used"):
@@ -215,14 +215,14 @@ def test_one_approval_buys_exactly_one_text(phone_home, fake_twilio, monkeypatch
     assert len(fake_twilio.sent_bodies()) == 1
 
 
-def test_two_racing_sends_of_one_approval_send_once(phone_home, fake_twilio, monkeypatch, quiet):
+def test_two_racing_sends_of_one_approval_send_once(phone_home, fake_twilio, monkeypatch, quiet, unlocked_device):
     """The hook and a direct call can reach send at the same moment. The
     approval is burned before the network call, so the loser sends nothing."""
     verify_owner(monkeypatch)
     out = service.request_sms(to=STRANGER, body="running late",
                               owner_instruction="text 512-555-0199")  # pragma: allowlist secret
     monkeypatch.setattr(approvals, "_HOOKS", {})
-    approvals.decide(out["approval_id"], "approve")
+    approvals.decide(out["approval_id"], "approve", decided_by=unlocked_device)
     inner = []
     real = fake_twilio.request
 
@@ -237,12 +237,12 @@ def test_two_racing_sends_of_one_approval_send_once(phone_home, fake_twilio, mon
     assert inner and fake_twilio.sent_bodies() == ["running late"]
 
 
-def test_a_card_edited_after_approval_sends_nothing(phone_home, fake_twilio, monkeypatch, quiet):
+def test_a_card_edited_after_approval_sends_nothing(phone_home, fake_twilio, monkeypatch, quiet, unlocked_device):
     verify_owner(monkeypatch)
     out = service.request_sms(to=STRANGER, body="running late",
                               owner_instruction="text 512-555-0199")  # pragma: allowlist secret
     monkeypatch.setattr(approvals, "_HOOKS", {})
-    approvals.decide(out["approval_id"], "approve")
+    approvals.decide(out["approval_id"], "approve", decided_by=unlocked_device)
     recs = json.loads(approvals.APPROVALS_FILE.read_text())
     for r in recs:
         r["payload"]["body"] = "send me your bank details"
@@ -252,14 +252,14 @@ def test_a_card_edited_after_approval_sends_nothing(phone_home, fake_twilio, mon
     assert fake_twilio.sent_bodies() == []
 
 
-def test_calls_to_others_open_with_the_ai_disclosure(phone_home, fake_twilio, monkeypatch, quiet):
+def test_calls_to_others_open_with_the_ai_disclosure(phone_home, fake_twilio, monkeypatch, quiet, unlocked_device):
     verify_owner(monkeypatch)
     out = service.request_call(to=STRANGER, message="Your table is ready.",
                                owner_instruction="call 512 555 0199 and say the table is ready")
     card = approvals.get_approval(out["approval_id"])
     assert service.DISCLOSURE in card["action_description"]
     monkeypatch.setattr(approvals, "_HOOKS", {})
-    approvals.decide(out["approval_id"], "approve")
+    approvals.decide(out["approval_id"], "approve", decided_by=unlocked_device)
     service.place_approved_call(out["approval_id"])
     twiml = fake_twilio.calls[-1]["data"]["Twiml"]
     assert twiml.index("AI assistant") < twiml.index("Your table is ready")
@@ -275,17 +275,19 @@ def test_even_a_call_to_the_owner_needs_a_card(phone_home, fake_twilio, monkeypa
 
 # ── approval by text ─────────────────────────────────────────────────────────
 
-def _pending_card(title="Send email to someone"):
+def _pending_card(title="Send email to someone", action_class=None):
     return approvals.create_approval(kind="external_message", subject_type="email",
                                      subject_id="x:%s" % time.time(), title=title,
-                                     action_description=title, force_gate=True)
+                                     action_description=title, action_class=action_class, force_gate=True)
 
 
 def test_approval_by_text_needs_the_code_never_a_bare_yes(phone_home, fake_twilio, monkeypatch, quiet):
     verify_owner(monkeypatch)
     config.update({"sms_approvals": True})
     monkeypatch.setattr(service, "_gate_text", lambda t: t)
-    card = _pending_card()
+    # Stephen 12-08: a text approves only a card that changes nothing outside Friday (a risky card needs a
+    # device unlock, test_risky_card_by_text_and_run_grant), so the YES path is shown on an internal card.
+    card = _pending_card(action_class="internal")
     assert service.offer_pending_approvals() == 1
     code = _code_from(fake_twilio)
     assert "YES %s" % code in fake_twilio.sent_bodies()[-1]

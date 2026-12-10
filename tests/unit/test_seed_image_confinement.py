@@ -152,15 +152,16 @@ def test_a_path_the_model_named_in_background_work_raises_a_card_and_is_not_read
     assert "private.jpg" in card["title"]
 
 
-def test_after_approval_it_proceeds_once(dirs, read):
+def test_after_approval_it_proceeds_once(dirs, read, unlocked_device):
     from agent_friday.services import approval_executor as ex
     ex.register()
     inp = {"prompt": "p", "seed_image_path": dirs["outside"]}
     agent._execute_tool("generate_music", inp, session_ctx=_background())
     (card,) = _pending()
-    approvals.decide(card["approval_id"], "approve", decided_by="owner")
+    # Stephen 12-08: a risky card needs a device unlock; the upload is approved on the unlocked phone.
+    approvals.decide(card["approval_id"], "approve", decided_by=unlocked_device)
     assert read == [("generate_music", dirs["outside"], True)], read
-    approvals.decide(card["approval_id"], "approve", decided_by="owner")
+    approvals.decide(card["approval_id"], "approve", decided_by=unlocked_device)
     assert len(read) == 1
 
 
@@ -183,16 +184,17 @@ def test_in_chat_a_path_the_model_named_raises_a_card_not_a_question(dirs, read)
     assert len(_pending()) == 1
 
 
-def test_in_chat_an_approved_card_runs_once(dirs, read):
+def test_in_chat_an_approved_card_runs_once(dirs, read, unlocked_device):
     from agent_friday.services import approval_executor as ex
     ex.register()
     inp = {"prompt": "p", "image_path": dirs["outside"]}
     agent._execute_tool("generate_video", inp,
                         session_ctx=_turn("make a moody video of the sea"))
     (card,) = _pending()
-    approvals.decide(card["approval_id"], "approve", decided_by="owner")
+    # Stephen 12-08: a risky card needs a device unlock; the upload is approved on the unlocked phone.
+    approvals.decide(card["approval_id"], "approve", decided_by=unlocked_device)
     assert read == [("generate_video", dirs["outside"], True)], read
-    approvals.decide(card["approval_id"], "approve", decided_by="owner")
+    approvals.decide(card["approval_id"], "approve", decided_by=unlocked_device)
     assert len(read) == 1
 
 

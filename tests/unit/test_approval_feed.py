@@ -69,7 +69,7 @@ def test_deciding_drops_the_card_everywhere(unlocked_device):
     for q in pages:
         (evt,) = _drain(q)
         assert evt == {"type": "resolved", "approval_id": rec["approval_id"],
-                       "status": "approved", "decided_by": "owner:voice",
+                       "status": "approved", "decided_by": unlocked_device,
                        "decided_at": evt["decided_at"]}
 
 

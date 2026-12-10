@@ -26,6 +26,18 @@ RAW = ("On weekends {{person: Dana | their partner}} likes the farmers market an
 VALUES = ("Dana", "Sam", "512-555-0199", "555-0199", "dana.x@example.com")
 
 
+# Stephen 12-08: the share card sends private text to the cloud (outward), so it is approved after a device
+# unlock: the owner's synthetic unlocked phone (tests/conftest unlocked_device).
+_UNLOCK = {}
+
+
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_device):
+    _UNLOCK["by"] = unlocked_device
+    yield
+    _UNLOCK.clear()
+
+
 @pytest.fixture
 def world(monkeypatch, tmp_path):
     from agent_friday.governance import action_gate
@@ -71,13 +83,13 @@ def test_the_card_shows_the_exact_payload_and_no_raw_values(world):
 def test_what_is_sent_equals_the_card_byte_for_byte(world):
     rec = _card(_ask())
     shown = rec["payload"]["text"]
-    approvals.decide_with_outcome(rec["approval_id"], "approve")
+    approvals.decide_with_outcome(rec["approval_id"], "approve", decided_by=_UNLOCK["by"])
     assert world == [("context", shown)], "the call must receive exactly the card's text"
     assert lc.SENT_LOG[-1]["text"] == shown
     # ...and the bridge hands it to the model unchanged, after a fixed lead.
     assert rv._injection_text(shown, "context") == rv._INJECT_LEADS["context"] + shown
     # Approved once, executed once: a second approval changes nothing.
-    approvals.decide_with_outcome(rec["approval_id"], "approve")
+    approvals.decide_with_outcome(rec["approval_id"], "approve", decided_by=_UNLOCK["by"])
     assert len(world) == 1
 
 
@@ -96,7 +108,7 @@ def test_an_edit_is_sent_exactly_as_saved(world):
     res = lc.edit(rec["approval_id"], mine)
     assert res["ok"] and res["approval"]["payload"]["text"] == mine
     assert res["approval"]["payload"]["version"] == 2
-    approvals.decide_with_outcome(rec["approval_id"], "approve")
+    approvals.decide_with_outcome(rec["approval_id"], "approve", decided_by=_UNLOCK["by"])
     assert world == [("context", mine)]
 
 
@@ -109,7 +121,7 @@ def test_an_edit_the_check_would_change_is_asked_about_not_altered(world):
     assert approvals.get_approval(rec["approval_id"])["payload"]["version"] == 1   # nothing saved
     kept = lc.edit(rec["approval_id"], mine, accept="mine")        # his words, his choice
     assert kept["ok"] and kept["approval"]["payload"]["text"] == mine
-    approvals.decide_with_outcome(rec["approval_id"], "approve")
+    approvals.decide_with_outcome(rec["approval_id"], "approve", decided_by=_UNLOCK["by"])
     assert world == [("context", mine)]
 
 
@@ -120,8 +132,11 @@ def test_voice_approve_counts_only_his_own_words(world):
     assert not refused["ok"] and approvals.get_approval(aid)["status"] == "pending"
     assert world == []
     with voice_call_on_this_desk():
-        ok = lc.decide_by_voice(aid, "yes, send it", False, "approve")
-    assert ok["ok"] and ok["status"] == "approved"
+        lc.decide_by_voice(aid, "yes, send it", False, "approve")
+    # Stephen 12-08: the card sends private text to the cloud, so even his own spoken yes leaves it waiting for a
+    # device unlock; the paired phone's unlock sends it.
+    assert approvals.get_approval(aid)["status"] == "pending" and world == []
+    approvals.decide_with_outcome(aid, "approve", decided_by=_UNLOCK["by"])
     assert world == [("context", rec["payload"]["text"])]
 
 
@@ -137,7 +152,9 @@ def test_a_room_of_several_people_needs_friday_named(world):
     aid = rec["approval_id"]
     assert not lc.decide_by_voice(aid, "send it", True, "approve")["ok"]
     with voice_call_on_this_desk():
-        assert lc.decide_by_voice(aid, "Friday, send it", True, "approve")["ok"]
+        lc.decide_by_voice(aid, "Friday, send it", True, "approve")
+    # Stephen 12-08: a spoken yes, even with Friday named, leaves a risky card waiting for a device unlock.
+    assert approvals.get_approval(aid)["status"] == "pending"
 
 
 def test_the_voice_tools_use_his_words_from_the_call(world, monkeypatch):
@@ -148,13 +165,14 @@ def test_the_voice_tools_use_his_words_from_the_call(world, monkeypatch):
                              lambda f: None, session={"conversation_id": CID,
                                                       "owner_text": "hmm let me think"})
     assert out.startswith("NOT RECORDED")
-    # His words on a call from this PC's own page (the desk key on the socket): approved.
-    out = ve._voice_tool_run("answer_share_request",
-                             {"request_id": rec["approval_id"], "decision": "approve"},
-                             lambda f: None, session={"conversation_id": CID,
-                                                      "owner_text": "okay, send it",
-                                                      "owner_local": True})
-    assert out.startswith("Recorded: they approved")
+    # His words on a call from this PC's own page (the desk key on the socket). Stephen 12-08: the card sends
+    # private text to the cloud, so a spoken yes leaves it waiting for a device unlock.
+    ve._voice_tool_run("answer_share_request",
+                       {"request_id": rec["approval_id"], "decision": "approve"},
+                       lambda f: None, session={"conversation_id": CID,
+                                                "owner_text": "okay, send it",
+                                                "owner_local": True})
+    assert approvals.get_approval(rec["approval_id"])["status"] == "pending"
 
 
 def test_revise_by_voice_changes_the_draft_on_his_machine(world):

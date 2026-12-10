@@ -38,6 +38,10 @@ client = approve_decide.client
 _clean = approve_decide._clean
 tree = files_tests.tree
 
+# Stephen 12-08: a risky card needs a device unlock. The approval-key card the owner presses at the PC is
+# classed risky, so that press is confirmed with Windows Hello (a synthetic Verified, tests/conftest).
+pytestmark = pytest.mark.usefixtures("hello_verified")
+
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 
 

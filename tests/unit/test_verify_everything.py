@@ -370,7 +370,8 @@ def test_a_chat_channel_send_records_its_decisions_action_id(monkeypatch, _quiet
     assert row["action_id"] == made[0]["action_id"]
 
 
-def test_an_approved_mail_send_records_its_decisions_action_id(tmp_path, monkeypatch, _quiet_egress):
+def test_an_approved_mail_send_records_its_decisions_action_id(tmp_path, monkeypatch, _quiet_egress,
+                                                               unlocked_device):
     import googleapiclient.discovery as _disc
     from agent_friday.services import dissent_gate, google_accounts
     from agent_friday.services import gmail_send as gs
@@ -398,7 +399,8 @@ def test_an_approved_mail_send_records_its_decisions_action_id(tmp_path, monkeyp
     monkeypatch.setattr(approvals, "_HOOKS", {})    # the test drives send() itself
     card = gs.request_send(to="someone@example.com", subject="A10 probe",
                            body="A synthetic body")["approval_id"]
-    approvals.decide(card, "approve")
+    # Stephen 12-08: a risky card needs a device unlock; the send is approved on the unlocked phone.
+    approvals.decide(card, "approve", decided_by=unlocked_device)
     made = _decisions_made(monkeypatch)
     assert gs.send(card)["ok"] is True
     assert len(made) == 1 and made[0].get("action_id"), made
