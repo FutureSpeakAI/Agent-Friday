@@ -31,6 +31,19 @@ OWNER_SOURCES = ("desktop_press", "typed", "voice", "text_message")
 NOTE_PREFIX = "run grant (A24) from card "
 _MINT_LOCK = threading.Lock()
 
+
+def _owner_decided(decided_by: str, record: Dict[str, Any]) -> bool:
+    return decided_by.startswith("owner") and record.get("decided_source") in OWNER_SOURCES
+
+
+def _device_unlocked(decided_by: str, record: Dict[str, Any]) -> bool:
+    """Approved on the owner's paired phone or tablet with the key that asks for its own unlock (Stephen 12-08:
+    the approval a risky card needs). approvals.decide_with_outcome writes decided_unlock "device" only after
+    device_pairing.device_unlock_key held for that device, under the store lock."""
+    from agent_friday.services import approvals as ap
+    return (decided_by.startswith(ap.DEVICE_LABEL) and record.get("decided_source") in ("device", "device_signed")
+            and record.get("decided_unlock") == "device")
+
 #: Changes one approved card may cover for the rest of its run (A24). Deleting a task still asks
 #: for each one.
 RUN_GRANTABLE = ("complete_task", "create_task", "update_task")
@@ -68,16 +81,14 @@ def card_words(extras: Dict[str, Any]) -> str:
 
 def mint_on_approval(record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """The grant an approved card carries. None when the card carries none, was not approved by
-    the owner through one of OWNER_SOURCES, or names tools outside RUN_GRANTABLE.
+    the owner through one of OWNER_SOURCES or on an unlocked paired device, or names tools outside RUN_GRANTABLE.
 
     One live run grant per run: when the run already holds one with uses left, that one is
     returned and nothing new is created (the check and the create share a lock)."""
     if not isinstance(record, dict) or record.get("status") != "approved":
         return None
     decided_by = str(record.get("decided_by") or "")
-    if not decided_by.startswith("owner"):
-        return None
-    if record.get("decided_source") not in OWNER_SOURCES:
+    if not (_owner_decided(decided_by, record) or _device_unlocked(decided_by, record)):
         return None
     rg = (record.get("payload") or {}).get("run_grant")
     if not isinstance(rg, dict):

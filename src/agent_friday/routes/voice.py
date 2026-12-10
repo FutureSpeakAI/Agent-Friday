@@ -3523,13 +3523,19 @@ def local_context_act(approval_id):
             return refused
     if action == "edit":
         return jsonify(lc.edit(approval_id, d.get("text") or "", accept=d.get("accept")))
-    if action == "allow_conversation":
-        if rec.get("status") == "pending":
-            lc.grant_for_conversation((rec.get("payload") or {}).get("conversation_id"))
+    allow_conversation = action == "allow_conversation"
+    if allow_conversation:
         action = "send"
     out, won = approvals.decide_with_outcome(
         approval_id, "approve" if action == "send" else "deny",
         decided_by=screen_click.decided_by(request, "owner:ui", for_ids=[approval_id]))
+    if (out or {}).get("unlock_refused"):
+        # Stephen 12-08: sharing private context is a risky card; the press alone did not approve it (Windows
+        # Hello did not verify). Nothing was sent and no grant is recorded.
+        return jsonify({"ok": False, "error": "needs_device_unlock", "message": out["unlock_refused"]}), 403
+    if allow_conversation and won and (out or {}).get("status") == "approved":
+        # The standing form is recorded only once this card is approved, so a refused press leaves no grant.
+        lc.grant_for_conversation((rec.get("payload") or {}).get("conversation_id"))
     return jsonify({"ok": bool(out), "won": won, "approval": out})
 
 

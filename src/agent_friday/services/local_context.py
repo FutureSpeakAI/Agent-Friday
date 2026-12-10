@@ -723,4 +723,8 @@ def decide_by_voice(approval_id: str, owner_words: str, room_mode: bool, claimed
                                        + " it" + (" (in a room of several people, a spoken OK must name Friday)"
                                                   if room_mode else ""))}
     rec, won = approvals.decide_with_outcome(approval_id, verdict, decided_by="owner:/voice/")
+    if (rec or {}).get("unlock_refused"):
+        # Stephen 12-08: a spoken yes never approves a risky card. It is not declined either: it still waits for
+        # the paired phone or a press with Windows Hello, and the words say how.
+        return {"ok": False, "unlock": True, "error": rec["unlock_refused"], "status": rec.get("status")}
     return {"ok": bool(rec), "won": won, "status": (rec or {}).get("status")}

@@ -1245,7 +1245,8 @@ def decide_with_outcome(approval_id: str, decision: str, *, decided_by: str = "o
         # decided as the plain owner). It can name a channel; it can never name a press.
         source = named
     hello = None
-    if decision == "approve" and decided_by == SCREEN_LABEL:
+    press = decision == "approve" and _verified_press(decided_by, approval_id)
+    if press and not _everything_stopped():
         # A verified press on a risky card: ask Windows Hello now, before the store lock (the prompt waits for
         # the owner). The answer is used only for this card, under the lock below.
         peek = get_approval(approval_id) or {}
@@ -1259,15 +1260,6 @@ def decide_with_outcome(approval_id: str, decision: str, *, decided_by: str = "o
             return None, False
         if rec.get("status") != "pending":
             return dict(rec), False
-        unlock = ""
-        if decision == "approve" and is_risky_card(rec):
-            # Stephen 12-08 (option b): a card that sends, spends, deletes or changes something outside Friday
-            # is approved only after a device unlock: the paired phone or tablet's unlock-bound key, or a press
-            # here followed by Windows Hello. Never a plain press, a spoken, typed or texted yes, or code.
-            unlock = _device_unlock(decided_by, hello)
-            if not unlock:
-                # The page says why (Hello's own words after a press), on this copy only; nothing is stored.
-                return dict(rec, unlock_refused=(hello or {}).get("why") or _RISKY_REFUSAL), False
         if decision == "approve" and _everything_stopped():
             # Stop everything (services/global_stop): nothing is approved while stopped,
             # because an approval runs its action. Declining stays open; the card waits.
@@ -1306,6 +1298,16 @@ def decide_with_outcome(approval_id: str, decision: str, *, decided_by: str = "o
             # changed since it was raised (or not raised by this module): never approved as is
             _log.error("approval %s is not the card that was raised; it is not approved", approval_id)
             return dict(rec), False
+        unlock = ""
+        if decision == "approve" and is_risky_card(rec):
+            # Stephen 12-08 (option b): a card that sends, spends, deletes or changes something outside Friday
+            # is approved only after a device unlock: the paired phone or tablet's unlock-bound key, or a press
+            # here followed by Windows Hello. Never a plain press, a spoken, typed or texted yes, or code.
+            # Last of the refusals, so each check above still refuses for its own reason.
+            unlock = _device_unlock(decided_by, hello, press=press)
+            if not unlock:
+                # The page says why (Hello's own words after a press), on this copy only; nothing is stored.
+                return dict(rec, unlock_refused=(hello or {}).get("why") or _RISKY_REFUSAL), False
         rec["status"] = "approved" if decision == "approve" else "denied"
         rec["decided_at"] = time.time()
         rec["decided_by"] = decided_by
@@ -1379,7 +1381,16 @@ def is_risky_card(rec: Optional[Dict[str, Any]]) -> bool:
     return bool(rec) and str(rec.get("policy_class") or "") in RISKY_POLICY_CLASSES
 
 
-def _device_unlock(decided_by: str, hello: Optional[Dict[str, Any]]) -> str:
+def _verified_press(decided_by: str, approval_id=None) -> bool:
+    """A press on Friday's own page on this PC for this card, whatever label the page sent: the screen's label
+    (decide_with_outcome keeps it only for a granted press), or a granted press that did not claim it (the
+    caption's Approve, a page call without a label), which decision_source also records as desktop_press."""
+    if decided_by == SCREEN_LABEL:
+        return True
+    return decided_by in ("owner", "owner:caption", "") and _press_granted(approval_id)
+
+
+def _device_unlock(decided_by: str, hello: Optional[Dict[str, Any]], *, press: bool = False) -> str:
     """Which device unlock stands behind this approval: "device" (a paired phone or tablet whose approval key asks
     for its own unlock on every use, never fingerprint-only), "windows_hello" (a verified press on this PC, then
     Windows Hello with its PIN fallback), or "" for none."""
@@ -1388,7 +1399,7 @@ def _device_unlock(decided_by: str, hello: Optional[Dict[str, Any]]) -> str:
         from agent_friday.services import device_pairing
         dev = device_pairing.get_device(label[len(DEVICE_LABEL):])
         return "device" if device_pairing.device_unlock_key(dev) else ""
-    if label == SCREEN_LABEL and (hello or {}).get("verified") is True:
+    if press and (hello or {}).get("verified") is True:
         return "windows_hello"
     return ""
 
@@ -1538,7 +1549,7 @@ def refusal_for(approval_id: str, decision: str, decided_by: str) -> str:
         why = _vl.unlock_refusal(rec, decided_by)
         if why:
             return why
-    if (rec.get("status") == "pending" and is_risky_card(rec) and decided_by != SCREEN_LABEL
+    if (rec.get("status") == "pending" and is_risky_card(rec) and not _verified_press(decided_by, approval_id)
             and not _device_unlock(decided_by, None)):
         return _RISKY_REFUSAL
     if rec.get("status") == "pending" and _is_cloud_release_card(rec) and not _cloud_release_send(approval_id):

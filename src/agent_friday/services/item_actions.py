@@ -2560,6 +2560,9 @@ def is_laya_card(card_id: str) -> bool:
 
 LAYA_CARD_BUTTON = ("NOT RECORDED: a card Laya raised is approved with its Approve button on your screen; "
                     "a typed reply does not approve it. You can still say no here to decline it.")
+#: A yes the device-unlock rule refused (Stephen 12-08): the card is neither approved nor declined; it waits, and the
+#: words that follow (approvals' own refusal) say how to approve it.
+UNLOCK_WAIT = "NOT APPROVED YET, still waiting: %s Nothing was changed. Tell them how to approve it."
 
 
 def typed_decision(words: str, card_id: str | None = None) -> str | None:
@@ -2676,6 +2679,8 @@ def answer_card(card_id: str, claimed: str, owner_words: str, *, room_mode: bool
     if spoken:
         from agent_friday.services import local_context as _lc
         got = _lc.decide_by_voice(rec["approval_id"], owner_words, room_mode, want)
+        if got.get("unlock"):
+            return {"ok": False, "text": UNLOCK_WAIT % got.get("error")}
         if "error" in got:
             return _not_recorded(want, room_mode)
         won, status = bool(got.get("won")), got.get("status")
@@ -2688,6 +2693,8 @@ def answer_card(card_id: str, claimed: str, owner_words: str, *, room_mode: bool
             typed_surface = "chat"
         out, won = ap.decide_with_outcome(rec["approval_id"], want,
                                           decided_by="owner:%s" % typed_surface)
+        if (out or {}).get("unlock_refused"):
+            return {"ok": False, "text": UNLOCK_WAIT % out["unlock_refused"]}
         status = (out or {}).get("status")
     if not won:
         return {"ok": False, "text": "That card was already decided (%s)." % status}
