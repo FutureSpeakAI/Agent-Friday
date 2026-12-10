@@ -388,7 +388,7 @@ class TestThroughExecuteTool:
         # for the same reason.
         monkeypatch.setenv("FRIDAY_SANDBOX_ROOT", str(tmp_path))
 
-    def test_owners_transcript_ends_with_the_file_on_disk(self, tmp_path, monkeypatch):
+    def test_owners_transcript_ends_with_the_file_on_disk(self, tmp_path, monkeypatch, unlocked_device):
         """BD2 (2026-12-07): a typed yes never approves an outward step. The owner's two plain approvals in
         chat write nothing; the one card those turns left waiting writes the file when approved."""
         from agent_friday.services import approval_executor, approvals
@@ -408,7 +408,8 @@ class TestThroughExecuteTool:
 
         assert not target.exists(), "a plain approval typed in chat wrote the file"
         (card,) = approvals.list_approvals(status="pending", kind="tainted_action")
-        approvals.decide(card["approval_id"], "approve", decided_by="owner")
+        # Stephen 12-08: the card is approved after a device unlock (the owner's phone).
+        approvals.decide(card["approval_id"], "approve", decided_by=unlocked_device)
         assert target.exists(), (
             "five turns, the card approved, and the file still does not "
             "exist on disk:\n  " + "\n  ".join(r[:70] for r in replies))

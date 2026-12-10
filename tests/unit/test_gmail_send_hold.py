@@ -18,6 +18,18 @@ SENT: list = []
 DRAFTS: list = []
 NOTES: list = []
 
+# Stephen 12-08: a send card is risky, so it is approved after a device unlock: the owner's synthetic
+# unlocked phone (tests/conftest).
+_UNLOCK = {}
+
+
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_device):
+    """The owner's synthetic unlocked phone (tests/conftest unlocked_device), for the helpers and calls below."""
+    _UNLOCK["by"] = unlocked_device
+    yield
+    _UNLOCK.clear()
+
 
 class _Svc:
     def users(self):
@@ -73,7 +85,7 @@ def _ask(**kw):
 
 def test_approval_holds_then_sends_when_due():
     aid = _ask()
-    approvals.decide(aid, "approve")
+    approvals.decide(aid, "approve", decided_by=_UNLOCK["by"])
     assert SENT == []                                        # not at once
     row = [r for r in gs.held() if r["approval_id"] == aid][0]
     assert 0 < row["seconds_left"] <= gs.UNDO_SECONDS
@@ -84,7 +96,7 @@ def test_approval_holds_then_sends_when_due():
 
 def test_undo_send_means_it_never_goes():
     aid = _ask()
-    approvals.decide(aid, "approve")
+    approvals.decide(aid, "approve", decided_by=_UNLOCK["by"])
     assert gs.cancel(aid)["sent"] is False
     assert gs._tick(now=time.time() + 3600) == [] and SENT == []
     with pytest.raises(gs.SendRefused):
@@ -98,7 +110,7 @@ def test_send_later_waits_for_its_time_and_the_time_is_part_of_the_approval():
     aid = _ask(send_at=when)
     card = approvals.get_approval(aid)
     assert "Scheduled" in card["action_description"]
-    approvals.decide(aid, "approve")
+    approvals.decide(aid, "approve", decided_by=_UNLOCK["by"])
     row = gs.held()[0]
     assert row["scheduled"] and row["due"] > time.time() + 7000
     assert gs._tick(now=time.time() + 60) == [] and SENT == []
@@ -122,7 +134,7 @@ def test_a_bad_or_past_send_time_is_refused_before_anyone_is_asked():
 
 def test_due_while_friday_was_off_is_not_sent_late():
     aid = _ask()
-    approvals.decide(aid, "approve")
+    approvals.decide(aid, "approve", decided_by=_UNLOCK["by"])
     due = gs.held()[0]["due"]
     assert gs._tick(now=due + gs.LATE_LIMIT_S + 60) == [(aid, "missed")]
     assert SENT == [] and any("NOT sent" in t for t, _ in NOTES)

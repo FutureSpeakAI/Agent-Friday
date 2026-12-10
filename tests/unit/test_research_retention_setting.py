@@ -56,18 +56,21 @@ def _old_delivered(days_ago):
     return c
 
 
-def test_a_period_waits_for_the_yes_then_old_research_goes(world):
+def test_a_period_waits_for_the_yes_then_old_research_goes(world, unlocked_device):
     old, new = _old_delivered(60), _old_delivered(1)
     out = _set("30 days")
     assert out.startswith("SETTING_NEEDS_YES"), out
     assert "kept until you delete it → kept 30 days" in out and "1 finished commission" in out
     assert old.dir.is_dir() and ro.retention_days() == 0
+    # Stephen 12-08: a risky card needs a device unlock. A plain yes leaves it waiting; the unlocked phone approves.
     ap.decide_with_outcome(_card()["approval_id"], "approve", decided_by="owner")
+    assert ro.retention_days() == 0 and old.dir.is_dir()
+    ap.decide_with_outcome(_card()["approval_id"], "approve", decided_by=unlocked_device)
     assert ro.retention_days() == 30
     assert not old.dir.exists() and new.dir.is_dir()
 
 
-def test_keep_puts_it_back_to_keeping_everything(world, monkeypatch):
+def test_keep_puts_it_back_to_keeping_everything(world, monkeypatch, hello_verified):
     """Keeping everything is keeping more: a power turned up, so only the owner's press approves it (Dispatch
     2026-12-02 19:55, research retention is a power; tests/unit/test_setting_classes.py)."""
     _save_settings({"research": {"retention_days": 30}})
@@ -75,6 +78,7 @@ def test_keep_puts_it_back_to_keeping_everything(world, monkeypatch):
     assert out.startswith("SETTING_NEEDS_PRESS") and "kept 30 days → kept until you delete it" in out, out
     ap.decide_with_outcome(_card()["approval_id"], "approve", decided_by="owner")
     assert ro.retention_days() == 30, "a plain yes is not the press"
+    # Stephen 12-08: the card is risky, so the press is confirmed with Windows Hello (synthetic, tests/conftest).
     monkeypatch.setattr(ap, "_press_granted", lambda approval_id=None: True)
     ap.decide_with_outcome(_card()["approval_id"], "approve", decided_by="owner:ui")
     assert ro.retention_days() == 0

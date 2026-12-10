@@ -169,14 +169,15 @@ def test_the_same_request_has_one_idempotency_key_and_each_action_its_own_id(hom
     assert supplied.idempotency_key.startswith("idk_") and "client-key" not in supplied.idempotency_key
 
 
-def test_an_approval_card_names_the_version_it_was_raised_and_decided_under(home):
+def test_an_approval_card_names_the_version_it_was_raised_and_decided_under(home, unlocked_device):
     from agent_friday.services import approvals
     from agent_friday.services import policy_version as pv
     card = approvals.create_approval(kind="send_email", subject_type="test_policy_version",
                                      subject_id=uuid.uuid4().hex, title="Email the team",
                                      action_description="send an email", force_gate=True)
     assert pv.is_id(card["policy_version"])
-    done = approvals.decide(card["approval_id"], "approve")
+    # Stephen 12-08: an email card is risky, so it is approved on the owner's unlocked phone.
+    done = approvals.decide(card["approval_id"], "approve", decided_by=unlocked_device)
     assert done["status"] == "approved" and pv.is_id(done["decided_policy_version"])
     assert approvals.get_approval(card["approval_id"])["decided_policy_version"] == done[
         "decided_policy_version"]

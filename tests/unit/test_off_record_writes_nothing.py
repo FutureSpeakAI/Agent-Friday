@@ -548,7 +548,7 @@ def test_decisions_log(off_record):
     assert after == before
 
 
-def test_approval_card_keeps_only_its_receipt_on_disk(off_record):
+def test_approval_card_keeps_only_its_receipt_on_disk(off_record, unlocked_device):
     from agent_friday.services import approvals
     m = _marker()
     card = approvals.create_approval(
@@ -561,7 +561,7 @@ def test_approval_card_keeps_only_its_receipt_on_disk(off_record):
     assert row["kind"] == "send_email" and row["status"] == "pending" and row["off_record"]
     # The card itself still works in this session.
     assert approvals.get_approval(card["approval_id"])["payload"]["body"] == m
-    approvals.decide(card["approval_id"], "approve")
+    approvals.decide(card["approval_id"], "approve", decided_by=unlocked_device)   # Stephen 12-08: after a device unlock
     assert m not in approvals.APPROVALS_FILE.read_text(encoding="utf-8")
     assert approvals.get_approval(card["approval_id"])["status"] == "approved"
     assert not _written_since(off_record, m)

@@ -173,7 +173,9 @@ def test_the_tracker_is_read_by_column_name(co):
     assert rows[1]["role"] == "Platform Engineer"
 
 
-def test_an_update_waits_for_the_card_and_changes_only_its_row(co):
+# Stephen 12-08: a tracker card is classed outward (it writes the owner's file), so these approve it after a
+# device unlock (the owner's phone). The refusal tests below keep their own reasons.
+def test_an_update_waits_for_the_card_and_changes_only_its_row(co, unlocked_device):
     tracker = co / "data" / "applications.md"
     before = tracker.read_bytes()
     rec = career_ops.propose_tracker_change(company="Gadget Co", status="interview",
@@ -185,7 +187,7 @@ def test_an_update_waits_for_the_card_and_changes_only_its_row(co):
                  "phone screen booked", "Score: 3.1/5", "nothing is sent or submitted"):
         assert text in card, text
 
-    approvals.decide(rec["approval_id"], "approve", decided_by="owner")
+    approvals.decide(rec["approval_id"], "approve", decided_by=unlocked_device)
     after = tracker.read_bytes().decode("utf-8").split("\n")
     old = before.decode("utf-8").split("\n")
     changed = [i for i, (a, b) in enumerate(zip(old, after)) if a != b]
@@ -196,12 +198,12 @@ def test_an_update_waits_for_the_card_and_changes_only_its_row(co):
     assert career_ops.read_tracker()["rows"][1]["status"] == "Interview"
 
 
-def test_a_new_row_round_trips(co):
+def test_a_new_row_round_trips(co, unlocked_device):
     rec = career_ops.propose_tracker_change(company="Sample Corp", role="Widget Architect",
                                             status="Evaluated", score="3.8/5",
                                             report="[003](reports/003-sample-corp.md)")
     assert "Add a row" in rec["action_description"]
-    approvals.decide(rec["approval_id"], "approve", decided_by="owner")
+    approvals.decide(rec["approval_id"], "approve", decided_by=unlocked_device)
     rows = career_ops.read_tracker()["rows"]
     assert len(rows) == 3
     new = rows[2]
@@ -215,11 +217,11 @@ def test_a_new_row_round_trips(co):
     assert lines[6].startswith("| 3 |") and lines[5].startswith("| 2 |")
 
 
-def test_crlf_line_endings_survive_an_update(co):
+def test_crlf_line_endings_survive_an_update(co, unlocked_device):
     tracker = co / "data" / "applications.md"
     tracker.write_bytes(TRACKER.replace("\n", "\r\n").encode("utf-8"))
     rec = career_ops.propose_tracker_change(company="Example Widgets Co", status="Rejected")
-    approvals.decide(rec["approval_id"], "approve", decided_by="owner")
+    approvals.decide(rec["approval_id"], "approve", decided_by=unlocked_device)
     data = tracker.read_bytes()
     assert b"| Rejected |" in data
     assert data.count(b"\n") == data.count(b"\r\n")
@@ -230,12 +232,12 @@ def test_a_status_that_is_not_canonical_is_refused(co):
         career_ops.propose_tracker_change(company="Gadget Co", status="ghosted maybe")
 
 
-def test_an_edit_after_the_card_is_raised_writes_nothing(co):
+def test_an_edit_after_the_card_is_raised_writes_nothing(co, unlocked_device):
     tracker = co / "data" / "applications.md"
     rec = career_ops.propose_tracker_change(company="Gadget Co", status="Discarded")
     tracker.write_bytes(tracker.read_bytes() + b"owner edit\n")
     edited = tracker.read_bytes()
-    approvals.decide(rec["approval_id"], "approve", decided_by="owner")
+    approvals.decide(rec["approval_id"], "approve", decided_by=unlocked_device)
     assert tracker.read_bytes() == edited
     assert not approvals.get_approval(rec["approval_id"]).get("consumed")
 
@@ -250,21 +252,21 @@ def test_a_denied_card_writes_nothing(co):
         career_ops.apply_approved(rec["approval_id"])
 
 
-def test_one_approval_writes_once(co):
+def test_one_approval_writes_once(co, unlocked_device):
     rec = career_ops.propose_tracker_change(company="Gadget Co", status="Applied")
-    approvals.decide(rec["approval_id"], "approve", decided_by="owner")
+    approvals.decide(rec["approval_id"], "approve", decided_by=unlocked_device)
     with pytest.raises(career_ops.CareerError, match="already used"):
         career_ops.apply_approved(rec["approval_id"])
 
 
-def test_an_altered_card_payload_writes_nothing(co):
+def test_an_altered_card_payload_writes_nothing(co, unlocked_device):
     tracker = co / "data" / "applications.md"
     before = tracker.read_bytes()
     rec = career_ops.propose_tracker_change(company="Gadget Co", status="Applied")
     payload = dict(rec["payload"])
     payload["plan"] = dict(payload["plan"], line="| 2 | x | Gadget Co | y | 5/5 | Offer | | | |")
     approvals._patch(rec["approval_id"], payload=payload)
-    approvals.decide(rec["approval_id"], "approve", decided_by="owner")
+    approvals.decide(rec["approval_id"], "approve", decided_by=unlocked_device)
     assert tracker.read_bytes() == before
 
 

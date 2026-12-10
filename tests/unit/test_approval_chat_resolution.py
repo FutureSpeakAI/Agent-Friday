@@ -93,11 +93,12 @@ def test_a_model_that_says_approved_or_calls_again_resolves_nothing(_isolate):
     assert approvals.list_approvals(status="pending", kind="tainted_action"), "the card was resolved by the model"
 
 
-def test_the_card_the_tray_approves_is_dropped_from_the_pending_list_too(_isolate):
+def test_the_card_the_tray_approves_is_dropped_from_the_pending_list_too(_isolate, unlocked_device):
     card = _ask()
     q = approval_feed.subscribe()
-    rec, won = approvals.decide_with_outcome(card["approval_id"], "approve", decided_by="owner:ui",
-                                             source="desktop_press")
+    # Stephen 12-08: this card is risky, so it is approved after a device unlock (here the owner's phone).
+    rec, won = approvals.decide_with_outcome(card["approval_id"], "approve", decided_by=unlocked_device,
+                                             source="device_signed")
     assert won and rec["status"] == "approved"
     assert approvals.list_approvals(status="pending") == []
     assert any(f.get("type") == "resolved" and f.get("approval_id") == card["approval_id"] for f in _frames(q))

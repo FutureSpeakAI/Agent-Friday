@@ -110,7 +110,8 @@ def test_a_key_in_the_address_path_is_not_shown_either(home, no_network):
     assert "zqpathsecret77" not in json.dumps(card)
 
 
-def test_only_a_press_on_screen_approves_it(home, no_network):
+def test_only_a_press_on_screen_approves_it(home, no_network, hello_verified):
+    # Stephen 12-08: an add-on host card widens Friday's reach (risky), so the press is confirmed with Windows Hello.
     from agent_friday.governance import mcp_hosts
     from agent_friday.services import approvals
     mc.MCPServerHTTP("probe", REMOTE).start()

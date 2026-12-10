@@ -295,10 +295,11 @@ def test_a_hold_that_has_not_ended_releases_nothing(approval_store, monkeypatch)
     assert approvals.get_approval(rec["approval_id"])["held_by_policy"] is True
 
 
-def test_a_held_card_can_still_be_decided_exactly_as_before(approval_store, monkeypatch):
+def test_a_held_card_can_still_be_decided_exactly_as_before(approval_store, monkeypatch, unlocked_device):
     _settings(monkeypatch, quiet_until_ts=time.time() + 3600)
     rec = _raise(1)
-    out, won = approvals.decide_with_outcome(rec["approval_id"], "approve", decided_by="owner")
+    # Stephen 12-08: the card is risky, so it is approved after a device unlock (the owner's phone).
+    out, won = approvals.decide_with_outcome(rec["approval_id"], "approve", decided_by=unlocked_device)
     assert won and out["status"] == "approved"
 
 

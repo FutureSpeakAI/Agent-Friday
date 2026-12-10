@@ -694,6 +694,11 @@ def _may_text_about(rec: dict) -> bool:
         return True
 
 
+#: Where a risky card (services/approvals.is_risky_card) is approved; never by a text.
+_UNLOCK_HOW = ("This needs a device unlock: approve it on your paired phone, or press Approve in Friday "
+               "on the PC and confirm with Windows Hello.")
+
+
 def offer_pending_approvals(now: Optional[float] = None) -> int:
     """Text the owner a code for each new pending card. Returns how many."""
     cfg = config.load()
@@ -731,8 +736,13 @@ def offer_pending_approvals(now: Optional[float] = None) -> int:
                 # never the card's own title (it can name an event, a task, a person).
                 title = ap.waiting_notice_title(rec)[:120]
                 line = title
-            body = ("%s\nReply YES %s to approve or NO %s to "
-                    "deny. Details are in the app." % (line, code, code))
+            if ap.is_risky_card(rec) and rec.get("kind") not in ap.SCREEN_ONLY_KINDS:
+                # Stephen 12-08: a text never approves a risky card, so it is offered only a NO.
+                # (A screen-only card keeps its own reply: approved by a press on screen.)
+                body = ("%s\n%s Reply NO %s to deny. Details are in the app." % (line, _UNLOCK_HOW, code))
+            else:
+                body = ("%s\nReply YES %s to approve or NO %s to "
+                        "deny. Details are in the app." % (line, code, code))
             try:
                 text_owner(body, reason="approval request")
                 from agent_friday.services import notice_registry as _nr
@@ -810,6 +820,10 @@ def handle_approval_reply(text: str, now: Optional[float] = None) -> Optional[st
             return ("File access is approved only on screen, in the app. Nothing was "
                     "changed; the request is still waiting there. Reply NO %s to "
                     "decline it." % code)
+        if decision == "approve" and ap.is_risky_card(card):
+            # Stephen 12-08: approved only after a device unlock. The code is kept so a NO still works.
+            _save_state("sms_approvals.json", st)
+            return "%s Nothing was changed; reply NO %s to decline it." % (_UNLOCK_HOW, code)
         entry = st["codes"].pop(match)
         _save_state("sms_approvals.json", st)
     rec = ap.decide(match, decision, decided_by="owner:sms", note="decided by text reply")

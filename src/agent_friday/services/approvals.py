@@ -1064,7 +1064,9 @@ def claim_chat_confirmation(approval_id: str, tool: str, tool_input: dict) -> bo
         rec = next((r for r in recs if r.get("approval_id") == approval_id), None)
         if (not rec or rec.get("kind") != "tool_confirm" or _is_public_query_card(rec)
                 or rec.get("status") not in {"pending", "approved"}
-                or rec.get("consumed") or rec.get("executing_at")):
+                or rec.get("consumed") or rec.get("executing_at")
+                or (rec.get("status") == "pending" and is_risky_card(rec))):
+            # A risky card is approved only after a device unlock, never by a yes claimed in chat (Stephen 12-08).
             return False
         payload = rec.get("payload") or {}
         if (payload.get("tool") != tool or json.dumps(payload.get("input"), sort_keys=True)
@@ -1242,6 +1244,15 @@ def decide_with_outcome(approval_id: str, decision: str, *, decided_by: str = "o
         # The caller knows the channel better than the label does (a typed "no" in chat is
         # decided as the plain owner). It can name a channel; it can never name a press.
         source = named
+    hello = None
+    press = decision == "approve" and _verified_press(decided_by, approval_id)
+    if press and not _everything_stopped():
+        # A verified press on a risky card: ask Windows Hello now, before the store lock (the prompt waits for
+        # the owner). The answer is used only for this card, under the lock below.
+        peek = get_approval(approval_id) or {}
+        if peek.get("status") == "pending" and is_risky_card(peek):
+            from agent_friday.services import hello_unlock
+            hello = hello_unlock.verify(str(peek.get("title") or ""))
     with _LOCK:
         recs = _read_store()
         rec = next((r for r in recs if r.get("approval_id") == approval_id), None)
@@ -1287,10 +1298,22 @@ def decide_with_outcome(approval_id: str, decision: str, *, decided_by: str = "o
             # changed since it was raised (or not raised by this module): never approved as is
             _log.error("approval %s is not the card that was raised; it is not approved", approval_id)
             return dict(rec), False
+        unlock = ""
+        if decision == "approve" and is_risky_card(rec):
+            # Stephen 12-08 (option b): a card that sends, spends, deletes or changes something outside Friday
+            # is approved only after a device unlock: the paired phone or tablet's unlock-bound key, or a press
+            # here followed by Windows Hello. Never a plain press, a spoken, typed or texted yes, or code.
+            # Last of the refusals, so each check above still refuses for its own reason.
+            unlock = _device_unlock(decided_by, hello, press=press)
+            if not unlock:
+                # The page says why (Hello's own words after a press), on this copy only; nothing is stored.
+                return dict(rec, unlock_refused=(hello or {}).get("why") or _RISKY_REFUSAL), False
         rec["status"] = "approved" if decision == "approve" else "denied"
         rec["decided_at"] = time.time()
         rec["decided_by"] = decided_by
         rec["decided_source"] = source
+        if unlock:
+            rec["decided_unlock"] = unlock
         rec["decided_policy_version"] = _policy_version_id()
         rec["decided_device"] = ("another_device" if source == "voice" and voice_off_this_desk()
                                  else decided_device(source))
@@ -1342,6 +1365,43 @@ _CALLER_SOURCES = frozenset({"typed", "voice", "text_message", "in_process", "sy
 #: Guarded by test_a_device_source_needs_a_device_label.
 DEVICE_LABEL = "device:"
 _DEVICE_SOURCES = frozenset({"device_signed", "device"})
+
+#: Policy classes of a step that sends, spends, deletes or changes something outside Friday (Stephen 12-08):
+#: such a card is approved only after a device unlock. "internal" cards keep their own rules.
+RISKY_POLICY_CLASSES = frozenset({"outward", "spend", "irreversible", "external_message"})
+
+_RISKY_REFUSAL = ("This card sends, spends, deletes or changes something outside Friday, so it is approved only "
+                  "after a device unlock: approve it on your paired phone or tablet, or press Approve in Friday's "
+                  "window on this PC and confirm with Windows Hello. A spoken, typed or texted yes does not "
+                  "approve it.")
+
+
+def is_risky_card(rec: Optional[Dict[str, Any]]) -> bool:
+    """The card's step sends, spends, deletes or changes something outside Friday (its policy class)."""
+    return bool(rec) and str(rec.get("policy_class") or "") in RISKY_POLICY_CLASSES
+
+
+def _verified_press(decided_by: str, approval_id=None) -> bool:
+    """A press on Friday's own page on this PC for this card, whatever label the page sent: the screen's label
+    (decide_with_outcome keeps it only for a granted press), or a granted press that did not claim it (the
+    caption's Approve, a page call without a label), which decision_source also records as desktop_press."""
+    if decided_by == SCREEN_LABEL:
+        return True
+    return decided_by in ("owner", "owner:caption", "") and _press_granted(approval_id)
+
+
+def _device_unlock(decided_by: str, hello: Optional[Dict[str, Any]], *, press: bool = False) -> str:
+    """Which device unlock stands behind this approval: "device" (a paired phone or tablet whose approval key asks
+    for its own unlock on every use, never fingerprint-only), "windows_hello" (a verified press on this PC, then
+    Windows Hello with its PIN fallback), or "" for none."""
+    label = str(decided_by or "")
+    if label.startswith(DEVICE_LABEL):
+        from agent_friday.services import device_pairing
+        dev = device_pairing.get_device(label[len(DEVICE_LABEL):])
+        return "device" if device_pairing.device_unlock_key(dev) else ""
+    if press and (hello or {}).get("verified") is True:
+        return "windows_hello"
+    return ""
 
 
 def voice_on_this_desk() -> bool:
@@ -1489,6 +1549,9 @@ def refusal_for(approval_id: str, decision: str, decided_by: str) -> str:
         why = _vl.unlock_refusal(rec, decided_by)
         if why:
             return why
+    if (rec.get("status") == "pending" and is_risky_card(rec) and not _verified_press(decided_by, approval_id)
+            and not _device_unlock(decided_by, None)):
+        return _RISKY_REFUSAL
     if rec.get("status") == "pending" and _is_cloud_release_card(rec) and not _cloud_release_send(approval_id):
         return ("Private text goes to the cloud only with its card's own Send button in the app, where you "
                 "see exactly the words and where they would go. It cannot be approved from here.")

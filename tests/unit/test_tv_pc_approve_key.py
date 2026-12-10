@@ -22,6 +22,10 @@ from tests.desk_press_support import pressed
 from tests.ledger_support import rows
 from tests.unit.test_tv_gateway import FakeTv, auth, open_session
 
+# Stephen 12-08: a risky card needs a device unlock. The approval-key card is classed risky, so the owner's
+# press at the PC is confirmed with Windows Hello (a synthetic Verified, tests/conftest).
+pytestmark = pytest.mark.usefixtures("hello_verified")
+
 ROUTE = "/tv/v1/approvals/key"
 
 

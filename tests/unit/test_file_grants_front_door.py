@@ -34,6 +34,10 @@ from tests.desk_press_support import pressed      # "the click" is a verified pr
 ROOT = Path(__file__).resolve().parents[2]
 OLD_KEY = "retired-session-secret-for-this-test"   # pragma: allowlist secret
 
+# Stephen 12-08: the file-access card is classed as risky (no class of its own, so outward), so the owner's
+# press is confirmed with Windows Hello (a synthetic Verified, tests/conftest).
+pytestmark = pytest.mark.usefixtures("hello_verified")
+
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):

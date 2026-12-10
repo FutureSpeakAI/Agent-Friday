@@ -15,6 +15,12 @@ from types import SimpleNamespace
 import pytest
 
 from agent_friday.governance import action_gate as ag
+from tests.desk_press_support import pressed
+
+# Stephen 12-08: a risky card needs a device unlock. A typed yes no longer approves a task change, so the
+# owner's approval here is a press on this PC confirmed with Windows Hello (a synthetic Verified, tests/conftest),
+# the approval that still mints the run grant.
+pytestmark = pytest.mark.usefixtures("hello_verified")
 
 
 @pytest.mark.parametrize("tool", ["complete_task", "create_task", "update_task"])
@@ -151,7 +157,8 @@ def test_a_card_already_carried_out_is_not_done_again_by_the_grant(cards):
     from agent_friday.services import agent
     ctx = _call("t_test_a24_done")
     key, rec = _raise_card(cards, ctx)
-    cards.decide_with_outcome(rec["approval_id"], "approve", decided_by="owner:chat")
+    with pressed():
+        cards.decide_with_outcome(rec["approval_id"], "approve", decided_by="owner:ui")
     assert cards.claim_for_execution(rec["approval_id"])            # the executor ran it
     cards.mark_used(rec["approval_id"], "approval_executor")
     g = _rg().mint_on_approval(cards.get_approval(rec["approval_id"]))
@@ -169,7 +176,8 @@ def test_an_approved_card_not_yet_run_is_claimed_once_by_the_run(cards):
     from agent_friday.services import agent
     ctx = _call("t_test_a24_claim")
     key, rec = _raise_card(cards, ctx)
-    cards.decide_with_outcome(rec["approval_id"], "approve", decided_by="owner:chat")
+    with pressed():
+        cards.decide_with_outcome(rec["approval_id"], "approve", decided_by="owner:ui")
     verdict, _ = agent._run_card_prior(ctx, key)
     try:
         assert verdict is not None and verdict.action == "allow"
@@ -207,7 +215,8 @@ def test_the_owners_no_to_one_change_is_not_overridden_by_the_runs_grant(cards):
     a, b = _call("t_test_a24_no"), _call("t_test_a24_no", inp={"title": "Cancel the trip"})
     _, card_a = _raise_card(cards, a)
     key, card_b = _raise_card(cards, b)
-    cards.decide_with_outcome(card_a["approval_id"], "approve", decided_by="owner:chat")
+    with pressed():
+        cards.decide_with_outcome(card_a["approval_id"], "approve", decided_by="owner:ui")
     g = _rg().mint_on_approval(cards.get_approval(card_a["approval_id"]))
     cards.decide_with_outcome(card_b["approval_id"], "deny", decided_by="owner:chat")
     try:
@@ -227,7 +236,8 @@ def test_a_change_re_carded_after_its_first_card_expired_is_still_done_once(card
         kind="tainted_action", subject_type="tool_action", subject_id=first["subject_id"] + ":a1b2c3",
         title="Create task", action_description="create_task", description="test", force_gate=True,
         payload=dict(first["payload"]), action_class="outward", requested_by="taint_gate")
-    cards.decide_with_outcome(second["approval_id"], "approve", decided_by="owner:chat")
+    with pressed():
+        cards.decide_with_outcome(second["approval_id"], "approve", decided_by="owner:ui")
     assert cards.claim_for_execution(second["approval_id"])          # the executor ran it
     cards.mark_used(second["approval_id"], "approval_executor")
     verdict, _ = agent._run_card_prior(_call("t_test_a24_exp"), key)
@@ -266,7 +276,8 @@ def test_a_card_held_at_the_checkpoint_is_not_reported_as_done(cards):
     from agent_friday.services import agent
     ctx = _call("t_test_a24_held")
     key, rec = _raise_card(cards, ctx)
-    cards.decide_with_outcome(rec["approval_id"], "approve", decided_by="owner:chat")
+    with pressed():
+        cards.decide_with_outcome(rec["approval_id"], "approve", decided_by="owner:ui")
     assert cards.claim_for_execution(rec["approval_id"])
     cards.mark_used(rec["approval_id"], "approval_executor", detail={"ok": False, "error": "held"})
     verdict, _ = agent._run_card_prior(ctx, key)
@@ -278,7 +289,8 @@ def test_if_the_owner_approved_the_waiting_card_first_it_still_runs_once(cards):
     ctx = _call("t_test_a24_race")
     key, rec = _raise_card(cards, ctx)
     _, waiting = agent._run_card_prior(ctx, key)
-    cards.decide_with_outcome(rec["approval_id"], "approve", decided_by="owner:chat")   # same instant
+    with pressed():
+        cards.decide_with_outcome(rec["approval_id"], "approve", decided_by="owner:ui")   # same instant
     try:
         verdict = agent._run_card_supersede(ctx, waiting, {"grant_id": "grant_test"})
         assert verdict is not None and verdict.action == "allow"

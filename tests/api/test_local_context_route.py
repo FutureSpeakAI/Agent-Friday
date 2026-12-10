@@ -35,7 +35,9 @@ def card(monkeypatch, tmp_path):
     vlc.unregister(CID)
 
 
-def test_send_decides_once_and_delivers_the_shown_text(client, card):
+def test_send_decides_once_and_delivers_the_shown_text(client, card, hello_verified):
+    # Stephen 12-08: sharing private context with a cloud model is a risky card, so the press is confirmed with
+    # Windows Hello (a synthetic Verified, tests/conftest).
     aid, heard = card
     shown = approvals.get_approval(aid)["payload"]["text"]
     r = client.post(f"/api/local-context/{aid}/act", json={"action": "send"}, headers=desk_headers())
@@ -45,13 +47,33 @@ def test_send_decides_once_and_delivers_the_shown_text(client, card):
     assert again["won"] is False and len(heard) == 1
 
 
-def test_allow_for_this_conversation_sends_and_grants(client, card):
+def test_allow_for_this_conversation_sends_and_grants(client, card, hello_verified):
     aid, heard = card
     r = client.post(f"/api/local-context/{aid}/act", json={"action": "allow_conversation"}, headers=desk_headers())
     assert r.get_json()["ok"] and heard and heard[0][0] == "context"
     nxt = lc.request("And on Sundays?", conversation_id=CID, cloud_model="gemini-3.8-live",
                      answer_fn=lambda q: (RAW, "local-seat"))
     assert nxt["status"] == "sent", "the grant should cover the next request in this conversation"
+
+
+def test_a_send_without_hello_says_so_and_sends_nothing(client, card):
+    """Hello did not verify (tests/conftest: no real Hello), so the press does not approve: the page hears why
+    (needs_device_unlock, as the approvals route says it) and nothing is sent."""
+    aid, heard = card
+    r = client.post(f"/api/local-context/{aid}/act", json={"action": "send"}, headers=desk_headers())
+    assert r.status_code == 403 and r.get_json()["error"] == "needs_device_unlock" and r.get_json()["message"]
+    assert heard == [] and approvals.get_approval(aid)["status"] == "pending"
+
+
+def test_allow_for_this_conversation_without_hello_grants_nothing(client, card):
+    """The conversation grant is recorded only once the card is approved: a refused press leaves no grant behind
+    for the next request to ride on."""
+    aid, heard = card
+    r = client.post(f"/api/local-context/{aid}/act", json={"action": "allow_conversation"}, headers=desk_headers())
+    assert r.status_code == 403 and heard == []
+    nxt = lc.request("And on Sundays?", conversation_id=CID, cloud_model="gemini-3.8-live",
+                     answer_fn=lambda q: (RAW, "local-seat"))
+    assert nxt["status"] != "sent", "no grant: the next request asks again"
 
 
 def test_edit_asks_once_more_when_the_check_would_change_it(client, card):

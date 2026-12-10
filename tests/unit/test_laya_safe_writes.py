@@ -31,6 +31,10 @@ from tests.desk_press_support import pressed      # "the click" is a verified pr
 CONV = "conv-sw"
 OWNER_WORDS = "archive these"
 
+# Stephen 12-08: Laya's cards change the mailbox (outward), so the owner's press is confirmed with Windows
+# Hello (a synthetic Verified, tests/conftest).
+pytestmark = pytest.mark.usefixtures("hello_verified")
+
 
 _REAL_PLAN = pa.plan
 
@@ -871,7 +875,10 @@ def test_a_spoken_yes_but_never_approves_a_laya_card(gmail, monkeypatch):
         got = ia.answer_card(cid, "approve", conditional, surface="voice")
         assert got["ok"] is False
     assert ap.get_approval(cid)["status"] == "pending" and gmail.changes() == []
-    assert ia.answer_card(cid, "approve", "yes please do", surface="voice")["ok"] is True
+    # Stephen 12-08: a spoken yes never approves a risky card (these rows change the mailbox); the card
+    # waits for a device unlock: the owner's press confirmed with Windows Hello, or the paired phone.
+    ia.answer_card(cid, "approve", "yes please do", surface="voice")
+    assert ap.get_approval(cid)["status"] == "pending" and gmail.changes() == []
 
 
 def test_a_second_pending_card_means_a_bare_yes_answers_neither(gmail, monkeypatch):

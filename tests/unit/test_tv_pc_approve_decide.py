@@ -20,9 +20,13 @@ from agent_friday.services import approval_feed, approvals as ap, device_pairing
 from agent_friday.tv_gateway import app as gateway
 from agent_friday.tv_gateway import approval_verify as av
 from agent_friday.tv_gateway import household, pairing, pc_approve
-from tests.desk_press_support import pressed
+from tests.desk_press_support import hello_confirmed, pressed
 from tests.ledger_support import rows
 from tests.unit.test_tv_gateway import FakeTv, auth, open_session
+
+# Stephen 12-08: a risky card needs a device unlock. The approval-key card a phone enrols on is classed risky,
+# so the owner's press at the PC is confirmed with Windows Hello (a synthetic Verified, tests/conftest).
+pytestmark = pytest.mark.usefixtures("hello_verified")
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +55,10 @@ def client():
 class Enrolled:
     """An owner device that holds pc_read and pc_approve with an active approval key."""
 
-    def __init__(self, client, kind="phone", biometric=True):
+    def __init__(self, client, kind="phone", biometric=False):
+        # Stephen 12-08: a risky card is approved from a device only with a key the device's own unlock opens on
+        # every use (device_pairing.device_unlock_key), so that is the key these phones enrol unless a test asks
+        # for a fingerprint-only one (biometric=True), as tests/unit/test_ws_private.py does.
         self.client = client
         self.token = None
         self.tv = FakeTv()
@@ -62,9 +69,10 @@ class Enrolled:
         self.key = ec.generate_private_key(ec.SECP256R1())
         spki = self.key.public_key().public_bytes(serialization.Encoding.DER,
                                                   serialization.PublicFormat.SubjectPublicKeyInfo)
-        self.post("/tv/v1/approvals/key", {"spki": base64.b64encode(spki).decode(), "biometric": biometric})
+        key = {"biometric": True} if biometric else {"biometric": False, "unlock": "device", "per_use": True}
+        self.post("/tv/v1/approvals/key", {"spki": base64.b64encode(spki).decode(), **key})
         [card] = [c for c in ap.list_approvals(status="pending") if c.get("kind") == pairing.RIGHT_KIND]
-        with pressed():
+        with pressed(), hello_confirmed():     # the approval-key card is risky: the press is confirmed with Hello
             ap.decide_with_outcome(card["approval_id"], "approve", decided_by="owner:ui")
 
     def session(self):
@@ -117,7 +125,18 @@ def test_one_good_signature_approves_once_and_the_record_names_the_device(client
     assert rec["decided_device"] == "owner_device"
     [receipt] = rows("device_approved")
     assert receipt["approval_id"] == pending["approval_id"] and receipt["via"] == "lan" and receipt["signature"]
-    assert receipt["attested"] is False and receipt["biometric"] is True
+    assert receipt["attested"] is False and receipt["biometric"] is False
+
+
+def test_a_fingerprint_only_phone_key_does_not_approve_a_risky_card(client):
+    """Stephen 12-08: never fingerprint-only. A key that asks only for a fingerprint (no PIN fallback) is refused
+    for a card that sends, spends, deletes or changes something outside Friday, and the card waits."""
+    phone = Enrolled(client, biometric=True)
+    pending = card()
+    assert ap.is_risky_card(pending)
+    answer = phone.challenge(pending["approval_id"])
+    assert answer.status_code == 422 and answer.get_json()["code"] == "card_not_for_devices"
+    assert ap.get_approval(pending["approval_id"])["status"] == "pending"
 
 
 def test_a_second_approve_of_the_same_card_changes_nothing(client):

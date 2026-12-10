@@ -49,6 +49,10 @@ _REAL = {n: getattr(gm, n) for n in ("apply_action", "modify_threads", "undo", "
 _REAL_LIST = ap.list_approvals
 _REAL_PLAN = rv._voice_route_plan
 
+# Stephen 12-08: Laya's cards change the mailbox (outward), so the owner's press is confirmed with Windows
+# Hello (a synthetic Verified, tests/conftest).
+pytestmark = pytest.mark.usefixtures("hello_verified")
+
 
 # ── a Gmail with real conversations: several messages each, the owner's own sent replies ──────────
 
@@ -1585,6 +1589,10 @@ def test_f3_mj1_the_button_and_the_owners_voice_still_approve(chat, gmail, monke
         from tests.desk_press_support import voice_call_on_this_desk
         with voice_call_on_this_desk():
             rec, won = ap.decide_with_outcome(cid, "approve", decided_by=who)
+        # Stephen 12-08: a spoken yes never approves a risky card (these rows change the mailbox); it waits for a
+        # device unlock (the press here with Windows Hello, or the paired phone).
+        assert won is False and rec["status"] == "pending" and gmail.changes() == []
+        return
     assert won is True and ia.wait_for(cid, 10)["status"] == "complete"
 
 
@@ -1798,7 +1806,7 @@ def test_md2_a_line_that_never_played_is_not_enough_even_when_the_action_is_name
     assert ap.get_approval(cid)["status"] == "pending"
 
 
-def test_md2_a_line_read_whole_lets_a_yes_approve_that_card(safe_call, monkeypatch):
+def test_md2_a_line_read_whole_passes_the_voiced_check_then_waits_for_a_device_unlock(safe_call, monkeypatch):
     c = safe_call()
     c.say("archive these")
     cid = _pending()[0]["approval_id"]
@@ -1806,8 +1814,13 @@ def test_md2_a_line_read_whole_lets_a_yes_approve_that_card(safe_call, monkeypat
     voiced = c.tool_session.get("voiced_cards") or []
     assert cid in voiced, "the fixed line was played whole in this conversation"
     res = _voice_answer(cid, "yes", voiced)
-    assert res != ia.UNVOICED_CARD and "NOT RECORDED" not in res
-    assert ia.wait_for(cid, 10)["status"] == "complete"
+    assert res != ia.UNVOICED_CARD and "NOT RECORDED" not in res, "MD2: a line read whole lets the yes through"
+    # Stephen 12-08 (option b): a spoken yes never approves a risky card, and Laya's cards change the mailbox, so
+    # the card then waits for the paired phone or a press with Windows Hello. Whether Laya's cards keep a voice
+    # approval is open with Dispatch (LEDGER 12-08 16:16); before 12-08 this yes completed the card.
+    assert ap.get_approval(cid)["status"] == "pending"
+    assert "already decided" not in res and "unlock" in res.lower() and "still waiting" in res.lower(), \
+        "the reply says the card still waits for an unlock, not that it was decided"
 
 
 def test_md2_a_line_read_in_another_conversation_does_not_count(safe_call, monkeypatch):

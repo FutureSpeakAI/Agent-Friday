@@ -125,14 +125,15 @@ def test_a_decision_remembered_without_media_does_not_cover_a_picture():
     assert pub._authorize_publish(target, post, texts) == "card"
 
 
-def test_a_picture_swapped_after_approval_asks_again():
+def test_a_picture_swapped_after_approval_asks_again(unlocked_device):
     post = cpl.create_post(body=BODY, platforms=["mock"], assets=[PICTURE_A],
                            schedule=cpl.new_schedule_config(publish_at=_later()))["post"]
     assert cpl.schedule_post(post["id"])["ok"]
     pub.request_publish_approval(post["id"])
     cards = _cards(post["id"])
     assert len(cards) == 1 and "synthetic-a.png" in cards[0]["description"]
-    ap.decide(cards[0]["approval_id"], "approve", decided_by="owner")
+    # Stephen 12-08: a risky card needs a device unlock; the post is approved on the unlocked phone.
+    ap.decide(cards[0]["approval_id"], "approve", decided_by=unlocked_device)
 
     post = cpl.get_post(post["id"])["post"]
     target = post["targets"][0]

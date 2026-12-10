@@ -596,6 +596,9 @@ def decide_approval_route(approval_id):
     rec, won = _approvals.decide_with_outcome(approval_id, decision, decided_by=by, note=data.get("note", ""))
     if not rec:
         return jsonify({"ok": False, "error": "not found"}), 404
+    if rec.get("unlock_refused"):
+        # A risky card the press alone cannot approve: Windows Hello did not verify (or was not set up).
+        return jsonify({"ok": False, "error": "needs_device_unlock", "message": rec["unlock_refused"]}), 403
     # `won` is False when the card was already decided (in another tab, by
     # voice, by a text reply) or had expired: this request changed nothing,
     # and the page says so instead of implying its click did.

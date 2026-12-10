@@ -171,7 +171,7 @@ class TestMilestoneDispatchIsScopedUnlessExplicitlyApproved:
         assert result["status"] == "done"
         assert recorded["scope"] == "goal-milestone"
 
-    def test_explicitly_approved_hard_milestone_dispatch_is_unscoped(self, monkeypatch):
+    def test_explicitly_approved_hard_milestone_dispatch_is_unscoped(self, monkeypatch, unlocked_device):
         """A milestone that Q3 correctly classifies hard (outward: 'send')
         and that a human explicitly approves gets the ordinary, unscoped
         dispatch — the same reach a desktop-authenticated owner could invoke
@@ -187,7 +187,8 @@ class TestMilestoneDispatchIsScopedUnlessExplicitlyApproved:
         assert first["status"] == "pending_approval"
         assert "scope" not in recorded  # not dispatched at all yet
 
-        goals.approvals.decide(first["approval_id"], "approve", decided_by="owner")
+        # Stephen 12-08: a hard milestone's card is approved after a device unlock (the owner's phone).
+        goals.approvals.decide(first["approval_id"], "approve", decided_by=unlocked_device)
 
         assert recorded.get("scope") is None
         assert goals.get_goal(g["goal_id"])["milestones"][0]["status"] == "done"

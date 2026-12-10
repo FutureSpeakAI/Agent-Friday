@@ -102,13 +102,17 @@ def test_a_conditional_yes_leaves_the_card_pending(words):
     assert _status(aid) == "pending", "the card must still be his to decide"
 
 
-def test_a_plain_yes_still_decides_the_card():
+def test_a_plain_yes_passes_the_words_check_then_waits_for_a_device_unlock():
+    # Stephen 12-08 (option b): sharing private context with a cloud model is a risky card, and a spoken yes never
+    # approves one; it waits for the paired phone or a press with Windows Hello. Whether this card keeps a voice
+    # approval during a call is open with Dispatch (LEDGER 12-08 16:16); before 12-08 this yes approved it.
     aid = _card()
     from tests.desk_press_support import voice_call_on_this_desk
     with voice_call_on_this_desk():
         res = lc.decide_by_voice(aid, "send it", False, "approve")
-    assert res.get("ok"), res
-    assert _status(aid) == "approved"
+    assert not res.get("revise"), "a plain yes is not a revision"
+    assert res.get("ok") is False and res.get("unlock") is True and "unlock" in res.get("error", ""), res
+    assert _status(aid) == "pending"
 
 
 # ── End to end through the voice tool ──────────────────────────────────────
@@ -163,10 +167,13 @@ def test_a_condition_that_cannot_be_applied_does_not_approve_either():
     assert _status(aid) == "pending", "nothing was sent and nothing was decided"
 
 
-def test_a_plain_yes_through_the_tool_still_sends():
+def test_a_plain_yes_through_the_tool_says_it_still_waits_for_an_unlock():
+    """The model is told the truth: not approved, not declined, still waiting, and how to approve it."""
     aid = _card()
     out = ve._tool_answer_share_request(
         {"request_id": aid, "decision": "approve"},
         session={"owner_text": "send it"})
-    assert "they approved" in out.lower(), out
-    assert _status(aid) == "approved"
+    low = out.lower()
+    assert "declined" not in low and "they approved" not in low, out
+    assert "unlock" in low and "still waiting" in low, out
+    assert _status(aid) == "pending"

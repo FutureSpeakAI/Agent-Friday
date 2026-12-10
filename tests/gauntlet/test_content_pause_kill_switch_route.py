@@ -170,13 +170,14 @@ class TestPublisherTickHoldsWhilePaused:
             "a due target was dispatched despite pause_all being set")
 
     def test_unpausing_lets_the_already_due_target_through_on_the_next_tick(
-            self, client):
+            self, client, unlocked_device):
         post = _mk_mock_post(client)
         res = client.post(f"/api/content/posts/{post['id']}/publish-now", json={})
-        # The owner approves the post's card, so only the pause holds it back.
+        # The owner approves the post's card, so only the pause holds it back. Stephen 12-08: publishing is
+        # risky, so it is approved on the owner's unlocked phone.
         from agent_friday.services import approvals
         aid = res.get_json()["approval"]["targets"][0]["approval_id"]
-        approvals.decide(aid, "approve", decided_by="owner")
+        approvals.decide(aid, "approve", decided_by=unlocked_device)
         client.post("/api/content/pause", json={"paused": True})
         adapter = pr.get_adapter("mock")
         adapter.reset()

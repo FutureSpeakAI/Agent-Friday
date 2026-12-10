@@ -192,7 +192,7 @@ class TestRunAndReceipts:
         resp = client.get("/api/goals/goal_missing/receipts")
         assert resp.status_code == 404
 
-    def test_gated_milestone_blocks_then_approve_resumes(self, client):
+    def test_gated_milestone_blocks_then_approve_resumes(self, client, hello_verified):
         goal = self._active_goal_with_milestone(client, milestone_name="Send the newsletter to the list")
         mid = goal["milestones"][0]["milestone_id"]
 
@@ -206,7 +206,9 @@ class TestRunAndReceipts:
         ids = {a["approval_id"] for a in list_resp.get_json()["approvals"]}
         assert approval_id in ids
 
-        # Approving is a press on the card in Friday's page on this PC (services/desk_press).
+        # Approving is a press on the card in Friday's page on this PC (services/desk_press). The step sends
+        # something outside Friday, so the press is confirmed with Windows Hello (Stephen 12-08, a risky card
+        # needs a device unlock).
         from tests.desk_press_support import desk_headers
         decide_resp = client.post(f"/api/approvals/{approval_id}/decide", json={"decision": "approve"},
                                   headers=desk_headers())

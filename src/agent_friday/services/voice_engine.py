@@ -2010,6 +2010,9 @@ def _tool_answer_share_request(inp, session=None):
                 + _lc.change_summary(rid) + ". Read back what they asked you to "
                 "change, in their own words, then ask them to say 'send it' or "
                 "'don't send it'. Do not read the card's own text aloud.")
+    if res.get("unlock"):
+        return ("NOT APPROVED YET, still waiting: " + str(res.get("error"))
+                + " Nothing was sent. Tell them how to approve it.")
     if not res.get("ok"):
         return ("NOT RECORDED: " + str(res.get("error"))
                 + ". Ask them directly whether to send it or not.")

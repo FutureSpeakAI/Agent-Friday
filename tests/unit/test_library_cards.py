@@ -86,7 +86,8 @@ def test_a_refused_path_raises_no_card(tmp_path):
     assert approvals.list_approvals(status="pending", kind="library_add_request") == []
 
 
-def test_remove_and_forget_name_the_document_and_need_the_click(tmp_path):
+def test_remove_and_forget_name_the_document_and_need_the_click(tmp_path, hello_verified):
+    # Stephen 12-08: the forget card is classed as risky, so the click is confirmed with Windows Hello.
     from agent_friday.services import approvals
     from agent_friday.services.library import grants, indexer
     from agent_friday.services.library.store import store_for

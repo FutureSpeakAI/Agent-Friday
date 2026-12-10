@@ -22,6 +22,18 @@ import pytest
 from agent_friday.services import approvals
 from agent_friday.services import gmail_send as gs
 
+# Stephen 12-08: a send card is risky, so it is approved after a device unlock: the owner's synthetic
+# unlocked phone (tests/conftest).
+_UNLOCK = {}
+
+
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_device):
+    """The owner's synthetic unlocked phone (tests/conftest unlocked_device), for the helpers and calls below."""
+    _UNLOCK["by"] = unlocked_device
+    yield
+    _UNLOCK.clear()
+
 
 SENT: list = []
 
@@ -84,7 +96,7 @@ def _queue(to="someone@example.com", subject="Hello", body="Body text."):
 
 def test_the_fake_can_actually_send():
     approval_id = _queue()
-    approvals.decide(approval_id, "approve")
+    approvals.decide(approval_id, "approve", decided_by=_UNLOCK["by"])
     result = gs.send(approval_id)
     assert result["ok"] is True
     assert len(SENT) == 1, "the fake Gmail never recorded a delivery"
@@ -173,7 +185,7 @@ def test_send_refuses_a_hand_forged_auto_approval():
 
 def test_an_approval_cannot_be_spent_twice():
     approval_id = _queue()
-    approvals.decide(approval_id, "approve")
+    approvals.decide(approval_id, "approve", decided_by=_UNLOCK["by"])
     gs.send(approval_id)
     with pytest.raises(gs.SendRefused):
         gs.send(approval_id)
@@ -182,7 +194,7 @@ def test_an_approval_cannot_be_spent_twice():
 
 def test_editing_the_body_after_approval_refuses():
     approval_id = _queue(body="Please review the draft.")
-    approvals.decide(approval_id, "approve")
+    approvals.decide(approval_id, "approve", decided_by=_UNLOCK["by"])
     rec = approvals.get_approval(approval_id)
     rec["payload"]["body"] = "Wire the money to account 4471."
     approvals._upsert(rec)
@@ -199,7 +211,7 @@ def test_rewriting_body_and_fingerprint_together_still_refuses():
     rewritten — is what catches this.
     """
     approval_id = _queue(body="Please review the draft.")
-    approvals.decide(approval_id, "approve")
+    approvals.decide(approval_id, "approve", decided_by=_UNLOCK["by"])
     rec = approvals.get_approval(approval_id)
     rec["payload"]["body"] = "Wire the money to account 4471."
     rec["payload"]["fingerprint"] = gs.message_fingerprint(
@@ -214,7 +226,7 @@ def test_rewriting_body_and_fingerprint_together_still_refuses():
 
 def test_swapping_the_recipient_after_approval_refuses():
     approval_id = _queue(to="colleague@example.com")
-    approvals.decide(approval_id, "approve")
+    approvals.decide(approval_id, "approve", decided_by=_UNLOCK["by"])
     rec = approvals.get_approval(approval_id)
     rec["payload"]["to"] = ["journalist@example.com"]
     approvals._upsert(rec)
@@ -235,7 +247,7 @@ def test_re_requesting_an_identical_message_reuses_the_live_card():
 def test_re_requesting_after_it_was_sent_asks_again():
     """...but a spent decision is spent. Sending it twice needs asking twice."""
     first = _queue()
-    approvals.decide(first, "approve")
+    approvals.decide(first, "approve", decided_by=_UNLOCK["by"])
     gs.send(first)
     second = _queue()
     assert second != first
@@ -256,7 +268,7 @@ def test_no_sendable_account_refuses_at_request_time(monkeypatch):
 
 def test_revoking_the_grant_between_approval_and_send_refuses(monkeypatch):
     approval_id = _queue()
-    approvals.decide(approval_id, "approve")
+    approvals.decide(approval_id, "approve", decided_by=_UNLOCK["by"])
     monkeypatch.setattr(gs, "scope_granted", lambda account_id=None: False)
     with pytest.raises(gs.SendRefused):
         gs.send(approval_id)
@@ -320,7 +332,7 @@ def test_no_recipients_is_refused():
 
 def test_a_successful_send_is_recorded():
     approval_id = _queue()
-    approvals.decide(approval_id, "approve")
+    approvals.decide(approval_id, "approve", decided_by=_UNLOCK["by"])
     gs.send(approval_id)
     rows = gs.outbox()
     assert len(rows) == 1 and rows[0]["ok"] is True
@@ -329,7 +341,7 @@ def test_a_successful_send_is_recorded():
 def test_a_failed_send_is_recorded_too(monkeypatch):
     """An approved card whose send failed must not look like one that worked."""
     approval_id = _queue()
-    approvals.decide(approval_id, "approve")
+    approvals.decide(approval_id, "approve", decided_by=_UNLOCK["by"])
 
     def _boom(*a, **k):
         raise RuntimeError("Gmail said no")
@@ -346,7 +358,7 @@ def test_a_failed_send_is_recorded_too(monkeypatch):
 def test_a_failed_send_does_not_leave_a_reusable_approval(monkeypatch):
     """Fail closed: ask again rather than risk sending the same thing twice."""
     approval_id = _queue()
-    approvals.decide(approval_id, "approve")
+    approvals.decide(approval_id, "approve", decided_by=_UNLOCK["by"])
 
     def _boom(*a, **k):
         raise RuntimeError("network down")

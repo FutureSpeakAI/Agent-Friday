@@ -37,6 +37,18 @@ RECENT = "A synthetic post that was due this morning."
 NEXT = "A synthetic post for next week."
 
 
+# Stephen 12-08: publishing is risky, so a post's card is approved after a device unlock: the owner's synthetic
+# unlocked phone (tests/conftest unlocked_device).
+_UNLOCK = {}
+
+
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_device):
+    _UNLOCK["by"] = unlocked_device
+    yield
+    _UNLOCK.clear()
+
+
 def _iso(dt):
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -112,7 +124,7 @@ def _approved(post_id, decided_hours_ago):
     cards = _cards(post_id)
     assert len(cards) == 1, cards
     aid = cards[0]["approval_id"]
-    ap.decide(aid, "approve", decided_by="owner")
+    ap.decide(aid, "approve", decided_by=_UNLOCK["by"])
     recs = ap._read_store()
     for r in recs:
         if r.get("approval_id") == aid:
@@ -150,7 +162,7 @@ def test_an_approved_post_a_week_late_asks_again_instead_of_going_out(client, ad
     assert on and "more than a day late will ask you again" in on[0]["body"], on
 
     # Approving the new card sends it, once.
-    ap.decide(fresh[0]["approval_id"], "approve", decided_by="owner")
+    ap.decide(fresh[0]["approval_id"], "approve", decided_by=_UNLOCK["by"])
     pub.tick()
     assert adapter.publish_calls == 1
     assert adapter.published[0]["body"] == LATE
